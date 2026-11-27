@@ -1,0 +1,69 @@
+const fs = require('fs');
+const path = require('path');
+
+const DATA_DIR = path.join(__dirname, 'data');
+const DB_PATH = path.join(DATA_DIR, 'obd_store.json');
+
+const DEFAULT_STORE = {
+  deviceSecret: process.env.DEVICE_SECRET || 'dd3694e3-458d-49ad-adba-989c8268cbd7',
+  activeVehicle: {
+    make: 'Haval / GWM',
+    model: 'H6 Gen3 (2021–présent) — 1.5T GW4G15B / 2.0T 7DCT',
+    year: '2023',
+    engine: '1.5T GW4G15B 7DCT',
+    fuel: 'gasoline',
+    cyl: 4,
+    vin: ''
+  },
+  diagnostics: [],
+  pendingCommands: [],
+  telemetryLogsCount: 0
+};
+
+function ensureDir() {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+}
+
+function loadStore() {
+  ensureDir();
+  try {
+    if (!fs.existsSync(DB_PATH)) {
+      fs.writeFileSync(DB_PATH, JSON.stringify(DEFAULT_STORE, null, 2), 'utf8');
+      return JSON.parse(JSON.stringify(DEFAULT_STORE));
+    }
+    const raw = fs.readFileSync(DB_PATH, 'utf8');
+    const parsed = JSON.parse(raw);
+    return {
+      ...DEFAULT_STORE,
+      ...parsed,
+      activeVehicle: { ...DEFAULT_STORE.activeVehicle, ...(parsed.activeVehicle || {}) },
+      diagnostics: Array.isArray(parsed.diagnostics) ? parsed.diagnostics : [],
+      pendingCommands: Array.isArray(parsed.pendingCommands) ? parsed.pendingCommands : []
+    };
+  } catch (err) {
+    console.error('[STORAGE] Erreur lecture store, réinitialisation:', err.message);
+    return JSON.parse(JSON.stringify(DEFAULT_STORE));
+  }
+}
+
+let saveTimer = null;
+function saveStore(store, immediate = false) {
+  ensureDir();
+  if (immediate) {
+    fs.writeFileSync(DB_PATH, JSON.stringify(store, null, 2), 'utf8');
+    return;
+  }
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    try {
+      fs.writeFileSync(DB_PATH, JSON.stringify(store, null, 2), 'utf8');
+    } catch (err) {
+      console.error('[STORAGE] Erreur écriture:', err.message);
+    }
+  }, 250);
+}
+
+module.exports = { loadStore, saveStore, DB_PATH };

@@ -1,0 +1,462 @@
+{
+  "deviceSecret": "dd3694e3-458d-49ad-adba-989c8268cbd7",
+  "activeVehicle": {
+    "make": "Peugeot",
+    "model": "207",
+    "year": "2003",
+    "engine": "1.6 HDi 16V (DV6ATED4)",
+    "fuel": "diesel",
+    "cyl": 4,
+    "vin": "VF3WC9HXC34524751"
+  },
+  "diagnostics": [
+    {
+      "id": 1795728268134,
+      "created_at": "2026-11-26T21:24:27.267Z",
+      "source": "simulator",
+      "vin": "VF3WC9HXC34524751",
+      "make": "PEUGEOT",
+      "model": "207",
+      "year": "2003",
+      "engine": "1.6 HDi 16V (DV6ATED4)",
+      "protocol": "ISO 15765-4 CAN 11b/500k",
+      "rpm": 2981,
+      "speed": 115,
+      "temp": 107,
+      "volt": 14.2,
+      "load": 68,
+      "dtc_codes": [
+        "P0128"
+      ],
+      "dtc_details": [
+        {
+          "code": "P0128",
+          "desc": "Température liquide de refroidissement inférieure au seuil thermostat",
+          "severity": "warning",
+          "system": "Refroidissement",
+          "causes": [
+            "Thermostat bloqué ouvert",
+            "Sonde ECT défaillante"
+          ],
+          "symptoms": [
+            "Montée en température très lente",
+            "Surconsommation"
+          ],
+          "solutions": [
+            "Remplacer calorstat/thermostat",
+            "Purger circuit LDR"
+          ],
+          "source": "Diagnostic Avancé"
+        }
+      ],
+      "dtc_count": 1,
+      "cleared": false,
+      "cleared_at": null,
+      "manual": false,
+      "notes": "Détection automatique temps réel"
+    },
+    {
+      "id": 1795728172385,
+      "created_at": "2026-11-26T21:22:52.102Z",
+      "source": "simulator",
+      "vin": "VF3WC9HXC34524751",
+      "make": "PEUGEOT",
+      "model": "207",
+      "year": "2003",
+      "engine": "1.6 HDi 16V (DV6ATED4)",
+      "protocol": "ISO 15765-4 CAN 11b/500k",
+      "rpm": 3199,
+      "speed": 79,
+      "temp": 86,
+      "volt": 14.28,
+      "load": 78,
+      "dtc_codes": [
+        "P0087"
+      ],
+      "dtc_details": [
+        {
+          "code": "P0087",
+          "desc": "Pression rail Common Rail insuffisante [PSA HDi]",
+          "severity": "critical",
+          "system": "Injection Diesel Bosch",
+          "causes": [
+            "Régulateur HP pompe CP1/CP3 grippé",
+            "Filtre gasoil colmaté",
+            "Retour injecteur excessif"
+          ],
+          "symptoms": [
+            "Coupure moteur en côte",
+            "Mode dégradé 2500 tr/min"
+          ],
+          "solutions": [
+            "Remplacer filtre gasoil + contrôle limaille",
+            "Test retours injecteurs"
+          ],
+          "source": "Constructeur"
+        }
+      ],
+      "dtc_count": 1,
+      "cleared": false,
+      "cleared_at": null,
+      "manual": false,
+      "notes": "Détection automatique temps réel"
+    },
+    {
+      "id": 1795728146787,
+      "created_at": "2026-11-26T21:22:26.445Z",
+      "source": "simulator",
+      "vin": "VF3WC9HXC34524751",
+      "make": "PEUGEOT",
+      "model": "207",
+      "year": "2003",
+      "engine": "1.6 HDi 16V (DV6ATED4)",
+      "protocol": "ISO 15765-4 CAN 11b/500k",
+      "rpm": 891,
+      "speed": 112,
+      "temp": 88,
+      "volt": 13.93,
+      "load": 67,
+      "dtc_codes": [
+        "P0300",
+        "P0171"
+      ],
+      "dtc_details": [
+        {
+          "code": "P0300",
+          "desc": "Ratés d'allumage aléatoires / multiples cylindres",
+          "severity": "critical",
+          "system": "Allumage & Combustion",
+          "causes": [
+            "Bougies usées",
+            "Bobine(s) défaillantes",
+            "Injecteur colmaté"
+          ],
+          "symptoms": [
+            "Moteur tremble fortement",
+            "Voyant moteur clignotant"
+          ],
+          "solutions": [
+            "Remplacer bougies & bobines défaillantes"
+          ],
+          "source": "Diagnostic Avancé"
+        },
+        {
+          "code": "P0171",
+          "desc": "Mélange air/carburant trop pauvre (Banc 1)",
+          "severity": "warning",
+          "system": "Injection & Admission",
+          "causes": [
+            "Prise d'air durite admission",
+            "Débitmètre MAF encrassé",
+            "Pression carburant faible"
+          ],
+          "symptoms": [
+            "À-coups accélération",
+            "Ralenti instable"
+          ],
+          "solutions": [
+            "Contrôler étanchéité admission",
+            "Nettoyer MAF"
+          ],
+          "source": "Diagnostic Avancé"
+        }
+      ],
+      "dtc_count": 2,
+      "cleared": false,
+      "cleared_at": null,
+      "manual": false,
+      "notes": "Détection automatique temps réel"
+    },
+    {
+      "id": 1795728086998,
+      "created_at": "2026-11-26T21:21:26.256Z",
+      "source": "simulator",
+      "vin": "VF3WC9HXC34524751",
+      "make": "PEUGEOT",
+      "model": "207",
+      "year": "2003",
+      "engine": "1.6 HDi 16V (DV6ATED4)",
+      "protocol": "ISO 15765-4 CAN 11b/500k",
+      "rpm": 2524,
+      "speed": 0,
+      "temp": 108,
+      "volt": 14.22,
+      "load": 22,
+      "dtc_codes": [
+        "P0128"
+      ],
+      "dtc_details": [
+        {
+          "code": "P0128",
+          "desc": "Température liquide de refroidissement inférieure au seuil thermostat",
+          "severity": "warning",
+          "system": "Refroidissement",
+          "causes": [
+            "Thermostat bloqué ouvert",
+            "Sonde ECT défaillante"
+          ],
+          "symptoms": [
+            "Montée en température très lente",
+            "Surconsommation"
+          ],
+          "solutions": [
+            "Remplacer calorstat/thermostat",
+            "Purger circuit LDR"
+          ],
+          "source": "Diagnostic Avancé"
+        }
+      ],
+      "dtc_count": 1,
+      "cleared": false,
+      "cleared_at": null,
+      "manual": false,
+      "notes": "Détection automatique temps réel"
+    },
+    {
+      "id": 1795728056430,
+      "created_at": "2026-11-26T21:20:56.303Z",
+      "source": "simulator",
+      "vin": "VF3WC9HXC34524751",
+      "make": "PEUGEOT",
+      "model": "207",
+      "year": "2003",
+      "engine": "1.6 HDi 16V (DV6ATED4)",
+      "protocol": "ISO 15765-4 CAN 11b/500k",
+      "rpm": 1497,
+      "speed": 48,
+      "temp": 91,
+      "volt": 12.1,
+      "load": 41,
+      "dtc_codes": [
+        "P0D00"
+      ],
+      "dtc_details": [
+        {
+          "code": "P0D00",
+          "desc": "Control Pilot Charging Ventilation Switch Circuit/Open",
+          "severity": "critical",
+          "system": "Groupe Motopropulseur",
+          "causes": [
+            "Control Pilot Charging Ventilation Switch Circuit/Open",
+            "Défaillance capteur, faisceau ou connectique associée"
+          ],
+          "symptoms": [
+            "Allumage témoin MIL / alerte tableau de bord"
+          ],
+          "solutions": [
+            "Vérifier connecteurs et faisceau",
+            "Tester composant au multimètre",
+            "Effacer DTC après réparation"
+          ],
+          "source": "Base Universelle (18 805+ codes)"
+        }
+      ],
+      "dtc_count": 1,
+      "cleared": false,
+      "cleared_at": null,
+      "manual": false,
+      "notes": "Détection automatique temps réel"
+    },
+    {
+      "id": 1795728033093,
+      "created_at": "2026-11-26T21:20:32.542Z",
+      "source": "simulator",
+      "vin": "VF3WC9HXC34524751",
+      "make": "PEUGEOT",
+      "model": "207",
+      "year": "2003",
+      "engine": "1.6 HDi 16V (DV6ATED4)",
+      "protocol": "ISO 15765-4 CAN 11b/500k",
+      "rpm": 2955,
+      "speed": 120,
+      "temp": 90,
+      "volt": 14.21,
+      "load": 78,
+      "dtc_codes": [
+        "P0087"
+      ],
+      "dtc_details": [
+        {
+          "code": "P0087",
+          "desc": "Pression rail Common Rail insuffisante [PSA HDi]",
+          "severity": "critical",
+          "system": "Injection Diesel Bosch",
+          "causes": [
+            "Régulateur HP pompe CP1/CP3 grippé",
+            "Filtre gasoil colmaté",
+            "Retour injecteur excessif"
+          ],
+          "symptoms": [
+            "Coupure moteur en côte",
+            "Mode dégradé 2500 tr/min"
+          ],
+          "solutions": [
+            "Remplacer filtre gasoil + contrôle limaille",
+            "Test retours injecteurs"
+          ],
+          "source": "Constructeur"
+        }
+      ],
+      "dtc_count": 1,
+      "cleared": false,
+      "cleared_at": null,
+      "manual": false,
+      "notes": "Détection automatique temps réel"
+    }
+  ],
+  "pendingCommands": [
+    {
+      "id": 1795727377810,
+      "action": "RESCAN_DTC",
+      "payload": null,
+      "createdAt": "2026-11-26T21:09:37.810Z"
+    },
+    {
+      "id": 1795727432700,
+      "action": "SET_VEHICLE",
+      "payload": {
+        "make": "Haval / GWM",
+        "model": "H6 Gen3 (2021–présent) — 1.5T GW4G15B / 2.0T 7DCT",
+        "year": "2023",
+        "engine": "1.5T GW4G15B 7DCT",
+        "fuel": "gasoline",
+        "cyl": 4,
+        "vin": ""
+      }
+    },
+    {
+      "id": 1795727468248,
+      "action": "CLEAR_DTC",
+      "payload": null,
+      "createdAt": "2026-11-26T21:11:08.248Z"
+    },
+    {
+      "id": 1795727469830,
+      "action": "REBOOT",
+      "payload": null,
+      "createdAt": "2026-11-26T21:11:09.830Z"
+    },
+    {
+      "id": 1795727471356,
+      "action": "RESCAN_DTC",
+      "payload": null,
+      "createdAt": "2026-11-26T21:11:11.356Z"
+    },
+    {
+      "id": 1795727788246,
+      "action": "SET_VEHICLE",
+      "payload": {
+        "make": "PEUGEOT",
+        "model": "207",
+        "year": "2003",
+        "engine": "1.6 HDi 16V (DV6ATED4)",
+        "fuel": "diesel",
+        "cyl": 4,
+        "vin": "VF3WC9HXC34524751"
+      }
+    },
+    {
+      "id": 1795727936154,
+      "action": "SET_VEHICLE",
+      "payload": {
+        "make": "Haval / GWM",
+        "model": "Poer Pickup",
+        "year": "2025",
+        "engine": "2.0T Diesel GW4D20M",
+        "fuel": "diesel",
+        "cyl": 4,
+        "vin": "LGWEE4A56SK646490"
+      }
+    },
+    {
+      "id": 1795727961190,
+      "action": "SET_VEHICLE",
+      "payload": {
+        "make": "PEUGEOT",
+        "model": "207",
+        "year": "2003",
+        "engine": "1.6 HDi 16V (DV6ATED4)",
+        "fuel": "diesel",
+        "cyl": 4,
+        "vin": "VF3WC9HXC34524751"
+      }
+    },
+    {
+      "id": 1795727990144,
+      "action": "RESCAN_DTC",
+      "payload": null,
+      "createdAt": "2026-11-26T21:19:50.144Z"
+    },
+    {
+      "id": 1795728183972,
+      "action": "RESCAN_DTC",
+      "payload": null,
+      "createdAt": "2026-11-26T21:23:03.972Z"
+    },
+    {
+      "id": 1795728302871,
+      "action": "RESCAN_DTC",
+      "payload": null,
+      "createdAt": "2026-11-26T21:25:02.871Z"
+    },
+    {
+      "id": 1795728324101,
+      "action": "RESCAN_DTC",
+      "payload": null,
+      "createdAt": "2026-11-26T21:25:24.101Z"
+    },
+    {
+      "id": 1795728515838,
+      "action": "SET_VEHICLE",
+      "payload": {
+        "make": "Audi",
+        "model": "Q3 (8U / F3)",
+        "year": "2003",
+        "engine": "1.6 HDi 16V (DV6ATED4)",
+        "fuel": "diesel",
+        "cyl": 4,
+        "vin": "VF3WC9HXC34524751"
+      }
+    },
+    {
+      "id": 1795728567806,
+      "action": "SET_VEHICLE",
+      "payload": {
+        "make": "PEUGEOT",
+        "model": "207",
+        "year": "2003",
+        "engine": "1.6 HDi 16V (DV6ATED4)",
+        "fuel": "diesel",
+        "cyl": 4,
+        "vin": "VF3WC9HXC34524751"
+      }
+    },
+    {
+      "id": 1795731689201,
+      "action": "SET_VEHICLE",
+      "payload": {
+        "make": "Peugeot",
+        "model": "207",
+        "year": "2003",
+        "engine": "1.6 HDi 16V (DV6ATED4)",
+        "fuel": "diesel",
+        "cyl": 4,
+        "vin": "VF3WC9HXC34524751"
+      }
+    },
+    {
+      "id": 1795733377825,
+      "action": "SET_VEHICLE",
+      "payload": {
+        "make": "Peugeot",
+        "model": "207",
+        "year": "2003",
+        "engine": "1.6 HDi 16V (DV6ATED4)",
+        "fuel": "diesel",
+        "cyl": 4,
+        "vin": "VF3WC9HXC34524751"
+      }
+    }
+  ],
+  "telemetryLogsCount": 0
+}

@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Valise Diagnostic Multi-Marques — 98 Marques, Modèles & Années (A à Z)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --bg: #030810;
+      --bg2: #060f1e;
+      --glass: rgba(10,22,44,0.78);
+      --card: rgba(15,29,56,0.72);
+      --border: rgba(56,189,248,0.14);
+      --border-bright: rgba(56,189,248,0.45);
+      --cyan: #38bdf8;
+      --cyan2: #0ea5e9;
+      --green: #10b981;
+      --orange: #f59e0b;
+      --red: #ef4444;
+      --purple: #a855f7;
+      --text: #f0f9ff;
+      --muted: #64748b;
+      --sub: #94a3b8;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 0;
+      background:
+        radial-gradient(ellipse 80% 50% at 50% -15%, rgba(56,189,248,0.1) 0%, transparent 70%),
+        radial-gradient(ellipse 60% 40% at 90% 85%, rgba(168,85,247,0.06) 0%, transparent 60%),
+        linear-gradient(180deg, #030810 0%, #060f1e 100%);
+      pointer-events: none;
+    }
+    body::after {
+      content: '';
+      position: fixed; inset: 0; z-index: 0;
+      background-image:
+        linear-gradient(rgba(56,189,248,0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56,189,248,0.025) 1px, transparent 1px);
+      background-size: 48px 48px;
+      pointer-events: none;
+    }
+
+    .wrap { position: relative; z-index: 1; max-width: 1520px; margin: 0 auto; padding: 20px 24px 60px; }
+
+    /* Topbar */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 22px;
+      background: rgba(6,15,30,0.92);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      backdrop-filter: blur(20px);
+      margin-bottom: 20px;
+      flex-wrap: wrap; gap: 12px;
+    }
+    .logo { display: flex; align-items: center; gap: 12px; }
+    .logo-icon {
+      width: 44px; height: 44px; border-radius: 12px;
+      background: linear-gradient(135deg, var(--cyan), var(--purple));
+      display: flex; align-items: center; justify-content: center; font-size: 22px;
+    }
+    .logo h1 { font-family: 'Orbitron', monospace; font-size: 16px; font-weight: 900; color: var(--cyan); letter-spacing: 0.06em; }
+    .logo p  { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
+
+    .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 15px; border-radius: 10px;
+      font-size: 12px; font-weight: 600; cursor: pointer;
+      border: 1px solid var(--border); background: rgba(255,255,255,0.04);
+      color: var(--text); text-decoration: none; transition: all 0.2s; font-family: inherit;
+    }
+    .btn:hover { background: rgba(56,189,248,0.12); border-color: var(--border-bright); transform: translateY(-1px); }
+    .btn-primary { background: var(--cyan); color: #030810; border-color: transparent; }
+    .btn-primary:hover { background: var(--cyan2); color: #030810; }
+    .btn-green { background: rgba(16,185,129,0.14); color: var(--green); border-color: rgba(16,185,129,0.35); }
+    .btn.active-tab { background: rgba(56,189,248,0.16); border-color: var(--cyan); color: var(--cyan); }
+
+    /* Stats & Hero */
+    .hero {
+      background: var(--glass);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px 24px;
+      margin-bottom: 20px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 18px;
+      backdrop-filter: blur(20px);
+    }
+    .hero h2 { font-family: 'Orbitron', monospace; font-size: 20px; font-weight: 800; color: #fff; margin-bottom: 6px; }
+    .hero p { font-size: 13px; color: var(--sub); max-width: 720px; line-height: 1.5; }
+    .stats { display: flex; gap: 20px; flex-wrap: wrap; }
+    .stat-box {
+      background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+      border-radius: 12px; padding: 10px 18px; text-align: center; min-width: 110px;
+    }
+    .stat-num { font-family: 'Orbitron', monospace; font-size: 22px; font-weight: 900; color: var(--cyan); }
+    .stat-lbl { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; margin-top: 2px; }
+
+    /* Search & Filter Toolbar */
+    .toolbar {
+      background: var(--glass);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px 20px;
+      margin-bottom: 18px;
+      display: flex; flex-direction: column; gap: 14px;
+      backdrop-filter: blur(20px);
+    }
+    .search-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .search-input {
+      flex: 1; min-width: 240px;
+      background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+      border-radius: 10px; padding: 11px 16px;
+      color: var(--text); font-size: 14px; outline: none; font-family: inherit;
+    }
+    .search-input:focus { border-color: var(--cyan); box-shadow: 0 0 18px rgba(56,189,248,0.12); }
+    .year-filter-input {
+      width: 130px;
+      background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+      border-radius: 10px; padding: 11px 14px;
+      color: var(--cyan); font-family: 'JetBrains Mono', monospace; font-size: 14px; outline: none;
+    }
+    .year-filter-input:focus { border-color: var(--cyan); }
+
+    .filter-pills { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+    .pill-group { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .pill {
+      padding: 6px 13px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+      color: var(--sub); cursor: pointer; transition: all 0.2s; font-family: inherit;
+    }
+    .pill:hover { color: #fff; border-color: var(--border-bright); }
+    .pill.active { background: rgba(56,189,248,0.16); color: var(--cyan); border-color: var(--cyan); }
+
+    /* Alpha quick index */
+    .alpha-bar {
+      display: flex; gap: 4px; flex-wrap: wrap; align-items: center;
+      padding-top: 4px; border-top: 1px solid rgba(255,255,255,0.05);
+    }
+    .alpha-btn {
+      min-width: 28px; height: 28px; padding: 0 6px; border-radius: 7px;
+      border: 1px solid transparent; background: rgba(255,255,255,0.03);
+      color: var(--sub); font-size: 11px; font-weight: 700; cursor: pointer; transition: all 0.15s;
+    }
+    .alpha-btn:hover, .alpha-btn.active { background: rgba(56,189,248,0.18); color: var(--cyan); border-color: rgba(56,189,248,0.4); }
+
+    /* Grid 7 cols like reference image */
+    .brands-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 1280px) { .brands-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+    @media (max-width: 900px)  { .brands-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 560px)  { .brands-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+    .brand-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 10px 14px;
+      display: flex; flex-direction: column; align-items: center; text-align: center;
+      cursor: pointer; transition: all 0.22s cubic-bezier(.4,0,.2,1);
+      position: relative; overflow: hidden;
+    }
+    .brand-card:hover {
+      transform: translateY(-4px);
+      border-color: var(--border-bright);
+      background: rgba(20,40,78,0.88);
+      box-shadow: 0 10px 28px rgba(0,0,0,0.4), 0 0 20px rgba(56,189,248,0.12);
+    }
+    .brand-card.selected {
+      border-color: var(--cyan);
+      box-shadow: 0 0 0 2px rgba(56,189,248,0.25);
+    }
+
+    .brand-emblem {
+      width: 52px; height: 52px; border-radius: 14px;
+      display: flex; align-items: center; justify-content: center;
+      margin-bottom: 10px;
+      font-family: 'Orbitron', monospace; font-weight: 900; font-size: 16px;
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.18);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 4px 12px rgba(0,0,0,0.3);
+      letter-spacing: -0.02em;
+    }
+    .brand-name { font-size: 13px; font-weight: 700; color: #f8fafc; margin-bottom: 3px; line-height: 1.2; }
+    .brand-meta { font-size: 10px; color: var(--sub); }
+    .brand-cat-badge {
+      position: absolute; top: 7px; right: 7px;
+      font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 99px;
+      background: rgba(255,255,255,0.06); color: var(--sub);
+    }
+    .brand-cat-badge.moto { background: rgba(249,115,22,0.15); color: #fb923c; }
+    .brand-cat-badge.truck { background: rgba(168,85,247,0.15); color: #c084fc; }
+
+    /* Brand Detail Panel / Modal */
+    .modal-bg {
+      position: fixed; inset: 0; z-index: 1000;
+      background: rgba(2,6,18,0.85); backdrop-filter: blur(8px);
+      display: none; align-items: center; justify-content: center; padding: 18px;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      background: #081224; border: 1px solid var(--border-bright);
+      border-radius: 20px; width: 100%; max-width: 1020px; max-height: 88vh;
+      display: flex; flex-direction: column; overflow: hidden;
+      box-shadow: 0 25px 60px rgba(0,0,0,0.65);
+    }
+    .modal-head {
+      padding: 18px 24px;
+      background: rgba(10,22,44,0.95);
+      border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap;
+    }
+    .modal-body { padding: 18px 24px 24px; overflow-y: auto; flex: 1; }
+    .modal-close {
+      background: rgba(255,255,255,0.06); border: 1px solid var(--border);
+      color: var(--text); width: 34px; height: 34px; border-radius: 10px;
+      cursor: pointer; font-size: 18px; display: flex; align-items: center; justify-content: center;
+    }
+    .modal-close:hover { background: rgba(239,68,68,0.2); border-color: var(--red); }
+
+    .proto-bar {
+      display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px;
+      padding: 10px 14px; border-radius: 12px;
+      background: rgba(56,189,248,0.06); border: 1px solid rgba(56,189,248,0.2);
+      font-size: 12px;
+    }
+
+    .models-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .models-table th {
+      text-align: left; padding: 10px 12px; font-size: 10px; text-transform: uppercase;
+      letter-spacing: 0.08em; color: var(--muted); border-bottom: 1px solid var(--border);
+    }
+    .models-table td {
+      padding: 12px; border-bottom: 1px solid rgba(255,255,255,0.04); vertical-align: middle;
+    }
+    .models-table tr:hover td { background: rgba(56,189,248,0.04); }
+
+    .year-pill {
+      display: inline-block; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700;
+      padding: 3px 9px; border-radius: 6px;
+      background: rgba(56,189,248,0.12); color: var(--cyan); border: 1px solid rgba(56,189,248,0.25);
+      white-space: nowrap;
+    }
+
+    .fuel-tag {
+      display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 99px;
+      margin: 2px 3px 2px 0; border: 1px solid transparent;
+    }
+    .fuel-Essence { background: rgba(249,115,22,0.14); color: #fb923c; border-color: rgba(249,115,22,0.3); }
+    .fuel-Diesel { background: rgba(59,130,246,0.15); color: #60a5fa; border-color: rgba(59,130,246,0.3); }
+    .fuel-Hybride { background: rgba(168,85,247,0.16); color: #c084fc; border-color: rgba(168,85,247,0.35); }
+    .fuel-Électrique { background: rgba(16,185,129,0.16); color: #34d399; border-color: rgba(16,185,129,0.35); }
+    .fuel-GPL, .fuel-GNC, .fuel-Hydrogène { background: rgba(234,179,8,0.14); color: #facc15; border-color: rgba(234,179,8,0.3); }
+
+    /* Full Directory View */
+    .full-list-section { display: none; }
+    .full-list-section.active { display: block; }
+    .brands-grid-wrap.hidden { display: none; }
+
+    .brand-accordion {
+      background: var(--glass); border: 1px solid var(--border);
+      border-radius: 14px; margin-bottom: 14px; overflow: hidden;
+    }
+    .brand-acc-head {
+      padding: 14px 18px; display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 10px; background: rgba(15,29,56,0.75); border-bottom: 1px solid var(--border);
+    }
+    .brand-acc-title { display: flex; align-items: center; gap: 12px; }
+    .year-select-mini {
+      background: #0a1628; color: var(--cyan); border: 1px solid var(--border);
+      border-radius: 7px; padding: 5px 8px; font-family: 'JetBrains Mono', monospace; font-size: 11px;
+    }
+
+    @media print {
+      body { background: #fff; color: #000; }
+      body::before, body::after, .topbar, .toolbar { display: none !important; }
+      .brand-accordion { break-inside: avoid; border: 1px solid #ccc; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="logo">
+      <div class="logo-icon">🚘</div>
+      <div>
+        <h1>VALISE DIAGNOSTIC MULTI-MARQUES</h1>
+        <p>Répertoire Complet A–Z · Modèles, Années &amp; Protocoles OBD</p>
+      </div>
+    </div>
+    <div class="nav-links">
+      <a class="btn btn-primary" href="dashboard_pro.html">📊 Dashboard Pro</a>
+      <a class="btn" href="diagnostic_pro.html">🎯 Diagnostic Pro</a>
+      <a class="btn" href="haval_models.html">🇨🇳 Catalogue Haval</a>
+      <button class="btn" onclick="window.print()">🖨️ Imprimer / PDF</button>
+    </div>
+  </div>
+
+  <!-- HERO -->
+  <div class="hero">
+    <div>
+      <h2>Toutes les marques (par ordre alphabétique)</h2>
+      <p>
+        Sélectionnez n'importe quelle marque ci-dessous pour consulter l'ensemble de ses <strong>modèles</strong>,
+        leurs <strong>années de production</strong>, motorisations, codes WMI châssis et protocoles OBD-II,
+        puis lancez directement le diagnostic.
+      </p>
+    </div>
+    <div class="stats">
+      <div class="stat-box">
+        <div class="stat-num" id="statBrands">0</div>
+        <div class="stat-lbl">Marques A–Z</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" id="statModels">0</div>
+        <div class="stat-lbl">Séries &amp; Modèles</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" id="statWmi">0</div>
+        <div class="stat-lbl">Préfixes WMI</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOOLBAR -->
+  <div class="toolbar">
+    <div class="search-row">
+      <input type="text" id="globalSearch" class="search-input"
+             placeholder="🔎 Rechercher une marque, un modèle (ex: Golf, Symbol, H6, MT-07, Sprinter), moteur ou code WMI (ex: VF3, LB6)..."
+             oninput="renderAll()"/>
+      <input type="number" id="yearFilter" class="year-filter-input" min="1970" max="2026"
+             placeholder="Année (ex: 2016)" oninput="renderAll()"/>
+      <button class="btn" onclick="resetFilters()">↺ Réinitialiser</button>
+    </div>
+
+    <div class="filter-pills">
+      <div class="pill-group">
+        <button class="pill active" data-cat="ALL" onclick="setCategory('ALL', this)">Toutes catégories</button>
+        <button class="pill" data-cat="Auto" onclick="setCategory('Auto', this)">🚗 Automobiles</button>
+        <button class="pill" data-cat="Moto" onclick="setCategory('Moto', this)">🏍️ Motos / Scooters</button>
+        <button class="pill" data-cat="Utilitaire" onclick="setCategory('Utilitaire', this)">🚚 Utilitaires / Poids Lourds</button>
+        <button class="pill" data-cat="Quad" onclick="setCategory('Quad', this)">🛞 Sans Permis</button>
+      </div>
+      <div class="pill-group">
+        <button class="pill active" id="viewGridBtn" onclick="setView('grid')">⊞ Grille Marques (A–Z)</button>
+        <button class="pill" id="viewFullBtn" onclick="setView('full')">📋 Liste Complète Modèles &amp; Années</button>
+      </div>
+    </div>
+
+    <div class="alpha-bar" id="alphaBar"></div>
+  </div>
+
+  <!-- VIEW 1: GRID OF BRANDS (LIKE IMAGE) -->
+  <div class="brands-grid-wrap" id="gridWrap">
+    <div class="brands-grid" id="brandsGrid"></div>
+  </div>
+
+  <!-- VIEW 2: FULL EXPANDED DIRECTORY -->
+  <div class="full-list-section" id="fullList"></div>
+
+</div>
+
+<!-- BRAND DETAIL MODAL -->
+<div class="modal-bg" id="brandModal" onclick="if(event.target===this) closeBrandModal()">
+  <div class="modal">
+    <div class="modal-head">
+      <div style="display:flex; align-items:center; gap:14px;">
+        <div class="brand-emblem" id="modalEmblem" style="margin:0; width:54px; height:54px;"></div>
+        <div>
+          <h2 id="modalTitle" style="font-family:'Orbitron',monospace; font-size:20px; color:#fff;"></h2>
+          <div id="modalSubtitle" style="font-size:12px; color:var(--sub); margin-top:3px;"></div>
+        </div>
+      </div>
+      <button class="modal-close" onclick="closeBrandModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="proto-bar" id="modalProtoBar"></div>
+
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+        <input type="text" id="modalModelSearch" class="search-input" style="padding:8px 12px; font-size:13px;"
+               placeholder="Filtrer un modèle de cette marque (ex: 2018, Hybrid, TDI...)"
+               oninput="renderBrandModalRows()"/>
+        <select id="modalFuelFilter" class="year-select-mini" style="font-family:Inter,sans-serif; font-size:12px; padding:8px 12px;" onchange="renderBrandModalRows()">
+          <option value="">Tous carburants</option>
+          <option value="Essence">Essence</option>
+          <option value="Diesel">Diesel</option>
+          <option value="Hybride">Hybride</option>
+          <option value="Électrique">Électrique</option>
+          <option value="GPL">GPL / GNC</option>
+        </select>
+      </div>
+
+      <div style="overflow-x:auto;">
+        <table class="models-table">
+          <thead>
+            <tr>
+              <th>Modèle &amp; Générations</th>
+              <th>Années</th>
+              <th>Énergie</th>
+              <th>Motorisations</th>
+              <th>Année exacte &amp; Action OBD</th>
+            </tr>
+          </thead>
+          <tbody id="modalModelsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="vehicles_db.js"></script>
+<script>
+let currentCategory = 'ALL';
+let currentLetter = 'ALL';
+let currentView = 'grid';
+let activeBrandObj = null;
+
+function getBrandInitials(name) {
+  const clean = name.replace(/\/.*/, '').trim();
+  const parts = clean.split(/[\s-]+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return clean.substring(0, Math.min(3, clean.length)).toUpperCase();
+}
+
+function buildAlphaBar() {
+  const letters = ['ALL', ...new Set(VEHICLES_CATALOG.map(b => b.name[0].toUpperCase()))];
+  const bar = document.getElementById('alphaBar');
+  bar.innerHTML = `<span style="font-size:11px;color:var(--muted);margin-right:6px;">Index A–Z :</span>` +
+    letters.map(l => `<button class="alpha-btn ${l===currentLetter?'active':''}" onclick="setLetter('${l}')">${l==='ALL'?'Tous':l}</button>`).join('');
+}
+
+function setLetter(l) {
+  currentLetter = l;
+  buildAlphaBar();
+  renderAll();
+}
+
+function setCategory(cat, btn) {
+  currentCategory = cat;
+  document.querySelectorAll('[data-cat]').forEach(el => el.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderAll();
+}
+
+function setView(view) {
+  currentView = view;
+  document.getElementById('viewGridBtn').classList.toggle('active', view === 'grid');
+  document.getElementById('viewFullBtn').classList.toggle('active', view === 'full');
+  document.getElementById('gridWrap').classList.toggle('hidden', view !== 'grid');
+  document.getElementById('fullList').classList.toggle('active', view === 'full');
+  renderAll();
+}
+
+function resetFilters() {
+  document.getElementById('globalSearch').value = '';
+  document.getElementById('yearFilter').value = '';
+  currentCategory = 'ALL';
+  currentLetter = 'ALL';
+  document.querySelectorAll('[data-cat]').forEach(el => el.classList.toggle('active', el.dataset.cat === 'ALL'));
+  buildAlphaBar();
+  renderAll();
+}
+
+function matchesSearchAndYear(brand, model, q, yr) {
+  if (yr) {
+    if (yr < model.start || yr > (model.end || 2026)) return false;
+  }
+  if (!q) return true;
+  const hay = `${brand.name} ${(brand.aliases||[]).join(' ')} ${brand.country} ${(brand.wmi||[]).join(' ')} ${model.name} ${model.years} ${model.engines} ${(model.fuels||[]).join(' ')}`.toLowerCase();
+  return hay.includes(q);
+}
+
+function getFilteredBrands() {
+  const q = (document.getElementById('globalSearch').value || '').trim().toLowerCase();
+  const yrVal = parseInt(document.getElementById('yearFilter').value, 10);
+  const yr = (!isNaN(yrVal) && yrVal >= 1950 && yrVal <= 2030) ? yrVal : null;
+
+  return VEHICLES_CATALOG.map(brand => {
+    if (currentLetter !== 'ALL' && brand.name[0].toUpperCase() !== currentLetter) return null;
+    if (currentCategory !== 'ALL' && !brand.category.toLowerCase().includes(currentCategory.toLowerCase())) return null;
+
+    const brandMatchesOnly = q && (
+      brand.name.toLowerCase().includes(q) ||
+      (brand.aliases||[]).some(a => a.toLowerCase().includes(q)) ||
+      (brand.wmi||[]).some(w => w.toLowerCase().includes(q))
+    );
+
+    const filteredModels = brand.models.filter(md => {
+      if (yr && (yr < md.start || yr > (md.end || 2026))) return false;
+      if (!q || brandMatchesOnly) return true;
+      return matchesSearchAndYear(brand, md, q, null);
+    });
+
+    if (filteredModels.length === 0) return null;
+    return { ...brand, filteredModels };
+  }).filter(Boolean);
+}
+
+function renderAll() {
+  const list = getFilteredBrands();
+
+  // Grid View
+  const grid = document.getElementById('brandsGrid');
+  if (!list.length) {
+    grid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:40px; color:var(--muted);">Aucune marque ou modèle ne correspond à votre recherche.</div>`;
+  } else {
+    grid.innerHTML = list.map(b => {
+      const catBadge = b.category.includes('Moto') ? '<span class="brand-cat-badge moto">Moto</span>' :
+                       b.category.includes('Utilitaire') ? '<span class="brand-cat-badge truck">Pro/PL</span>' :
+                       b.category.includes('Quad') ? '<span class="brand-cat-badge moto">VSP</span>' : '';
+      const minY = Math.min(...b.filteredModels.map(m => m.start));
+      const maxY = Math.max(...b.filteredModels.map(m => m.end || 2026));
+      return `
+        <div class="brand-card" onclick="openBrandModal('${b.id}')">
+          ${catBadge}
+          <div class="brand-emblem" style="background:linear-gradient(135deg, ${b.color}, #0f172a);">
+            ${getBrandInitials(b.name)}
+          </div>
+          <div class="brand-name">${b.name}</div>
+          <div class="brand-meta">${b.filteredModels.length} série(s) · ${minY}–${maxY >= 2026 ? '2026' : maxY}</div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // Full List View
+  if (currentView === 'full') {
+    const full = document.getElementById('fullList');
+    if (!list.length) {
+      full.innerHTML = `<div style="text-align:center; padding:40px; color:var(--muted);">Aucun résultat.</div>`;
+    } else {
+      full.innerHTML = list.map(b => `
+        <div class="brand-accordion">
+          <div class="brand-acc-head">
+            <div class="brand-acc-title">
+              <div class="brand-emblem" style="width:38px;height:38px;margin:0;font-size:13px;background:linear-gradient(135deg,${b.color},#0f172a);">${getBrandInitials(b.name)}</div>
+              <div>
+                <div style="font-weight:800;font-size:15px;color:#fff;">${b.name} <span style="font-weight:400;color:var(--sub);font-size:12px;">(${b.country} · ${b.category})</span></div>
+                <div style="font-size:11px;color:var(--cyan);">WMI: ${(b.wmi||[]).join(', ')} · Protocoles: ${b.protocols}</div>
+              </div>
+            </div>
+            <span class="year-pill">${b.filteredModels.length} modèles</span>
+          </div>
+          <div style="overflow-x:auto; padding:0 14px 10px;">
+            <table class="models-table">
+              <thead>
+                <tr>
+                  <th>Modèle</th>
+                  <th>Années</th>
+                  <th>Énergie</th>
+                  <th>Motorisations</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${b.filteredModels.map((md, idx) => renderModelRowHtml(b, md, `full_${b.id}_${idx}`)).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `).join('');
+    }
+  }
+}
+
+function buildYearSelectHtml(md, selectId) {
+  const end = Math.min(md.end || 2026, 2026);
+  let opts = '';
+  for (let y = end; y >= md.start; y--) {
+    opts += `<option value="${y}">${y}</option>`;
+  }
+  return `<select id="${selectId}" class="year-select-mini">${opts}</select>`;
+}
+
+function renderModelRowHtml(brand, md, uid) {
+  const selId = `yr_${uid}`;
+  const fuelsHtml = (md.fuels||[]).map(f => `<span class="fuel-tag fuel-${f}">${f}</span>`).join('');
+  return `
+    <tr>
+      <td style="font-weight:700; color:#f8fafc;">${md.name}</td>
+      <td><span class="year-pill">${md.years}</span></td>
+      <td>${fuelsHtml}</td>
+      <td style="color:var(--sub); font-size:12px;">${md.engines || '—'}</td>
+      <td style="white-space:nowrap;">
+        <div style="display:flex; gap:6px; align-items:center;">
+          ${buildYearSelectHtml(md, selId)}
+          <button class="btn btn-primary" style="padding:5px 10px; font-size:11px;"
+                  onclick="launchDiagnostic('${brand.name.replace(/'/g,"\\'")}', '${md.name.replace(/'/g,"\\'")}', '${md.engines.replace(/'/g,"\\'")}', '${selId}', 'dashboard_pro.html')">
+            🔧 Diag
+          </button>
+          <button class="btn" style="padding:5px 9px; font-size:11px;"
+                  onclick="launchDiagnostic('${brand.name.replace(/'/g,"\\'")}', '${md.name.replace(/'/g,"\\'")}', '${md.engines.replace(/'/g,"\\'")}', '${selId}', 'diagnostic_pro.html')"
+                  title="Ouvrir dans Diagnostic Pro">
+            🎯
+          </button>
+        </div>
+      </td>
+    </tr>
+  `;
+}
+
+function openBrandModal(brandId) {
+  activeBrandObj = VEHICLES_CATALOG.find(b => b.id === brandId);
+  if (!activeBrandObj) return;
+
+  const emb = document.getElementById('modalEmblem');
+  emb.style.background = `linear-gradient(135deg, ${activeBrandObj.color}, #0f172a)`;
+  emb.textContent = getBrandInitials(activeBrandObj.name);
+
+  document.getElementById('modalTitle').textContent = `Valise Diagnostic ${activeBrandObj.name}`;
+  document.getElementById('modalSubtitle').textContent = `${activeBrandObj.country} · Catégorie : ${activeBrandObj.category} · ${activeBrandObj.models.length} séries répertoriées`;
+
+  document.getElementById('modalProtoBar').innerHTML = `
+    <div><strong style="color:var(--cyan);">Codes WMI Châssis :</strong> <span style="font-family:'JetBrains Mono',monospace;">${(activeBrandObj.wmi||[]).join(' · ') || 'Standard ISO'}</span></div>
+    <div><strong style="color:var(--cyan);">Protocoles supportés :</strong> ${activeBrandObj.protocols}</div>
+  `;
+
+  document.getElementById('modalModelSearch').value = '';
+  document.getElementById('modalFuelFilter').value = '';
+  renderBrandModalRows();
+  document.getElementById('brandModal').classList.add('open');
+}
+
+function closeBrandModal() {
+  document.getElementById('brandModal').classList.remove('open');
+}
+
+function renderBrandModalRows() {
+  if (!activeBrandObj) return;
+  const q = (document.getElementById('modalModelSearch').value || '').trim().toLowerCase();
+  const fuel = document.getElementById('modalFuelFilter').value;
+  const yrVal = parseInt(document.getElementById('yearFilter').value, 10);
+
+  const rows = activeBrandObj.models.filter(md => {
+    if (fuel && !(md.fuels||[]).some(f => f.toLowerCase().includes(fuel.toLowerCase().split(' ')[0]))) return false;
+    if (!isNaN(yrVal) && (yrVal < md.start || yrVal > (md.end || 2026))) return false;
+    if (!q) return true;
+    const text = `${md.name} ${md.years} ${md.engines} ${(md.fuels||[]).join(' ')}`.toLowerCase();
+    if (/^\d{4}$/.test(q)) {
+      const qy = parseInt(q, 10);
+      return qy >= md.start && qy <= (md.end || 2026);
+    }
+    return text.includes(q);
+  });
+
+  const tb = document.getElementById('modalModelsBody');
+  if (!rows.length) {
+    tb.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:24px;">Aucun modèle trouvé avec ce filtre.</td></tr>`;
+    return;
+  }
+  tb.innerHTML = rows.map((md, i) => renderModelRowHtml(activeBrandObj, md, `modal_${activeBrandObj.id}_${i}`)).join('');
+}
+
+function launchDiagnostic(brand, model, engines, yearSelectId, targetPage) {
+  const yrEl = document.getElementById(yearSelectId);
+  const year = yrEl ? yrEl.value : '';
+  const payload = { brand, model, year, engines };
+  try { localStorage.setItem('obd_selected_vehicle', JSON.stringify(payload)); } catch(e) {}
+  const params = new URLSearchParams({ brand, model, year, engine: engines });
+  window.location.href = `${targetPage}?${params.toString()}`;
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('statBrands').textContent = VEHICLES_CATALOG.length;
+  document.getElementById('statModels').textContent = VEHICLES_CATALOG.reduce((s, b) => s + b.models.length, 0);
+  const wmiSet = new Set();
+  VEHICLES_CATALOG.forEach(b => (b.wmi||[]).forEach(w => wmiSet.add(w)));
+  document.getElementById('statWmi').textContent = wmiSet.size;
+
+  buildAlphaBar();
+  renderAll();
+});
+</script>
+</body>
+</html>

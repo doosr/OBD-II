@@ -1,0 +1,29 @@
+# Haval Models API — render.yaml
+# Documentation: https://render.com/docs/yaml-spec
+
+services:
+  - type: web
+    name: haval-models-api
+    runtime: node
+    plan: free
+    region: frankfurt  # Europe - Frankfurt
+
+    # Build
+    buildCommand: npm install
+    startCommand: npm start
+
+    # Environment Variables
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 3000
+
+    # Health Check
+    healthCheckPath: /health
+
+    # Auto-deploy on push
+    autoDeploy: true
+
+    # Scaling (free plan: 1 instance)
+    numInstances: 1

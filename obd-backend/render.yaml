@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: obd-pro-backend
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 3001
+      - key: DEVICE_SECRET
+        value: dd3694e3-458d-49ad-adba-989c8268cbd7

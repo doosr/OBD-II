@@ -1,0 +1,1593 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OBD-II Dashboard Pro</title>
+<style>
+/* ═══════════════════════════════════════════════════════
+   CSS Custom Properties & Reset
+   ═══════════════════════════════════════════════════════ */
+:root {
+  --bg-primary: #0b1120;
+  --bg-card: #151f32;
+  --bg-card-hover: #1a2640;
+  --bg-input: #1e293b;
+  --border: #1e3a5f;
+  --border-light: #2d4a6f;
+  --text-primary: #e2e8f0;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --blue: #38bdf8;
+  --blue-dim: #1e6fa0;
+  --green: #10b981;
+  --green-dim: #065f46;
+  --red: #ef4444;
+  --red-dim: #7f1d1d;
+  --amber: #f59e0b;
+  --amber-dim: #78350f;
+  --cyan: #22d3ee;
+  --purple: #a78bfa;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow: 0 4px 24px rgba(0,0,0,0.4);
+  --transition: 0.3s cubic-bezier(.4,0,.2,1);
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { font-size: 14px; scroll-behavior: smooth; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  min-height: 100vh;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ═══════════════════════════════════════════════════════
+   Navigation
+   ═══════════════════════════════════════════════════════ */
+.navbar {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  border-bottom: 1px solid var(--border);
+  padding: 0 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 56px;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  backdrop-filter: blur(12px);
+}
+
+.navbar-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-weight: 700;
+  font-size: 1.15rem;
+  color: var(--blue);
+  text-decoration: none;
+}
+
+.navbar-brand .logo {
+  width: 32px; height: 32px;
+  background: linear-gradient(135deg, var(--blue), var(--cyan));
+  border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1rem;
+}
+
+.nav-links {
+  display: flex;
+  gap: 0.25rem;
+  list-style: none;
+}
+
+.nav-links a {
+  color: var(--text-secondary);
+  text-decoration: none;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+  font-size: 0.9rem;
+  transition: var(--transition);
+}
+
+.nav-links a:hover { color: var(--text-primary); background: rgba(56,189,248,0.08); }
+.nav-links a.active { color: var(--blue); background: rgba(56,189,248,0.12); }
+
+.nav-status {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.8rem;
+}
+
+.status-badge {
+  display: flex; align-items: center; gap: 0.35rem;
+  padding: 0.3rem 0.75rem;
+  border-radius: 20px;
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+
+.status-badge.connected { background: rgba(16,185,129,0.15); color: var(--green); }
+.status-badge.disconnected { background: rgba(239,68,68,0.15); color: var(--red); }
+.status-badge .dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: currentColor;
+  animation: pulse-dot 2s infinite;
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+/* ═══════════════════════════════════════════════════════
+   Main Layout
+   ═══════════════════════════════════════════════════════ */
+.main-container {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.25rem;
+  transition: var(--transition);
+}
+
+.card:hover { border-color: var(--border-light); }
+
+.card-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.card-title .icon { font-size: 1rem; }
+
+/* ═══════════════════════════════════════════════════════
+   Connection Screen
+   ═══════════════════════════════════════════════════════ */
+#connection-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: var(--bg-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.6s ease, visibility 0.6s ease;
+}
+
+#connection-screen.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.conn-box {
+  max-width: 520px;
+  width: 90%;
+  text-align: center;
+}
+
+.conn-icon {
+  font-size: 4rem;
+  animation: conn-pulse 2s ease-in-out infinite;
+  margin-bottom: 1.5rem;
+}
+
+@keyframes conn-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.12); opacity: 0.6; }
+}
+
+.conn-title {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 0.5rem;
+}
+
+.conn-subtitle {
+  color: var(--text-secondary);
+  margin-bottom: 1.5rem;
+  font-size: 0.95rem;
+}
+
+.conn-volt {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: rgba(56,189,248,0.1);
+  border: 1px solid rgba(56,189,248,0.2);
+  padding: 0.4rem 1rem;
+  border-radius: 20px;
+  color: var(--blue);
+  font-weight: 600;
+  font-size: 0.9rem;
+  margin-bottom: 1.5rem;
+}
+
+.conn-progress-wrap {
+  background: var(--bg-input);
+  border-radius: 8px;
+  height: 8px;
+  overflow: hidden;
+  margin-bottom: 1.25rem;
+}
+
+.conn-progress-bar {
+  height: 100%;
+  background: linear-gradient(90deg, var(--blue), var(--cyan));
+  border-radius: 8px;
+  width: 0%;
+  transition: width 0.5s ease;
+}
+
+.conn-log {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem 1rem;
+  text-align: left;
+  max-height: 200px;
+  overflow-y: auto;
+  margin-bottom: 1.25rem;
+  font-family: 'Consolas', 'Monaco', monospace;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.conn-log .log-line {
+  padding: 0.2rem 0;
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(30,58,95,0.4);
+  animation: fade-in 0.3s ease;
+}
+
+.conn-log .log-line:last-child { border-bottom: none; }
+.conn-log .log-fail { color: var(--red); }
+.conn-log .log-ok { color: var(--green); }
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.conn-tips {
+  background: rgba(245,158,11,0.08);
+  border: 1px solid rgba(245,158,11,0.2);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem 1rem;
+  text-align: left;
+  font-size: 0.82rem;
+  color: var(--amber);
+}
+
+.conn-tips strong { display: block; margin-bottom: 0.35rem; font-size: 0.85rem; }
+.conn-tips ul { padding-left: 1.2rem; }
+.conn-tips li { margin-bottom: 0.2rem; }
+
+/* ═══════════════════════════════════════════════════════
+   Gauges
+   ═══════════════════════════════════════════════════════ */
+.gauges-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1.25rem;
+}
+
+.gauge-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 1.25rem 1rem 1rem;
+}
+
+.gauge-svg-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 220px;
+}
+
+.gauge-svg-wrap svg { width: 100%; height: auto; }
+
+.gauge-value {
+  position: absolute;
+  bottom: 12%;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+}
+
+.gauge-value .num {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1;
+  transition: var(--transition);
+}
+
+.gauge-value .unit {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.gauge-label {
+  margin-top: 0.5rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* ═══════════════════════════════════════════════════════
+   Parameter Cards
+   ═══════════════════════════════════════════════════════ */
+.params-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1.25rem;
+}
+
+.param-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid rgba(30,58,95,0.3);
+}
+
+.param-row:last-child { border-bottom: none; }
+
+.param-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.param-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.param-dot.ok { background: var(--green); box-shadow: 0 0 6px rgba(16,185,129,0.4); }
+.param-dot.warn { background: var(--amber); box-shadow: 0 0 6px rgba(245,158,11,0.4); }
+.param-dot.danger { background: var(--red); box-shadow: 0 0 6px rgba(239,68,68,0.4); }
+
+.param-value {
+  font-weight: 600;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  transition: color var(--transition);
+}
+
+/* ═══════════════════════════════════════════════════════
+   DTC Section
+   ═══════════════════════════════════════════════════════ */
+.dtc-banner {
+  padding: 0.75rem 1.25rem;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  font-size: 0.95rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.dtc-banner.ok {
+  background: rgba(16,185,129,0.1);
+  border: 1px solid rgba(16,185,129,0.2);
+  color: var(--green);
+}
+
+.dtc-banner.fault {
+  background: rgba(239,68,68,0.1);
+  border: 1px solid rgba(239,68,68,0.2);
+  color: var(--red);
+}
+
+.dtc-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.dtc-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.dtc-code {
+  font-family: 'Consolas', monospace;
+  font-weight: 700;
+  font-size: 1.1rem;
+  color: var(--red);
+}
+
+.dtc-severity {
+  padding: 0.15rem 0.6rem;
+  border-radius: 12px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.dtc-severity.warning { background: rgba(245,158,11,0.15); color: var(--amber); }
+.dtc-severity.critical { background: rgba(239,68,68,0.15); color: var(--red); }
+.dtc-severity.info { background: rgba(56,189,248,0.15); color: var(--blue); }
+
+.dtc-system {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-left: auto;
+}
+
+.dtc-desc { font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 0.75rem; }
+
+.dtc-diag {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  padding-left: 0;
+}
+
+.dtc-diag summary {
+  cursor: pointer;
+  color: var(--blue);
+  font-weight: 500;
+  margin-bottom: 0.5rem;
+}
+
+.dtc-diag-section { margin-bottom: 0.5rem; }
+.dtc-diag-section strong { color: var(--text-secondary); font-size: 0.8rem; }
+.dtc-diag-section ul { padding-left: 1.2rem; margin-top: 0.25rem; }
+.dtc-diag-section li { margin-bottom: 0.15rem; }
+
+/* ═══════════════════════════════════════════════════════
+   Charts
+   ═══════════════════════════════════════════════════════ */
+.charts-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1.25rem;
+}
+
+.chart-card {
+  padding: 1rem;
+}
+
+.chart-card .card-title { margin-bottom: 0.75rem; }
+
+.chart-wrap {
+  position: relative;
+  width: 100%;
+  height: 160px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.chart-wrap canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* ═══════════════════════════════════════════════════════
+   System Status
+   ═══════════════════════════════════════════════════════ */
+.sys-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 0.75rem;
+}
+
+.sys-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem 0.85rem;
+  background: var(--bg-input);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  font-size: 0.85rem;
+  transition: var(--transition);
+}
+
+.sys-item .sys-icon {
+  width: 28px; height: 28px;
+  border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+
+.sys-item.ok .sys-icon { background: rgba(16,185,129,0.15); color: var(--green); }
+.sys-item.fail .sys-icon { background: rgba(239,68,68,0.15); color: var(--red); }
+
+.sys-item .sys-label { color: var(--text-secondary); font-size: 0.8rem; }
+.sys-item .sys-status { font-weight: 600; font-size: 0.78rem; }
+.sys-item.ok .sys-status { color: var(--green); }
+.sys-item.fail .sys-status { color: var(--red); }
+
+/* ═══════════════════════════════════════════════════════
+   Freeze Frame
+   ═══════════════════════════════════════════════════════ */
+.ff-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 0.75rem;
+}
+
+.ff-item {
+  text-align: center;
+  padding: 0.75rem;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.ff-item .ff-val { font-size: 1.3rem; font-weight: 700; color: var(--blue); }
+.ff-item .ff-label { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem; }
+
+/* ═══════════════════════════════════════════════════════
+   Info Bar
+   ═══════════════════════════════════════════════════════ */
+.info-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.info-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.75rem;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.info-chip .label { color: var(--text-muted); }
+.info-chip .val { color: var(--text-primary); font-weight: 600; }
+
+/* ═══════════════════════════════════════════════════════
+   Buttons
+   ═══════════════════════════════════════════════════════ */
+.actions-row {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.btn:hover { background: var(--bg-card-hover); border-color: var(--border-light); }
+.btn.btn-danger { border-color: rgba(239,68,68,0.3); color: var(--red); }
+.btn.btn-danger:hover { background: rgba(239,68,68,0.1); }
+.btn.btn-blue { border-color: rgba(56,189,248,0.3); color: var(--blue); }
+.btn.btn-blue:hover { background: rgba(56,189,248,0.1); }
+
+/* ═══════════════════════════════════════════════════════
+   Vehicle Info Bar
+   ═══════════════════════════════════════════════════════ */
+.vehicle-bar {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.75rem 1.25rem;
+  background: linear-gradient(135deg, rgba(56,189,248,0.06), rgba(16,185,129,0.04));
+  border: 1px solid rgba(56,189,248,0.15);
+  border-radius: var(--radius);
+  flex-wrap: wrap;
+}
+
+.vehicle-bar .vb-item {
+  display: flex; align-items: center; gap: 0.4rem;
+  font-size: 0.85rem;
+}
+
+.vehicle-bar .vb-label { color: var(--text-muted); }
+.vehicle-bar .vb-val { color: var(--text-primary); font-weight: 600; }
+
+.last-update {
+  margin-left: auto;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+/* ═══════════════════════════════════════════════════════
+   Responsive
+   ═══════════════════════════════════════════════════════ */
+@media (max-width: 900px) {
+  .gauges-row { grid-template-columns: repeat(2, 1fr); }
+  .params-grid { grid-template-columns: 1fr; }
+  .charts-grid { grid-template-columns: 1fr; }
+  .nav-links { display: none; }
+}
+
+@media (max-width: 600px) {
+  .gauges-row { grid-template-columns: 1fr; }
+  html { font-size: 13px; }
+  .navbar { padding: 0 1rem; }
+  .main-container { padding: 0.75rem; gap: 0.75rem; }
+  .vehicle-bar { gap: 0.75rem; }
+}
+
+/* ═══════════════════════════════════════════════════════
+   Print
+   ═══════════════════════════════════════════════════════ */
+@media print {
+  :root {
+    --bg-primary: #fff;
+    --bg-card: #fff;
+    --bg-input: #f8f8f8;
+    --border: #ddd;
+    --text-primary: #111;
+    --text-secondary: #444;
+    --text-muted: #777;
+  }
+  body { background: #fff; color: #111; }
+  .navbar, #connection-screen, .actions-row, .btn { display: none !important; }
+  .card { border: 1px solid #ccc; break-inside: avoid; box-shadow: none; }
+  .gauge-value .num { color: #111 !important; }
+  .chart-wrap { border: 1px solid #ccc; }
+  .vehicle-bar { background: #f0f4f8; border-color: #ccc; }
+  .dtc-banner.ok { background: #e6f9f0; color: #065f46; border-color: #b6e8d4; }
+  .dtc-banner.fault { background: #fef2f2; color: #991b1b; border-color: #fca5a5; }
+  .param-dot { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .sys-item .sys-icon { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  @page { margin: 1.5cm; }
+  .print-header {
+    display: block !important;
+    text-align: center;
+    margin-bottom: 1rem;
+    font-size: 1.2rem;
+    font-weight: 700;
+    border-bottom: 2px solid #111;
+    padding-bottom: 0.5rem;
+  }
+}
+
+.print-header { display: none; }
+
+/* ═══════════════════════════════════════════════════════
+   Utility
+   ═══════════════════════════════════════════════════════ */
+.section-divider {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 0;
+}
+
+.two-col-bottom {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.25rem;
+}
+
+@media (max-width: 900px) {
+  .two-col-bottom { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<!-- ═══════════ CONNECTION SCREEN ═══════════ -->
+<div id="connection-screen">
+  <div class="conn-box">
+    <div class="conn-icon">🔌</div>
+    <div class="conn-title">Connexion OBD-II en cours…</div>
+    <div class="conn-subtitle">Recherche du protocole véhicule</div>
+    <div class="conn-volt" id="conn-volt">⚡ Batterie : <span id="conn-volt-val">--</span> V</div>
+    <div class="conn-progress-wrap"><div class="conn-progress-bar" id="conn-progress"></div></div>
+    <div class="conn-log" id="conn-log"></div>
+    <div class="conn-tips">
+      <strong>💡 Conseils</strong>
+      <ul>
+        <li>Vérifiez que le contact est mis (clé position II)</li>
+        <li>Le moteur peut être éteint ou en marche</li>
+        <li>La détection peut prendre 15-30 secondes</li>
+        <li>Vérifiez le branchement du connecteur OBD-II</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════ NAVBAR ═══════════ -->
+<nav class="navbar">
+  <a href="#" class="navbar-brand">
+    <div class="logo">🏎</div>
+    OBD-II Pro
+  </a>
+  <ul class="nav-links">
+    <li><a href="#" class="active">Dashboard</a></li>
+    <li><a href="/setup">Véhicule</a></li>
+    <li><a href="/history">Historique</a></li>
+  </ul>
+  <div class="nav-status">
+    <div class="status-badge disconnected" id="ws-badge">
+      <span class="dot"></span>
+      <span id="ws-badge-text">Déconnecté</span>
+    </div>
+  </div>
+</nav>
+
+<!-- ═══════════ PRINT HEADER ═══════════ -->
+<div class="print-header">Rapport Diagnostic OBD-II — <span id="print-date"></span></div>
+
+<div class="main-container" id="dashboard-content">
+
+  <!-- Vehicle Info Bar -->
+  <div class="vehicle-bar" id="vehicle-bar">
+    <div class="vb-item"><span class="vb-label">Marque</span> <span class="vb-val" id="vb-make">—</span></div>
+    <div class="vb-item"><span class="vb-label">Modèle</span> <span class="vb-val" id="vb-model">—</span></div>
+    <div class="vb-item"><span class="vb-label">Année</span> <span class="vb-val" id="vb-year">—</span></div>
+    <div class="vb-item"><span class="vb-label">Moteur</span> <span class="vb-val" id="vb-engine">—</span></div>
+    <div class="vb-item"><span class="vb-label">Carburant</span> <span class="vb-val" id="vb-fuel">—</span></div>
+    <div class="last-update" id="last-update">Dernière MAJ : —</div>
+  </div>
+
+  <!-- ═══════════ GAUGES ═══════════ -->
+  <div class="gauges-row">
+    <div class="card gauge-card">
+      <div class="gauge-svg-wrap" id="gauge-rpm"></div>
+      <div class="gauge-label">Régime moteur</div>
+    </div>
+    <div class="card gauge-card">
+      <div class="gauge-svg-wrap" id="gauge-speed"></div>
+      <div class="gauge-label">Vitesse</div>
+    </div>
+    <div class="card gauge-card">
+      <div class="gauge-svg-wrap" id="gauge-temp"></div>
+      <div class="gauge-label">Température</div>
+    </div>
+  </div>
+
+  <!-- ═══════════ PARAMETER CARDS ═══════════ -->
+  <div class="params-grid">
+    <div class="card">
+      <div class="card-title"><span class="icon">⚙️</span> Paramètres Moteur</div>
+      <div id="params-engine"></div>
+    </div>
+    <div class="card">
+      <div class="card-title"><span class="icon">⛽</span> Alimentation &amp; Carburant</div>
+      <div id="params-fuel"></div>
+    </div>
+  </div>
+
+  <!-- ═══════════ CHARTS ═══════════ -->
+  <div class="charts-grid">
+    <div class="card chart-card">
+      <div class="card-title"><span class="icon">📈</span> RPM</div>
+      <div class="chart-wrap"><canvas id="chart-rpm"></canvas></div>
+    </div>
+    <div class="card chart-card">
+      <div class="card-title"><span class="icon">📈</span> Vitesse</div>
+      <div class="chart-wrap"><canvas id="chart-speed"></canvas></div>
+    </div>
+    <div class="card chart-card">
+      <div class="card-title"><span class="icon">📈</span> Température</div>
+      <div class="chart-wrap"><canvas id="chart-temp"></canvas></div>
+    </div>
+  </div>
+
+  <!-- ═══════════ DTC ═══════════ -->
+  <div class="card">
+    <div class="card-title"><span class="icon">🔍</span> Codes Défaut (DTC)</div>
+    <div id="dtc-banner-wrap"></div>
+    <div id="dtc-list"></div>
+  </div>
+
+  <!-- ═══════════ SYSTEM STATUS + FREEZE FRAME ═══════════ -->
+  <div class="two-col-bottom">
+    <div class="card">
+      <div class="card-title"><span class="icon">✅</span> Systèmes de Contrôle</div>
+      <div class="sys-grid" id="sys-grid"></div>
+    </div>
+    <div class="card">
+      <div class="card-title"><span class="icon">❄️</span> Freeze Frame</div>
+      <div class="ff-grid" id="ff-grid"></div>
+    </div>
+  </div>
+
+  <!-- ═══════════ INFO BAR ═══════════ -->
+  <div class="card">
+    <div class="card-title"><span class="icon">ℹ️</span> Informations Connexion</div>
+    <div class="info-bar" id="info-bar"></div>
+  </div>
+
+  <!-- ═══════════ ACTIONS ═══════════ -->
+  <div class="actions-row">
+    <button class="btn btn-blue" onclick="exportPDF()">📄 Exporter PDF</button>
+    <button class="btn btn-danger" onclick="clearDTC()">🗑 Effacer DTC</button>
+    <button class="btn btn-danger" onclick="rebootESP()">🔄 Reboot ESP32</button>
+  </div>
+
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════════════
+   STATE
+   ═══════════════════════════════════════════════════════ */
+let currentData = null;
+let wsConnected = false;
+let ws = null;
+let isSimulated = false;
+let pollTimer = null;
+const HISTORY_LEN = 60;
+const history = { rpm: [], speed: [], temp: [] };
+
+/* ═══════════════════════════════════════════════════════
+   CONNECTION SCREEN - Protocol Scan Animation
+   ═══════════════════════════════════════════════════════ */
+const PROTOCOLS = [
+  'SAE J1850 PWM',
+  'SAE J1850 VPW',
+  'ISO 9141-2',
+  'ISO 14230 KWP slow',
+  'ISO 14230 KWP fast',
+  'CAN 11b/500k',
+  'CAN 29b/500k',
+  'CAN 11b/250k',
+  'CAN 29b/250k',
+  'Auto detect'
+];
+
+const FAIL_MSGS = [
+  'NO DATA', 'CAN ERROR', 'BUS INIT: ...ERROR', 'BUS BUSY',
+  'UNABLE TO CONNECT', 'NO RESPONSE', '?', 'FB ERROR'
+];
+
+let connScanIdx = 0;
+let connScanTimer = null;
+
+function startConnScan() {
+  connScanIdx = 0;
+  const log = document.getElementById('conn-log');
+  log.innerHTML = '';
+  connScanTimer = setInterval(() => {
+    if (connScanIdx >= PROTOCOLS.length) {
+      connScanIdx = 0;
+      log.innerHTML = '';
+    }
+    const proto = PROTOCOLS[connScanIdx];
+    const fail = FAIL_MSGS[Math.floor(Math.random() * FAIL_MSGS.length)];
+    const line = document.createElement('div');
+    line.className = 'log-line';
+    line.innerHTML = '<span>' + proto + '</span><span class="log-fail">' + fail + ' ✗</span>';
+    log.appendChild(line);
+    log.scrollTop = log.scrollHeight;
+    connScanIdx++;
+    document.getElementById('conn-progress').style.width = ((connScanIdx / PROTOCOLS.length) * 100) + '%';
+  }, 1800);
+}
+
+function stopConnScan() {
+  if (connScanTimer) { clearInterval(connScanTimer); connScanTimer = null; }
+}
+
+function showConnected(data) {
+  stopConnScan();
+  const log = document.getElementById('conn-log');
+  const proto = data.proto || 'CAN 11b/500k';
+  const line = document.createElement('div');
+  line.className = 'log-line';
+  line.innerHTML = '<span>' + proto + '</span><span class="log-ok">CONNECTÉ ✓</span>';
+  log.appendChild(line);
+  document.getElementById('conn-progress').style.width = '100%';
+  setTimeout(() => {
+    document.getElementById('connection-screen').classList.add('hidden');
+  }, 800);
+}
+
+/* ═══════════════════════════════════════════════════════
+   SVG GAUGE BUILDER
+   ═══════════════════════════════════════════════════════ */
+function createGaugeSVG(container, cfg) {
+  const { id, max, unit, color1, color2, zones } = cfg;
+  const W = 220, H = 140;
+  const cx = 110, cy = 120;
+  const r = 90;
+  const startAngle = Math.PI;
+  const endAngle = 0;
+
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  svg.setAttribute('id', 'svg-' + id);
+
+  const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+
+  // Gradient
+  const grad = document.createElementNS('http://www.w3.org/2000/svg', 'linearGradient');
+  grad.setAttribute('id', 'grad-' + id);
+  grad.setAttribute('x1', '0%'); grad.setAttribute('y1', '0%');
+  grad.setAttribute('x2', '100%'); grad.setAttribute('y2', '0%');
+  const s1 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+  s1.setAttribute('offset', '0%'); s1.setAttribute('stop-color', color1);
+  const s2 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+  s2.setAttribute('offset', '100%'); s2.setAttribute('stop-color', color2);
+  grad.appendChild(s1); grad.appendChild(s2);
+  defs.appendChild(grad);
+  svg.appendChild(defs);
+
+  // Background arc
+  const bgArc = describeArc(cx, cy, r, 180, 360);
+  const bgPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  bgPath.setAttribute('d', bgArc);
+  bgPath.setAttribute('fill', 'none');
+  bgPath.setAttribute('stroke', '#1e293b');
+  bgPath.setAttribute('stroke-width', '14');
+  bgPath.setAttribute('stroke-linecap', 'round');
+  svg.appendChild(bgPath);
+
+  // Tick marks
+  for (let i = 0; i <= 10; i++) {
+    const angle = 180 + (i / 10) * 180;
+    const rad = angle * Math.PI / 180;
+    const x1 = cx + (r - 12) * Math.cos(rad);
+    const y1 = cy + (r - 12) * Math.sin(rad);
+    const x2 = cx + (r - 4) * Math.cos(rad);
+    const y2 = cy + (r - 4) * Math.sin(rad);
+    const tick = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    tick.setAttribute('x1', x1); tick.setAttribute('y1', y1);
+    tick.setAttribute('x2', x2); tick.setAttribute('y2', y2);
+    tick.setAttribute('stroke', '#334155');
+    tick.setAttribute('stroke-width', i % 5 === 0 ? '2' : '1');
+    svg.appendChild(tick);
+
+    if (i % 5 === 0 || i === 10) {
+      const lx = cx + (r - 22) * Math.cos(rad);
+      const ly = cy + (r - 22) * Math.sin(rad);
+      const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      txt.setAttribute('x', lx); txt.setAttribute('y', ly);
+      txt.setAttribute('text-anchor', 'middle');
+      txt.setAttribute('dominant-baseline', 'middle');
+      txt.setAttribute('fill', '#64748b');
+      txt.setAttribute('font-size', '9');
+      txt.textContent = Math.round(max * i / 10);
+      svg.appendChild(txt);
+    }
+  }
+
+  // Value arc
+  const valPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  valPath.setAttribute('id', 'arc-' + id);
+  valPath.setAttribute('fill', 'none');
+  valPath.setAttribute('stroke', 'url(#grad-' + id + ')');
+  valPath.setAttribute('stroke-width', '14');
+  valPath.setAttribute('stroke-linecap', 'round');
+  valPath.setAttribute('d', describeArc(cx, cy, r, 180, 180));
+  valPath.style.transition = 'all 0.4s ease';
+  svg.appendChild(valPath);
+
+  // Glow filter
+  const filter = document.createElementNS('http://www.w3.org/2000/svg', 'filter');
+  filter.setAttribute('id', 'glow-' + id);
+  const blur = document.createElementNS('http://www.w3.org/2000/svg', 'feGaussianBlur');
+  blur.setAttribute('stdDeviation', '3');
+  blur.setAttribute('result', 'blur');
+  filter.appendChild(blur);
+  const merge = document.createElementNS('http://www.w3.org/2000/svg', 'feMerge');
+  const m1 = document.createElementNS('http://www.w3.org/2000/svg', 'feMergeNode');
+  m1.setAttribute('in', 'blur');
+  const m2 = document.createElementNS('http://www.w3.org/2000/svg', 'feMergeNode');
+  m2.setAttribute('in', 'SourceGraphic');
+  merge.appendChild(m1); merge.appendChild(m2);
+  filter.appendChild(merge);
+  defs.appendChild(filter);
+  valPath.setAttribute('filter', 'url(#glow-' + id + ')');
+
+  container.innerHTML = '';
+  container.appendChild(svg);
+
+  // Value display
+  const valDiv = document.createElement('div');
+  valDiv.className = 'gauge-value';
+  valDiv.innerHTML = '<div class="num" id="gval-' + id + '" style="color:' + color1 + '">0</div><div class="unit">' + unit + '</div>';
+  container.appendChild(valDiv);
+}
+
+function describeArc(cx, cy, r, startDeg, endDeg) {
+  if (endDeg <= startDeg) endDeg = startDeg + 0.01;
+  const sr = startDeg * Math.PI / 180;
+  const er = endDeg * Math.PI / 180;
+  const x1 = cx + r * Math.cos(sr);
+  const y1 = cy + r * Math.sin(sr);
+  const x2 = cx + r * Math.cos(er);
+  const y2 = cy + r * Math.sin(er);
+  const large = (endDeg - startDeg > 180) ? 1 : 0;
+  return 'M ' + x1 + ' ' + y1 + ' A ' + r + ' ' + r + ' 0 ' + large + ' 1 ' + x2 + ' ' + y2;
+}
+
+function updateGauge(id, value, max, color1, color2) {
+  const pct = Math.min(Math.max(value / max, 0), 1);
+  const endAngle = 180 + pct * 180;
+  const arc = document.getElementById('arc-' + id);
+  if (arc) {
+    arc.setAttribute('d', describeArc(110, 120, 90, 180, endAngle));
+  }
+  const valEl = document.getElementById('gval-' + id);
+  if (valEl) {
+    valEl.textContent = Math.round(value);
+    // Temp gauge color zones
+    if (id === 'temp') {
+      if (value < 60) valEl.style.color = '#38bdf8';
+      else if (value <= 100) valEl.style.color = '#10b981';
+      else valEl.style.color = '#ef4444';
+    }
+  }
+}
+
+/* ═══════════════════════════════════════════════════════
+   CHART RENDERER (Canvas)
+   ═══════════════════════════════════════════════════════ */
+function drawChart(canvasId, data, maxVal, color, label) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.parentElement.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  ctx.scale(dpr, dpr);
+  const W = rect.width;
+  const H = rect.height;
+  const pad = { top: 10, right: 10, bottom: 22, left: 38 };
+  const gW = W - pad.left - pad.right;
+  const gH = H - pad.top - pad.bottom;
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Grid
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1;
+  const gridLines = 4;
+  for (let i = 0; i <= gridLines; i++) {
+    const y = pad.top + (gH / gridLines) * i;
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(W - pad.right, y);
+    ctx.stroke();
+
+    ctx.fillStyle = '#475569';
+    ctx.font = '9px sans-serif';
+    ctx.textAlign = 'right';
+    const val = Math.round(maxVal - (maxVal / gridLines) * i);
+    ctx.fillText(val, pad.left - 5, y + 3);
+  }
+
+  // X-axis label
+  ctx.fillStyle = '#475569';
+  ctx.font = '9px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('60s', pad.left, H - 3);
+  ctx.fillText('maintenant', W - pad.right, H - 3);
+
+  if (data.length < 2) return;
+
+  // Line + gradient fill
+  ctx.beginPath();
+  for (let i = 0; i < data.length; i++) {
+    const x = pad.left + (i / (HISTORY_LEN - 1)) * gW;
+    const y = pad.top + gH - (data[i] / maxVal) * gH;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  // Fill
+  const lastX = pad.left + ((data.length - 1) / (HISTORY_LEN - 1)) * gW;
+  ctx.lineTo(lastX, pad.top + gH);
+  ctx.lineTo(pad.left, pad.top + gH);
+  ctx.closePath();
+  const grd = ctx.createLinearGradient(0, pad.top, 0, pad.top + gH);
+  grd.addColorStop(0, color + '40');
+  grd.addColorStop(1, color + '05');
+  ctx.fillStyle = grd;
+  ctx.fill();
+
+  // Current value label
+  if (data.length > 0) {
+    const last = data[data.length - 1];
+    const lx = pad.left + ((data.length - 1) / (HISTORY_LEN - 1)) * gW;
+    const ly = pad.top + gH - (last / maxVal) * gH;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 3, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+}
+
+/* ═══════════════════════════════════════════════════════
+   DTC DIAGNOSTICS
+   ═══════════════════════════════════════════════════════ */
+function getDtcDiagnostic(code) {
+  const c = code.toUpperCase();
+  if (c === 'P0171') return {
+    causes: ['Fuite d\'air au niveau du collecteur d\'admission', 'Capteur MAF encrassé ou défaillant', 'Injecteur(s) encrassé(s) ou en panne', 'Pompe à carburant faible pression', 'Fuite au niveau des joints d\'injecteurs', 'Filtre à carburant colmaté', 'Régulateur de pression carburant défaillant'],
+    symptoms: ['Ralenti instable', 'Manque de puissance', 'Hésitation à l\'accélération', 'Voyant moteur allumé', 'Consommation modifiée'],
+    solutions: ['Vérifier et nettoyer le capteur MAF', 'Inspecter les durites et le collecteur pour fuites d\'air', 'Contrôler la pression de carburant', 'Vérifier l\'état des injecteurs', 'Contrôler les joints du collecteur d\'admission']
+  };
+  if (c === 'P0172') return {
+    causes: ['Capteur MAF défaillant (surévaluation débit)', 'Injecteur(s) qui fuient', 'Pression de carburant trop élevée', 'Capteur de température moteur défaillant', 'Filtre à air très encrassé', 'Sonde O₂ défaillante (signal erroné)'],
+    symptoms: ['Fumée noire à l\'échappement', 'Odeur d\'essence', 'Surconsommation de carburant', 'Bougies encrassées', 'Ralenti instable'],
+    solutions: ['Nettoyer ou remplacer le capteur MAF', 'Vérifier l\'étanchéité des injecteurs', 'Contrôler le régulateur de pression', 'Remplacer le filtre à air', 'Vérifier la sonde O₂']
+  };
+  if (c === 'P0128') return {
+    causes: ['Thermostat bloqué en position ouverte', 'Capteur de température moteur (ECT) défaillant', 'Niveau de liquide de refroidissement bas', 'Ventilateur de refroidissement toujours actif'],
+    symptoms: ['Chauffage habitacle insuffisant', 'Température moteur basse prolongée', 'Surconsommation de carburant', 'Voyant moteur allumé'],
+    solutions: ['Remplacer le thermostat', 'Vérifier le capteur ECT', 'Contrôler le niveau de liquide de refroidissement', 'Vérifier le circuit du ventilateur']
+  };
+  if (/^P030[0-9]$/.test(c)) {
+    const cyl = c === 'P0300' ? 'aléatoires (multiples cylindres)' : 'cylindre ' + c.charAt(4);
+    return {
+      causes: ['Bougie d\'allumage usée ou encrassée', 'Bobine d\'allumage défaillante', 'Fil de bougie endommagé', 'Injecteur défaillant – ' + cyl, 'Compression faible (soupape, joint de culasse)', 'Prise d\'air au collecteur d\'admission'],
+      symptoms: ['Vibrations moteur', 'Perte de puissance', 'Ralenti irrégulier', 'Augmentation consommation', 'Odeur d\'essence à l\'échappement'],
+      solutions: ['Remplacer les bougies d\'allumage', 'Tester et remplacer la bobine défaillante', 'Vérifier les fils de bougies', 'Contrôler l\'injecteur du ' + cyl, 'Faire un test de compression']
+    };
+  }
+  if (c === 'P0400' || c === 'P0401' || c === 'P0402') return {
+    causes: ['Vanne EGR bloquée ou encrassée', 'Canalisation EGR obstruée', 'Capteur de position EGR défaillant', 'Solénoïde de commande EGR en panne', 'Fuite au niveau du joint EGR'],
+    symptoms: ['Ralenti irrégulier', 'Cognement moteur (détonation)', 'Augmentation des émissions NOx', 'Voyant moteur allumé', 'Perte de puissance'],
+    solutions: ['Nettoyer la vanne EGR et ses canalisations', 'Remplacer la vanne EGR si bloquée', 'Vérifier le capteur de position EGR', 'Contrôler le solénoïde de commande', 'Inspecter les joints et canalisations']
+  };
+  if (c === 'P0420' || c === 'P0430') {
+    const bank = c === 'P0420' ? '1' : '2';
+    return {
+      causes: ['Catalyseur usé ou endommagé – banc ' + bank, 'Sonde O₂ aval défaillante', 'Fuite d\'échappement avant le catalyseur', 'Mélange air/carburant incorrect prolongé', 'Huile ou liquide de refroidissement dans l\'échappement'],
+      symptoms: ['Voyant moteur allumé', 'Odeur de soufre (œuf pourri)', 'Perte de puissance', 'Échec au contrôle des émissions', 'Possible bruit métallique du catalyseur'],
+      solutions: ['Vérifier les sondes O₂ amont et aval', 'Contrôler les fuites d\'échappement', 'Remplacer le catalyseur si confirmé défaillant', 'Vérifier qu\'il n\'y a pas de problème moteur causant la sur-richesse']
+    };
+  }
+  if (c === 'P0100' || c === 'P0102' || c === 'P0103') return {
+    causes: ['Capteur MAF défaillant ou encrassé', 'Connecteur MAF corrodé ou débranché', 'Fuite d\'air après le capteur MAF', 'Filtre à air très encrassé', 'Court-circuit dans le circuit MAF'],
+    symptoms: ['Ralenti instable', 'Calage moteur', 'Manque de puissance', 'Démarrage difficile', 'Consommation anormale'],
+    solutions: ['Nettoyer le capteur MAF avec un nettoyant spécifique', 'Vérifier le connecteur et le câblage', 'Remplacer le filtre à air', 'Remplacer le capteur MAF si nettoyage insuffisant']
+  };
+  if (/^P1/.test(c)) return {
+    causes: ['Code constructeur spécifique – consulter la documentation du véhicule', 'Capteur ou actuateur spécifique au modèle', 'Problème de communication module spécifique'],
+    symptoms: ['Variable selon le code constructeur', 'Voyant moteur allumé', 'Possible mode dégradé'],
+    solutions: ['Consulter la documentation technique du constructeur', 'Utiliser un outil de diagnostic constructeur', 'Vérifier les TSB (Technical Service Bulletins) pour ce code']
+  };
+  if (/^C/.test(c)) return {
+    causes: ['Problème dans le système de châssis', 'Capteur ABS/ESP défaillant', 'Module de contrôle de stabilité', 'Câblage du système de freinage'],
+    symptoms: ['Voyant ABS ou ESP allumé', 'Comportement anormal du freinage', 'Perte d\'assistance au freinage'],
+    solutions: ['Scanner le module ABS/ESP', 'Vérifier les capteurs de roue', 'Contrôler le câblage du système']
+  };
+  if (/^B/.test(c)) return {
+    causes: ['Problème dans le système carrosserie', 'Module de confort défaillant', 'Capteur habitacle en panne', 'Problème de communication réseau CAN carrosserie'],
+    symptoms: ['Dysfonctionnement équipements de confort', 'Voyant tableau de bord', 'Verrouillage centralisé défaillant'],
+    solutions: ['Vérifier le module concerné', 'Contrôler le réseau CAN carrosserie', 'Inspecter les fusibles associés']
+  };
+  if (/^U/.test(c)) return {
+    causes: ['Perte de communication avec un module ECU', 'Bus CAN endommagé ou court-circuité', 'Module électronique défaillant', 'Connecteur réseau corrodé'],
+    symptoms: ['Voyants multiples allumés', 'Fonctions véhicule inopérantes', 'Impossible de communiquer avec certains modules'],
+    solutions: ['Vérifier le bus CAN (continuité, court-circuit)', 'Contrôler l\'alimentation des modules', 'Inspecter les connecteurs réseau', 'Tester chaque module individuellement']
+  };
+  return {
+    causes: ['Composant ou circuit associé au code défaillant', 'Problème de câblage ou connecteur', 'Module de contrôle (ECU) nécessitant mise à jour ou remplacement'],
+    symptoms: ['Voyant moteur allumé', 'Possible mode dégradé', 'Performance réduite'],
+    solutions: ['Consulter la documentation technique pour ce code', 'Vérifier le câblage et les connecteurs associés', 'Tester le composant spécifique avec un outil adapté']
+  };
+}
+
+/* ═══════════════════════════════════════════════════════
+   RENDER FUNCTIONS
+   ═══════════════════════════════════════════════════════ */
+function renderParams(containerId, params) {
+  const el = document.getElementById(containerId);
+  el.innerHTML = params.map(p => {
+    let dotClass = 'ok';
+    if (p.warn && p.warn(p.value)) dotClass = 'warn';
+    if (p.danger && p.danger(p.value)) dotClass = 'danger';
+    return '<div class="param-row">' +
+      '<span class="param-label"><span class="param-dot ' + dotClass + '"></span>' + p.label + '</span>' +
+      '<span class="param-value">' + p.format(p.value) + '</span>' +
+      '</div>';
+  }).join('');
+}
+
+function renderDTC(dtcArr) {
+  const bannerWrap = document.getElementById('dtc-banner-wrap');
+  const listWrap = document.getElementById('dtc-list');
+
+  if (!dtcArr || dtcArr.length === 0) {
+    bannerWrap.innerHTML = '<div class="dtc-banner ok">✓ VÉHICULE SAIN — Aucun code défaut enregistré</div>';
+    listWrap.innerHTML = '';
+    return;
+  }
+
+  bannerWrap.innerHTML = '<div class="dtc-banner fault">🚨 DÉFAUT DÉTECTÉ — ' + dtcArr.length + ' code(s) actif(s)</div>';
+
+  listWrap.innerHTML = dtcArr.map(d => {
+    const sev = d.severity || 'warning';
+    const diag = getDtcDiagnostic(d.code);
+    return '<div class="dtc-card">' +
+      '<div class="dtc-header">' +
+        '<span class="dtc-code">' + d.code + '</span>' +
+        '<span class="dtc-severity ' + sev + '">' + sev + '</span>' +
+        '<span class="dtc-system">' + (d.system || '—') + '</span>' +
+      '</div>' +
+      '<div class="dtc-desc">' + (d.desc || 'Code inconnu') + '</div>' +
+      '<details class="dtc-diag"><summary>Diagnostic détaillé</summary>' +
+        '<div class="dtc-diag-section"><strong>🔍 Causes possibles</strong><ul>' + diag.causes.map(c => '<li>' + c + '</li>').join('') + '</ul></div>' +
+        '<div class="dtc-diag-section"><strong>⚠️ Symptômes</strong><ul>' + diag.symptoms.map(s => '<li>' + s + '</li>').join('') + '</ul></div>' +
+        '<div class="dtc-diag-section"><strong>🔧 Solutions</strong><ul>' + diag.solutions.map(s => '<li>' + s + '</li>').join('') + '</ul></div>' +
+      '</details>' +
+    '</div>';
+  }).join('');
+}
+
+function renderSystemStatus(d) {
+  const systems = [
+    { key: 'sys_mis', label: 'Allumage / Ratés', icon: '🔥' },
+    { key: 'sys_cat', label: 'Catalyseur', icon: '🧪' },
+    { key: 'sys_o2',  label: 'Sonde O₂', icon: '💨' },
+    { key: 'sys_egr', label: 'EGR', icon: '♻️' },
+    { key: 'sys_evap',label: 'EVAP', icon: '🛢' },
+    { key: 'sys_air', label: 'Admission Air', icon: '🌬' }
+  ];
+  const grid = document.getElementById('sys-grid');
+  grid.innerHTML = systems.map(s => {
+    const ok = d[s.key] === true;
+    return '<div class="sys-item ' + (ok ? 'ok' : 'fail') + '">' +
+      '<div class="sys-icon">' + s.icon + '</div>' +
+      '<div><div class="sys-label">' + s.label + '</div>' +
+      '<div class="sys-status">' + (ok ? 'OK' : 'Défaut') + '</div></div></div>';
+  }).join('');
+}
+
+function renderFreezeFrame(d) {
+  const items = [
+    { label: 'RPM', value: d.ff_rpm, unit: 'tr/min' },
+    { label: 'Vitesse', value: d.ff_spd, unit: 'km/h' },
+    { label: 'Température', value: d.ff_tmp, unit: '°C' },
+    { label: 'Charge', value: d.ff_load, unit: '%' }
+  ];
+  const grid = document.getElementById('ff-grid');
+  grid.innerHTML = items.map(i =>
+    '<div class="ff-item"><div class="ff-val">' + i.value + '</div><div class="ff-label">' + i.label + ' (' + i.unit + ')</div></div>'
+  ).join('');
+}
+
+function renderInfoBar(d) {
+  const bar = document.getElementById('info-bar');
+  const chips = [
+    { l: 'Protocole', v: d.proto || '—' },
+    { l: 'Baud', v: d.baud || '—' },
+    { l: 'ELM', v: d.elm || '—' },
+    { l: 'OBD', v: d.obd_ready ? 'Prêt' : 'Initialisation' },
+    { l: 'VIN', v: d.vin || '—' }
+  ];
+  bar.innerHTML = chips.map(c =>
+    '<div class="info-chip"><span class="label">' + c.l + '</span><span class="val">' + c.v + '</span></div>'
+  ).join('');
+}
+
+function renderVehicleBar(d) {
+  document.getElementById('vb-make').textContent = d.make || '—';
+  document.getElementById('vb-model').textContent = d.model || '—';
+  document.getElementById('vb-year').textContent = d.year || '—';
+  document.getElementById('vb-engine').textContent = d.engine || '—';
+  document.getElementById('vb-fuel').textContent = d.fuel || '—';
+}
+
+/* ═══════════════════════════════════════════════════════
+   MAIN UPDATE
+   ═══════════════════════════════════════════════════════ */
+let wasReady = false;
+
+function processData(d) {
+  currentData = d;
+
+  // Connection screen logic
+  if (!d.obd_ready && !wasReady) {
+    document.getElementById('conn-volt-val').textContent = (d.volt || 0).toFixed(1);
+    document.getElementById('connection-screen').classList.remove('hidden');
+    if (!connScanTimer) startConnScan();
+    return;
+  }
+
+  if (d.obd_ready && !wasReady) {
+    wasReady = true;
+    showConnected(d);
+  }
+
+  // Update timestamp
+  const now = new Date();
+  document.getElementById('last-update').textContent = 'Dernière MAJ : ' + now.toLocaleTimeString('fr-FR');
+  document.getElementById('print-date').textContent = now.toLocaleString('fr-FR');
+
+  // Gauges
+  updateGauge('rpm', d.rpm, 8000, '#38bdf8', '#818cf8');
+  updateGauge('speed', d.speed, 260, '#10b981', '#34d399');
+  updateGauge('temp', d.temp, 130, '#f59e0b', '#ef4444');
+
+  // History
+  history.rpm.push(d.rpm); if (history.rpm.length > HISTORY_LEN) history.rpm.shift();
+  history.speed.push(d.speed); if (history.speed.length > HISTORY_LEN) history.speed.shift();
+  history.temp.push(d.temp); if (history.temp.length > HISTORY_LEN) history.temp.shift();
+
+  // Charts
+  drawChart('chart-rpm', history.rpm, 8000, '#38bdf8', 'RPM');
+  drawChart('chart-speed', history.speed, 260, '#10b981', 'km/h');
+  drawChart('chart-temp', history.temp, 130, '#f59e0b', '°C');
+
+  // Engine params
+  renderParams('params-engine', [
+    { label: 'Charge moteur', value: d.load, format: v => v + ' %', warn: v => v > 80, danger: v => v > 95 },
+    { label: 'MAP admission', value: d.map, format: v => v + ' kPa', warn: v => v > 90 },
+    { label: 'Avance allumage', value: d.ign, format: v => v + '°', warn: v => v < 0 || v > 40 },
+    { label: 'Débit MAF', value: d.maf, format: v => v.toFixed(1) + ' g/s' },
+    { label: 'Lambda O₂', value: d.o2, format: v => v.toFixed(2) + ' V', warn: v => v < 0.1 || v > 0.9 },
+    { label: 'Pression rail', value: d.frp, format: v => v + ' kPa' }
+  ]);
+
+  // Fuel params
+  renderParams('params-fuel', [
+    { label: 'Batterie', value: d.volt, format: v => v.toFixed(1) + ' V', warn: v => v < 12.0 || v > 14.8, danger: v => v < 11.5 },
+    { label: 'Niveau carburant', value: d.fuel_level, format: v => v + ' %', warn: v => v < 15, danger: v => v < 5 },
+    { label: 'STFT B1', value: d.stft, format: v => (v >= 0 ? '+' : '') + v.toFixed(1) + ' %', warn: v => Math.abs(v) > 10, danger: v => Math.abs(v) > 25 },
+    { label: 'LTFT B1', value: d.ltft, format: v => (v >= 0 ? '+' : '') + v.toFixed(1) + ' %', warn: v => Math.abs(v) > 10, danger: v => Math.abs(v) > 25 },
+    { label: 'Papillon', value: d.tps, format: v => v + ' %' },
+    { label: 'Temp. ambiante', value: d.amb_temp, format: v => v + ' °C' },
+    { label: 'Temp. huile', value: d.oil_temp, format: v => v + ' °C', warn: v => v > 120, danger: v => v > 140 }
+  ]);
+
+  // DTC
+  renderDTC(d.dtc);
+
+  // System status
+  renderSystemStatus(d);
+
+  // Freeze Frame
+  renderFreezeFrame(d);
+
+  // Info bar
+  renderInfoBar(d);
+
+  // Vehicle bar
+  renderVehicleBar(d);
+}
+
+/* ═══════════════════════════════════════════════════════
+   SIMULATED DATA
+   ═══════════════════════════════════════════════════════ */
+let simTime = 0;
+let simConnected = false;
+let simConnDelay = 6; // Ticks before obd_ready becomes true
+
+function generateSimData() {
+  simTime++;
+  if (simTime > simConnDelay && !simConnected) simConnected = true;
+
+  const t = simTime * 0.05;
+  const rpm = simConnected ? Math.round(800 + Math.sin(t) * 400 + Math.sin(t * 2.3) * 200 + Math.random() * 100) : 0;
+  const speed = simConnected ? Math.round(Math.max(0, 50 + Math.sin(t * 0.7) * 40 + Math.sin(t * 1.5) * 15)) : 0;
+  const temp = simConnected ? Math.round(Math.min(105, 20 + simTime * 0.5 + Math.sin(t) * 3)) : 20;
+
+  return {
+    rpm: rpm, speed: speed, temp: temp,
+    load: simConnected ? Math.round(25 + Math.sin(t * 1.2) * 20 + Math.random() * 5) : 0,
+    map: simConnected ? Math.round(35 + Math.sin(t * 0.8) * 15) : 0,
+    ign: simConnected ? Math.round(12 + Math.sin(t * 1.5) * 5) : 0,
+    tps: simConnected ? Math.round(15 + Math.sin(t * 1.8) * 12 + Math.random() * 3) : 0,
+    stft: simConnected ? parseFloat((Math.sin(t * 2) * 5).toFixed(1)) : 0,
+    ltft: simConnected ? parseFloat((Math.sin(t * 0.3) * 3 + 1.5).toFixed(1)) : 0,
+    o2: simConnected ? parseFloat((0.45 + Math.sin(t * 3) * 0.35).toFixed(2)) : 0,
+    volt: 12.2 + Math.sin(t * 0.2) * 0.8 + (simConnected ? 1.5 : 0),
+    maf: simConnected ? parseFloat((8 + Math.sin(t * 1.1) * 5).toFixed(1)) : 0,
+    fuel_level: Math.max(0, Math.round(65 - simTime * 0.05)),
+    amb_temp: 22,
+    oil_temp: simConnected ? Math.round(Math.min(110, 18 + simTime * 0.6)) : 18,
+    frp: simConnected ? Math.round(350 + Math.sin(t) * 30) : 0,
+    ff_rpm: 2450, ff_spd: 85, ff_tmp: 92, ff_load: 67,
+    sys_mis: true, sys_cat: true, sys_o2: true,
+    sys_egr: simConnected, sys_evap: true, sys_air: true,
+    obd_ready: simConnected,
+    baud: 9600, proto: 'CAN 11b/500k', elm: 'ELM327 v1.4b',
+    vin: simConnected ? 'WBA3A5C55CF256789' : '',
+    country: simConnected ? 'Germany' : '', plant: simConnected ? 'Munich' : '',
+    make: simConnected ? 'BMW' : 'Inconnu',
+    model: simConnected ? '328i' : 'Inconnu',
+    year: simConnected ? '2012' : '—',
+    engine: simConnected ? '2.0L Turbo' : '—',
+    fuel: simConnected ? 'Essence' : '',
+    cyl: 4,
+    mfr_count: 0, hist_count: 0,
+    dtc: simConnected ? [
+      { code: 'P0171', desc: 'System Too Lean Bank 1', severity: 'warning', system: 'Fuel System' }
+    ] : []
+  };
+}
+
+/* ═══════════════════════════════════════════════════════
+   DATA FETCHING
+   ═══════════════════════════════════════════════════════ */
+function getBaseURL() {
+  if (window.location.protocol === 'file:') return null;
+  return window.location.origin;
+}
+
+async function fetchData() {
+  const base = getBaseURL();
+  if (!base) {
+    isSimulated = true;
+    processData(generateSimData());
+    return;
+  }
+  try {
+    const resp = await fetch(base + '/data', { signal: AbortSignal.timeout(3000) });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const d = await resp.json();
+    isSimulated = false;
+    processData(d);
+  } catch (e) {
+    isSimulated = true;
+    processData(generateSimData());
+  }
+}
+
+function connectWS() {
+  const base = getBaseURL();
+  if (!base) return;
+  try {
+    const host = new URL(base).hostname;
+    ws = new WebSocket('ws://' + host + ':81');
+    ws.onopen = () => {
+      wsConnected = true;
+      updateWSBadge();
+    };
+    ws.onmessage = (evt) => {
+      try {
+        const d = JSON.parse(evt.data);
+        isSimulated = false;
+        processData(d);
+      } catch (e) {}
+    };
+    ws.onclose = () => {
+      wsConnected = false;
+      updateWSBadge();
+      setTimeout(connectWS, 5000);
+    };
+    ws.onerror = () => {
+      wsConnected = false;
+      updateWSBadge();
+    };
+  } catch (e) {}
+}
+
+function updateWSBadge() {
+  const badge = document.getElementById('ws-badge');
+  const text = document.getElementById('ws-badge-text');
+  if (wsConnected) {
+    badge.className = 'status-badge connected';
+    text.textContent = 'Connecté';
+  } else {
+    badge.className = 'status-badge disconnected';
+    text.textContent = isSimulated ? 'Démo' : 'Déconnecté';
+  }
+}
+
+/* ═══════════════════════════════════════════════════════
+   ACTIONS
+   ═══════════════════════════════════════════════════════ */
+function clearDTC() {
+  if (!confirm('Effacer tous les codes défaut (DTC) ?\n\nCette action va réinitialiser le voyant moteur et effacer les données freeze frame.')) return;
+  const base = getBaseURL();
+  if (!base) {
+    alert('Mode démo — action non disponible');
+    return;
+  }
+  fetch(base + '/cleardtc', { method: 'POST' })
+    .then(r => { if (r.ok) alert('DTC effacés avec succès'); else alert('Erreur lors de l\'effacement'); })
+    .catch(() => alert('Erreur de communication'));
+}
+
+function rebootESP() {
+  if (!confirm('Redémarrer l\'ESP32 ?\n\nLa connexion sera temporairement interrompue.')) return;
+  const base = getBaseURL();
+  if (!base) {
+    alert('Mode démo — action non disponible');
+    return;
+  }
+  fetch(base + '/reboot')
+    .then(() => alert('ESP32 en cours de redémarrage…'))
+    .catch(() => alert('Erreur de communication'));
+}
+
+function exportPDF() {
+  window.print();
+}
+
+/* ═══════════════════════════════════════════════════════
+   INIT
+   ═══════════════════════════════════════════════════════ */
+function init() {
+  // Build gauges
+  createGaugeSVG(document.getElementById('gauge-rpm'), {
+    id: 'rpm', max: 8000, unit: 'tr/min', color1: '#38bdf8', color2: '#818cf8'
+  });
+  createGaugeSVG(document.getElementById('gauge-speed'), {
+    id: 'speed', max: 260, unit: 'km/h', color1: '#10b981', color2: '#34d399'
+  });
+  createGaugeSVG(document.getElementById('gauge-temp'), {
+    id: 'temp', max: 130, unit: '°C', color1: '#f59e0b', color2: '#ef4444'
+  });
+
+  // Initial fetch
+  fetchData();
+
+  // Polling
+  pollTimer = setInterval(fetchData, 1500);
+
+  // WebSocket
+  connectWS();
+
+  // Handle window resize for charts
+  let resizeTimeout;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimeout);
+    resizeTimeout = setTimeout(() => {
+      if (currentData) {
+        drawChart('chart-rpm', history.rpm, 8000, '#38bdf8', 'RPM');
+        drawChart('chart-speed', history.speed, 260, '#10b981', 'km/h');
+        drawChart('chart-temp', history.temp, 130, '#f59e0b', '°C');
+      }
+    }, 200);
+  });
+}
+
+document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>

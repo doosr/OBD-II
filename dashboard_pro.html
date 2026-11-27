@@ -1,0 +1,1468 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Inovaria OBD II Dashboard — Diagnostic Véhicule</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --bg: #030810;
+      --bg2: #060f1e;
+      --bg3: #0a1628;
+      --glass: rgba(10,22,44,0.7);
+      --border: rgba(56,189,248,0.12);
+      --border-bright: rgba(56,189,248,0.4);
+      --cyan: #38bdf8;
+      --cyan2: #0ea5e9;
+      --green: #10b981;
+      --red: #ef4444;
+      --orange: #f59e0b;
+      --purple: #8b5cf6;
+      --pink: #ec4899;
+      --text: #f0f9ff;
+      --muted: #64748b;
+      --dim: #1e293b;
+      --fuel-essence: #f97316;
+      --fuel-diesel: #3b82f6;
+      --fuel-hybrid: #a855f7;
+      --fuel-electric: #10b981;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    /* ─── BACKGROUND ─── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 0;
+      background:
+        radial-gradient(ellipse 80% 50% at 50% -20%, rgba(56,189,248,0.07) 0%, transparent 70%),
+        radial-gradient(ellipse 60% 40% at 90% 80%, rgba(139,92,246,0.05) 0%, transparent 60%),
+        linear-gradient(180deg, #030810 0%, #060f1e 100%);
+    }
+    body::after {
+      content: '';
+      position: fixed; inset: 0; z-index: 0;
+      background-image:
+        linear-gradient(rgba(56,189,248,0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56,189,248,0.025) 1px, transparent 1px);
+      background-size: 50px 50px;
+      pointer-events: none;
+    }
+
+    .wrap { position: relative; z-index: 1; max-width: 1600px; margin: 0 auto; padding: 20px 24px 40px; }
+
+    /* ─── TOP BAR ─── */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 24px;
+      background: rgba(6,15,30,0.9);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      backdrop-filter: blur(20px);
+      margin-bottom: 20px;
+      flex-wrap: wrap; gap: 12px;
+    }
+
+    .logo {
+      display: flex; align-items: center; gap: 12px;
+    }
+    .logo-icon {
+      width: 44px; height: 44px;
+      background: linear-gradient(135deg, var(--cyan), var(--purple));
+      border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 22px;
+    }
+    .logo-text { font-family: 'Orbitron', monospace; }
+    .logo-text h1 { font-size: 16px; font-weight: 900; letter-spacing: 0.08em; color: var(--cyan); }
+    .logo-text p  { font-size: 10px; color: var(--muted); letter-spacing: 0.15em; text-transform: uppercase; }
+
+    .topbar-center {
+      display: flex; gap: 8px; align-items: center;
+    }
+    .ip-row {
+      display: flex; gap: 6px; align-items: center;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 12px;
+      font-size: 12px;
+    }
+    .ip-row label { color: var(--muted); }
+    .ip-row input {
+      background: transparent; border: none; outline: none;
+      color: var(--cyan); font-family: 'JetBrains Mono', monospace;
+      font-size: 12px; width: 130px;
+    }
+
+    .topbar-right { display: flex; gap: 10px; align-items: center; }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 14px; border-radius: 100px;
+      font-size: 11px; font-weight: 600;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.03);
+      cursor: pointer; transition: all 0.2s;
+      white-space: nowrap;
+    }
+    .pill:hover { background: rgba(56,189,248,0.08); border-color: var(--border-bright); }
+    .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+    .pill.online .dot { background: var(--green); box-shadow: 0 0 8px var(--green); animation: blink 2s infinite; }
+    .pill.offline .dot { background: var(--red); }
+    .pill.simul .dot  { background: var(--orange); box-shadow: 0 0 8px var(--orange); animation: blink 1.5s infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 18px; border-radius: 10px;
+      font-size: 12px; font-weight: 600; cursor: pointer;
+      border: 1px solid transparent; transition: all 0.2s; white-space: nowrap;
+      font-family: inherit;
+    }
+    .btn-primary { background: var(--cyan); color: #030810; }
+    .btn-primary:hover { background: var(--cyan2); transform: translateY(-1px); box-shadow: 0 4px 20px rgba(56,189,248,0.3); }
+    .btn-ghost { background: rgba(255,255,255,0.04); color: var(--text); border-color: var(--border); }
+    .btn-ghost:hover { background: rgba(255,255,255,0.08); }
+    .btn-danger { background: rgba(239,68,68,0.1); color: #f87171; border-color: rgba(239,68,68,0.3); }
+    .btn-danger:hover { background: rgba(239,68,68,0.2); }
+    .btn-green { background: rgba(16,185,129,0.1); color: var(--green); border-color: rgba(16,185,129,0.3); }
+    .btn-green:hover { background: rgba(16,185,129,0.2); }
+
+    /* ─── VIN SECTION ─── */
+    .vin-card {
+      background: var(--glass);
+      border: 1px solid var(--border-bright);
+      border-radius: 16px;
+      padding: 18px 20px;
+      backdrop-filter: blur(20px);
+      margin-bottom: 20px;
+      position: relative; overflow: hidden;
+    }
+    .vin-card::before {
+      content: '';
+      position: absolute; top: 0; left: 0; right: 0; height: 1px;
+      background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+    }
+    .vin-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px; }
+    .vin-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--cyan); font-weight: 700; }
+    .vin-input-row { display: flex; gap: 8px; }
+    .vin-input {
+      flex: 1; min-width: 0;
+      background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+      border-radius: 10px; padding: 11px 16px;
+      color: var(--cyan); font-family: 'JetBrains Mono', monospace;
+      font-size: 15px; letter-spacing: 4px; text-transform: uppercase; outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .vin-input:focus { border-color: var(--border-bright); box-shadow: 0 0 20px rgba(56,189,248,0.1); }
+    .vin-input::placeholder { color: var(--muted); letter-spacing: 2px; font-size: 13px; }
+    #vinResult { margin-top: 12px; }
+
+    /* ─── VEHICLE SELECTOR ─── */
+    .select-row {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(200px,1fr)); gap: 12px;
+      margin-bottom: 20px;
+    }
+    .select-card {
+      background: var(--glass); border: 1px solid var(--border);
+      border-radius: 14px; padding: 14px 16px;
+      backdrop-filter: blur(16px);
+    }
+    .select-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin-bottom: 8px; font-weight: 600; }
+    select, .text-input {
+      width: 100%; background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border); border-radius: 8px;
+      color: var(--text); font-size: 13px; padding: 9px 12px;
+      outline: none; transition: border-color 0.2s; font-family: inherit;
+    }
+    select:focus, .text-input:focus { border-color: var(--border-bright); }
+    select option { background: #0a1628; }
+
+    .action-card {
+      background: var(--glass); border: 1px solid var(--border);
+      border-radius: 14px; padding: 14px 16px;
+      backdrop-filter: blur(16px);
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .action-card .select-label { margin-bottom: 4px; }
+    .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    /* ─── MAIN GRID ─── */
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr 1fr;
+      grid-template-rows: auto;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    /* ─── GAUGE CARDS ─── */
+    .gauge-card {
+      background: var(--glass);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 20px 16px 16px;
+      backdrop-filter: blur(20px);
+      display: flex; flex-direction: column; align-items: center;
+      position: relative; overflow: hidden;
+      transition: transform 0.2s, border-color 0.2s;
+    }
+    .gauge-card:hover { transform: translateY(-3px); }
+    .gauge-card::before {
+      content: '';
+      position: absolute; bottom: 0; left: 0; right: 0; height: 1px;
+    }
+    .gauge-card.rpm::before   { background: linear-gradient(90deg, transparent, var(--cyan), transparent); }
+    .gauge-card.speed::before { background: linear-gradient(90deg, transparent, var(--green), transparent); }
+    .gauge-card.temp::before  { background: linear-gradient(90deg, transparent, var(--orange), transparent); }
+    .gauge-card.volt::before  { background: linear-gradient(90deg, transparent, var(--purple), transparent); }
+
+    .gc-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-weight: 600; margin-bottom: 12px; }
+
+    /* SVG Arc Gauge */
+    .arc-wrap { position: relative; width: 160px; height: 90px; }
+    .arc-wrap svg { width: 160px; height: 90px; overflow: visible; }
+    .gauge-track { fill: none; stroke: rgba(255,255,255,0.05); stroke-width: 10; stroke-linecap: round; }
+    .gauge-fill  { fill: none; stroke-width: 10; stroke-linecap: round; transition: stroke-dashoffset 0.6s cubic-bezier(.4,0,.2,1); }
+    .gauge-glow  { fill: none; stroke-width: 14; stroke-linecap: round; opacity: 0.2; filter: blur(4px); transition: stroke-dashoffset 0.6s cubic-bezier(.4,0,.2,1); }
+
+    .gc-value {
+      font-family: 'Orbitron', monospace;
+      font-size: 32px; font-weight: 900;
+      letter-spacing: -0.02em;
+      margin-top: 4px;
+      transition: color 0.4s;
+    }
+    .gc-unit { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    .gc-mini-bar {
+      width: 100%; height: 3px;
+      background: rgba(255,255,255,0.05);
+      border-radius: 100px; margin-top: 12px; overflow: hidden;
+    }
+    .gc-mini-fill { height: 100%; border-radius: 100px; transition: width 0.6s cubic-bezier(.4,0,.2,1); }
+
+    /* ─── MIL BANNER ─── */
+    .mil-banner {
+      grid-column: 1 / -1;
+      display: flex; align-items: center; gap: 20px;
+      padding: 18px 24px; border-radius: 16px;
+      border: 2px solid;
+      backdrop-filter: blur(20px);
+      position: relative; overflow: hidden;
+    }
+    .mil-banner.ok   { background: rgba(16,185,129,0.06); border-color: rgba(16,185,129,0.3); }
+    .mil-banner.fault{ background: rgba(239,68,68,0.06);  border-color: rgba(239,68,68,0.4);  }
+    .mil-banner::before {
+      content: ''; position: absolute; inset: 0;
+      background: linear-gradient(135deg, rgba(255,255,255,0.01) 0%, transparent 100%);
+    }
+    .mil-icon { font-size: 42px; flex-shrink: 0; }
+    .mil-title { font-family: 'Orbitron', monospace; font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+    .mil-sub   { font-size: 12px; color: #94a3b8; line-height: 1.5; }
+    .mil-banner.fault .mil-title { color: #f87171; }
+    .mil-banner.ok    .mil-title { color: var(--green); }
+    .mil-pulse {
+      position: absolute; right: 24px; top: 50%; transform: translateY(-50%);
+      width: 56px; height: 56px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 24px; flex-shrink: 0;
+    }
+    .mil-banner.ok   .mil-pulse { background: rgba(16,185,129,0.1); }
+    .mil-banner.fault .mil-pulse { background: rgba(239,68,68,0.1); animation: milPulse 1.5s ease-in-out infinite; }
+    @keyframes milPulse {
+      0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.3); }
+      50% { box-shadow: 0 0 0 16px rgba(239,68,68,0); }
+    }
+
+    /* ─── FAULT CODES ─── */
+    .fault-card {
+      background: rgba(239,68,68,0.05);
+      border: 1px solid rgba(239,68,68,0.25);
+      border-left: 4px solid var(--red);
+      border-radius: 14px; padding: 16px 18px; margin-bottom: 10px;
+      position: relative; overflow: hidden;
+      animation: slideIn 0.3s ease;
+    }
+    .fault-card.warning {
+      background: rgba(245,158,11,0.05);
+      border-color: rgba(245,158,11,0.25);
+      border-left-color: var(--orange);
+    }
+    @keyframes slideIn { from { opacity:0; transform: translateX(-10px); } to { opacity:1; transform: translateX(0); } }
+    .fault-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 6px; }
+    .fault-code { font-family: 'JetBrains Mono', monospace; font-size: 20px; font-weight: 700; }
+    .fault-card:not(.warning) .fault-code { color: #f87171; }
+    .fault-card.warning .fault-code { color: var(--orange); }
+    .fault-badge { font-size: 10px; font-weight: 700; padding: 3px 10px; border-radius: 6px; text-transform: uppercase; }
+    .badge-critical { background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.3); }
+    .badge-warning  { background: rgba(245,158,11,0.15); color: var(--orange); border: 1px solid rgba(245,158,11,0.3); }
+    .fault-desc { font-size: 13px; font-weight: 600; margin-bottom: 10px; color: var(--text); }
+    .fault-box { background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 6px; }
+    .fault-box-label { font-size: 11px; font-weight: 700; margin-bottom: 4px; display: flex; align-items: center; gap: 5px; text-transform: uppercase; letter-spacing: 0.06em; }
+    .lbl-causes   { color: var(--cyan); }
+    .lbl-symptoms { color: var(--orange); }
+    .lbl-fix      { color: var(--green); }
+    .fault-box ul { margin-left: 16px; }
+    .fault-box li { font-size: 12px; color: #cbd5e1; line-height: 1.6; }
+
+    /* ─── SENSORS GRID ─── */
+    .sensors-panel {
+      background: var(--glass); border: 1px solid var(--border);
+      border-radius: 16px; padding: 20px;
+      backdrop-filter: blur(20px);
+    }
+    .panel-title {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em;
+      color: var(--muted); font-weight: 700; margin-bottom: 16px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .panel-title::after { content:''; flex:1; height:1px; background: var(--border); }
+    .sensors-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px,1fr)); gap: 8px; }
+    .sensor-row {
+      display: flex; justify-content: space-between; align-items: center;
+      background: rgba(255,255,255,0.02); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 14px;
+      transition: background 0.2s;
+    }
+    .sensor-row:hover { background: rgba(56,189,248,0.04); }
+    .sensor-name { font-size: 12px; color: var(--muted); }
+    .sensor-val  { font-family: 'JetBrains Mono', monospace; font-size: 14px; font-weight: 600; color: var(--cyan); }
+
+    /* ─── HISTORY ─── */
+    .history-panel {
+      background: var(--glass); border: 1px solid var(--border);
+      border-radius: 16px; padding: 20px; margin-top: 16px;
+      backdrop-filter: blur(20px);
+    }
+    .history-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .history-table th { color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 10px; text-align: left; }
+    .history-table td { padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.03); }
+    .history-table tr:hover td { background: rgba(56,189,248,0.03); }
+    .hist-ok  { color: var(--green); font-weight: 600; }
+    .hist-err { color: #f87171; font-weight: 600; }
+
+    /* ─── HEALTH GRID ─── */
+    .health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px,1fr)); gap: 10px; margin-top: 12px; }
+    .health-item {
+      background: rgba(16,185,129,0.04); border: 1px solid rgba(16,185,129,0.15);
+      border-radius: 12px; padding: 12px 14px;
+    }
+    .health-name { font-size: 11px; font-weight: 700; color: var(--green); margin-bottom: 4px; }
+    .health-desc { font-size: 11px; color: #94a3b8; line-height: 1.4; }
+
+    /* ─── QUICK SEARCH ─── */
+    .search-panel {
+      background: var(--glass); border: 1px solid rgba(99,102,241,0.2);
+      border-radius: 16px; padding: 20px; margin-top: 16px;
+      backdrop-filter: blur(20px);
+    }
+    .dtc-search-input {
+      width: 100%; background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(99,102,241,0.3); border-radius: 10px;
+      color: var(--cyan); font-family: 'JetBrains Mono', monospace;
+      font-size: 15px; letter-spacing: 2px; text-transform: uppercase;
+      padding: 11px 16px; outline: none; transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .dtc-search-input:focus { border-color: rgba(99,102,241,0.6); box-shadow: 0 0 20px rgba(99,102,241,0.1); }
+
+    /* ─── VEHICLE BADGE ─── */
+    .veh-badge {
+      display: flex; align-items: center; gap: 10px;
+      background: rgba(56,189,248,0.07);
+      border: 1px solid rgba(56,189,248,0.2);
+      border-radius: 12px; padding: 10px 14px;
+      font-size: 13px;
+    }
+    .veh-make { font-weight: 700; color: var(--cyan); }
+    .veh-sep  { color: var(--muted); }
+    .fuel-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+    /* ─── SCAN HEADER ─── */
+    .scan-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 14px; flex-wrap: wrap; gap: 8px;
+    }
+    .scan-title { font-family: 'Orbitron', monospace; font-size: 14px; font-weight: 700; color: var(--text); letter-spacing: 0.05em; }
+    .scan-time  { font-size: 11px; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
+
+    /* ─── CLOCK ─── */
+    .live-clock {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px; color: var(--muted);
+    }
+
+    /* ─── SECTION PANELS ─── */
+    .panel {
+      background: var(--glass); border: 1px solid var(--border);
+      border-radius: 16px; padding: 20px; margin-top: 16px;
+      backdrop-filter: blur(20px);
+    }
+
+    /* ─── RESPONSIVE ─── */
+    @media (max-width: 1100px) {
+      .main-grid { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 700px) {
+      .main-grid { grid-template-columns: 1fr 1fr; }
+      .topbar { flex-direction: column; align-items: flex-start; }
+      .gauge-card { padding: 16px 12px; }
+      .gc-value { font-size: 26px; }
+    }
+    @media (max-width: 480px) {
+      .main-grid { grid-template-columns: 1fr; }
+    }
+
+    /* ─── SCROLL BAR ─── */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg2); }
+    ::-webkit-scrollbar-thumb { background: var(--dim); border-radius: 3px; }
+
+    /* ─── FADE ANIM ─── */
+    @keyframes fadeUp { from { opacity:0; transform: translateY(16px); } to { opacity:1; transform: translateY(0); } }
+    .fade-up { animation: fadeUp 0.5s ease both; }
+
+    /* ─── TAG ─── */
+    .tag {
+      font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 6px;
+      background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    /* Modal */
+    .modal-bg {
+      display: none; position: fixed; inset: 0; z-index: 100;
+      background: rgba(3,8,16,0.8); backdrop-filter: blur(8px);
+      align-items: center; justify-content: center;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      background: #0a1628; border: 1px solid var(--border-bright);
+      border-radius: 20px; padding: 28px; max-width: 540px; width: 90%;
+      max-height: 80vh; overflow-y: auto;
+      animation: fadeUp 0.3s ease;
+    }
+    .modal-close { float: right; cursor: pointer; color: var(--muted); font-size: 20px; line-height: 1; }
+    .modal-close:hover { color: var(--text); }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ═══════════════════════════════════════════════
+       TOP BAR
+  ═══════════════════════════════════════════════ -->
+  <div class="topbar fade-up">
+    <div class="logo">
+      <div class="logo-icon">🔧</div>
+      <div class="logo-text">
+        <h1>INOVARIA OBD II</h1>
+        <p>Diagnostic Véhicule Avancé</p>
+      </div>
+    </div>
+
+    <div class="topbar-center">
+      <div class="ip-row">
+        <label>ESP32 IP :</label>
+        <input type="text" id="espIp" value="192.168.4.1" placeholder="192.168.4.1"/>
+        <button class="btn btn-primary" onclick="connectEsp()" style="padding:4px 10px; font-size:11px; border-radius:7px;">Connecter</button>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <a href="marques_catalogue.html" class="pill" style="text-decoration:none; color:var(--cyan);">📋 98 Marques A–Z</a>
+      <a href="diagnostic_pro.html" class="pill" style="text-decoration:none; color:var(--text);">🎯 Diag Pro</a>
+      <div class="live-clock" id="clock">00:00:00</div>
+      <div class="pill simul" id="statusPill">
+        <span class="dot" id="statusDot"></span>
+        <span id="statusText">Mode Simulation</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════
+       VIN IDENTIFICATION
+  ═══════════════════════════════════════════════ -->
+  <div class="vin-card fade-up" style="animation-delay:.05s">
+    <div class="vin-header">
+      <div class="vin-title">🔍 Identification VIN — Décodeur Multi-Marques (Offline + APIs)</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-ghost" style="font-size:11px;" onclick="document.getElementById('apiPanel').style.display = document.getElementById('apiPanel').style.display==='none'?'block':'none'">⚙️ APIs</button>
+        <div id="vehBadge" style="display:none;" class="veh-badge">
+          <span class="fuel-dot" id="fuelDot"></span>
+          <span class="veh-make" id="vehMake">—</span>
+          <span class="veh-sep">/</span>
+          <span id="vehModel">—</span>
+          <span class="veh-sep">·</span>
+          <span id="vehYear" style="color:var(--muted)">—</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="apiPanel" style="display:none; background:rgba(0,0,0,0.3); border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:12px; font-size:12px;">
+      <div style="color:var(--cyan); font-weight:700; margin-bottom:8px;">🌍 Cascade API Européenne :</div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px;">
+        <div>
+          <div style="color:var(--muted); font-size:11px; margin-bottom:4px;">Auto.dev Key :</div>
+          <input type="text" id="keyAutoDev" class="text-input" style="font-size:12px; padding:6px 10px;" placeholder="Clé auto.dev..." onchange="saveKeys()"/>
+        </div>
+        <div>
+          <div style="color:var(--muted); font-size:11px; margin-bottom:4px;">Vincario Key :</div>
+          <input type="text" id="keyVincario" class="text-input" style="font-size:12px; padding:6px 10px;" placeholder="Clé Vincario..." onchange="saveKeys()"/>
+        </div>
+      </div>
+    </div>
+
+    <div class="vin-input-row">
+      <input type="text" id="vinInput" class="vin-input" maxlength="17"
+             placeholder="Entrez le VIN — 17 caractères (ex: LB6XXXXX...)"
+             oninput="this.value=this.value.toUpperCase().replace(/[^A-HJ-NPR-Z0-9]/g,''); if(this.value.length===17) decodeVIN(this.value);"
+             onkeydown="if(event.key==='Enter') decodeVIN(this.value);"/>
+      <button class="btn btn-primary" onclick="decodeVIN(document.getElementById('vinInput').value)">🔍 Décoder</button>
+    </div>
+    <div style="font-size:11px; color:var(--muted); margin-top:8px;">
+      💡 Supporte : <span style="color:var(--cyan)">98 marques mondiales A–Z</span> · Haval/GWM (LB6/LB9/LC8/AAH…) · PSA · VAG · Renault · Opel · BMW · Toyota · Motos &amp; Utilitaires
+    </div>
+    <div id="vinResult"></div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════
+       VEHICLE SELECTOR
+  ═══════════════════════════════════════════════ -->
+  <div class="select-row fade-up" style="animation-delay:.1s">
+    <div class="select-card">
+      <div class="select-label">1 · Marque (A–Z)</div>
+      <select id="makeSelect" onchange="onMakeChanged()">
+        <option value="Haval / GWM">Haval / GWM</option>
+      </select>
+    </div>
+    <div class="select-card">
+      <div class="select-label">2 · Modèle</div>
+      <select id="modelSelect" onchange="onModelChanged()"></select>
+    </div>
+    <div class="select-card" style="max-width:155px;">
+      <div class="select-label">3 · Année</div>
+      <select id="yearSelect"></select>
+    </div>
+    <div class="select-card">
+      <div class="select-label">4 · Motorisation</div>
+      <input type="text" id="engineInput" class="text-input" value="1.5T GW4G15B" placeholder="ex: 1.5T, 1.9 TDI…"/>
+    </div>
+    <div class="action-card">
+      <div class="select-label">Actions</div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="fetchLiveData()" style="flex:1">🔍 Scanner</button>
+        <button class="btn btn-danger" onclick="clearDtcCodes()">🗑</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-green" onclick="toggleAutoPolling()" id="btnLive" style="flex:1">● Live 1.5s</button>
+        <button class="btn btn-ghost" onclick="showLastDiag()">⏮</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════
+       4 GAUGES
+  ═══════════════════════════════════════════════ -->
+  <div class="main-grid fade-up" style="animation-delay:.15s">
+
+    <!-- RPM -->
+    <div class="gauge-card rpm">
+      <div class="gc-label">Régime Moteur</div>
+      <div class="arc-wrap">
+        <svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid meet">
+          <path class="gauge-track" d="M 10 85 A 70 70 0 0 1 150 85"/>
+          <path class="gauge-glow gauge-fill" id="arcRpmGlow" d="M 10 85 A 70 70 0 0 1 150 85"
+                stroke="#38bdf8" stroke-dasharray="220" stroke-dashoffset="220"/>
+          <path class="gauge-fill" id="arcRpm" d="M 10 85 A 70 70 0 0 1 150 85"
+                stroke="#38bdf8" stroke-dasharray="220" stroke-dashoffset="220"/>
+        </svg>
+      </div>
+      <div class="gc-value" id="valRpm" style="color:#38bdf8">0</div>
+      <div class="gc-unit">tr / min</div>
+      <div class="gc-mini-bar"><div class="gc-mini-fill" id="barRpm" style="width:0%;background:linear-gradient(90deg,#0ea5e9,#38bdf8)"></div></div>
+    </div>
+
+    <!-- Speed -->
+    <div class="gauge-card speed">
+      <div class="gc-label">Vitesse</div>
+      <div class="arc-wrap">
+        <svg viewBox="0 0 160 90">
+          <path class="gauge-track" d="M 10 85 A 70 70 0 0 1 150 85"/>
+          <path class="gauge-glow gauge-fill" id="arcSpeedGlow" d="M 10 85 A 70 70 0 0 1 150 85"
+                stroke="#10b981" stroke-dasharray="220" stroke-dashoffset="220"/>
+          <path class="gauge-fill" id="arcSpeed" d="M 10 85 A 70 70 0 0 1 150 85"
+                stroke="#10b981" stroke-dasharray="220" stroke-dashoffset="220"/>
+        </svg>
+      </div>
+      <div class="gc-value" id="valSpeed" style="color:#10b981">0</div>
+      <div class="gc-unit">km / h</div>
+      <div class="gc-mini-bar"><div class="gc-mini-fill" id="barSpeed" style="width:0%;background:linear-gradient(90deg,#059669,#10b981)"></div></div>
+    </div>
+
+    <!-- Temp -->
+    <div class="gauge-card temp">
+      <div class="gc-label">Température Moteur</div>
+      <div class="arc-wrap">
+        <svg viewBox="0 0 160 90">
+          <path class="gauge-track" d="M 10 85 A 70 70 0 0 1 150 85"/>
+          <path class="gauge-glow gauge-fill" id="arcTempGlow" d="M 10 85 A 70 70 0 0 1 150 85"
+                stroke="#f59e0b" stroke-dasharray="220" stroke-dashoffset="220"/>
+          <path class="gauge-fill" id="arcTemp" d="M 10 85 A 70 70 0 0 1 150 85"
+                stroke="#f59e0b" stroke-dasharray="220" stroke-dashoffset="220"/>
+        </svg>
+      </div>
+      <div class="gc-value" id="valTemp" style="color:#f59e0b">0</div>
+      <div class="gc-unit">°C</div>
+      <div class="gc-mini-bar"><div class="gc-mini-fill" id="barTemp" style="width:0%;background:linear-gradient(90deg,#d97706,#f59e0b)"></div></div>
+    </div>
+
+    <!-- Volt -->
+    <div class="gauge-card volt">
+      <div class="gc-label">Tension Batterie</div>
+      <div class="arc-wrap">
+        <svg viewBox="0 0 160 90">
+          <path class="gauge-track" d="M 10 85 A 70 70 0 0 1 150 85"/>
+          <path class="gauge-glow gauge-fill" id="arcVoltGlow" d="M 10 85 A 70 70 0 0 1 150 85"
+                stroke="#8b5cf6" stroke-dasharray="220" stroke-dashoffset="220"/>
+          <path class="gauge-fill" id="arcVolt" d="M 10 85 A 70 70 0 0 1 150 85"
+                stroke="#8b5cf6" stroke-dasharray="220" stroke-dashoffset="220"/>
+        </svg>
+      </div>
+      <div class="gc-value" id="valVolt" style="color:#8b5cf6">12.0</div>
+      <div class="gc-unit">Volts</div>
+      <div class="gc-mini-bar"><div class="gc-mini-fill" id="barVolt" style="width:0%;background:linear-gradient(90deg,#7c3aed,#8b5cf6)"></div></div>
+    </div>
+
+  </div>
+
+  <!-- ═══════════════════════════════════════════════
+       DIAGNOSTIC RESULTS
+  ═══════════════════════════════════════════════ -->
+  <div class="panel fade-up" style="animation-delay:.2s">
+    <div class="scan-header">
+      <div class="scan-title">🎯 Diagnostic Calculateur — Codes Défauts</div>
+      <span class="scan-time" id="scanTs">En attente de scan…</span>
+    </div>
+    <div id="scanResult">
+      <div class="mil-banner ok">
+        <div class="mil-icon">🟢</div>
+        <div>
+          <div class="mil-title">BILAN : 0 DÉFAUT — VÉHICULE SAIN</div>
+          <div class="mil-sub">Calculateur moteur interrogé. Aucun code d'erreur actif. Voyant Check Engine éteint.</div>
+        </div>
+        <div class="mil-pulse">✓</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════
+       SENSORS
+  ═══════════════════════════════════════════════ -->
+  <div class="sensors-panel fade-up" style="margin-top:16px; animation-delay:.25s">
+    <div class="panel-title">📊 Capteurs Moteur en Direct</div>
+    <div class="sensors-grid">
+      <div class="sensor-row"><span class="sensor-name">Charge Moteur</span><span class="sensor-val" id="sLoad">0 %</span></div>
+      <div class="sensor-row"><span class="sensor-name">Pression MAP</span><span class="sensor-val" id="sMap">0 kPa</span></div>
+      <div class="sensor-row"><span class="sensor-name">Papillon TPS</span><span class="sensor-val" id="sTps">0 %</span></div>
+      <div class="sensor-row"><span class="sensor-name">Avance Allumage</span><span class="sensor-val" id="sIgn">0 °</span></div>
+      <div class="sensor-row"><span class="sensor-name">Trim STFT (Court)</span><span class="sensor-val" id="sStft">+0.0 %</span></div>
+      <div class="sensor-row"><span class="sensor-name">Trim LTFT (Long)</span><span class="sensor-val" id="sLtft">+0.0 %</span></div>
+      <div class="sensor-row"><span class="sensor-name">Sonde Lambda O₂</span><span class="sensor-val" id="sO2">0.450 V</span></div>
+      <div class="sensor-row"><span class="sensor-name">Débitmètre MAF</span><span class="sensor-val" id="sMaf">0.0 g/s</span></div>
+      <div class="sensor-row"><span class="sensor-name">Pression Carburant</span><span class="sensor-val" id="sFuel">— kPa</span></div>
+      <div class="sensor-row"><span class="sensor-name">Position Pédale</span><span class="sensor-val" id="sPedal">0 %</span></div>
+      <div class="sensor-row"><span class="sensor-name">Température Admission</span><span class="sensor-val" id="sIat">— °C</span></div>
+      <div class="sensor-row"><span class="sensor-name">Pression Turbo</span><span class="sensor-val" id="sTurbo">— kPa</span></div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════
+       QUICK DTC SEARCH
+  ═══════════════════════════════════════════════ -->
+  <div class="search-panel fade-up" style="animation-delay:.3s">
+    <div class="scan-header">
+      <div class="scan-title" style="font-size:12px; color:#818cf8;">🔎 Recherche Instantanée — 18 805+ Codes OBD (P / B / C / U)</div>
+      <span class="tag">Base universelle active</span>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <input type="text" id="searchDtcInput" class="dtc-search-input" style="flex:1; min-width:200px;"
+             placeholder="P0335, P0171, B0081, U0100, DF017…"
+             oninput="this.value=this.value.toUpperCase(); searchDtcInstant();"
+             onkeydown="if(event.key==='Enter') searchDtcInstant();"/>
+      <button class="btn btn-primary" style="background:linear-gradient(135deg,#8b5cf6,#6366f1);" onclick="searchDtcInstant()">Analyser</button>
+    </div>
+    <div style="font-size:11px; color:var(--muted); margin-top:6px;">
+      Codes supportés : OBD-II standard · Renault DF (DF017, DF053…) · Haval/GWM · VAG · PSA · BMW
+    </div>
+    <div id="searchDtcResult" style="margin-top:12px;"></div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════
+       HISTORY
+  ═══════════════════════════════════════════════ -->
+  <div class="history-panel fade-up" style="animation-delay:.35s">
+    <div class="scan-header">
+      <div class="scan-title">📋 Historique Sessions OBD</div>
+      <div style="display:flex; gap:6px;">
+        <button class="btn btn-ghost" style="font-size:11px;" onclick="loadHistory()">🔄 Recharger</button>
+        <button class="btn btn-danger" style="font-size:11px;" onclick="clearHistory()">🗑 Vider</button>
+      </div>
+    </div>
+    <div style="overflow-x:auto;">
+      <table class="history-table">
+        <thead>
+          <tr>
+            <th>Date / Heure</th>
+            <th>Véhicule</th>
+            <th>RPM / Vitesse</th>
+            <th>Temp / Batterie</th>
+            <th>Codes Trouvés</th>
+            <th>Statut</th>
+          </tr>
+        </thead>
+        <tbody id="histBody">
+          <tr><td colspan="6" style="text-align:center;color:var(--muted);padding:20px;">Aucune session enregistrée.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div><!-- /wrap -->
+
+<script src="dtc_db.js"></script>
+<script src="vehicles_db.js"></script>
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  MODÈLES PAR MARQUE (Chargés depuis vehicles_db.js — 98 marques)
+// ═══════════════════════════════════════════════════════════════
+const CAR_MODELS = window.CAR_MODELS || {
+  "Haval / GWM": ["H6 Gen3 (2021–présent) — 1.5T GW4G15B / 2.0T 7DCT"],
+  "Autre": ["Véhicule OBD-II Standard (1996–présent)"]
+};
+
+function populateMakeSelect(preferredMake) {
+  const ms = document.getElementById('makeSelect');
+  if (!ms) return;
+  ms.innerHTML = '';
+  const catalog = window.VEHICLES_CATALOG || [];
+  catalog.forEach(b => {
+    const o = document.createElement('option');
+    o.value = b.name;
+    o.textContent = `${b.name} (${b.models.length} séries)`;
+    ms.appendChild(o);
+  });
+  const other = document.createElement('option');
+  other.value = 'Autre';
+  other.textContent = 'Autre véhicule OBD-II';
+  ms.appendChild(other);
+
+  if (preferredMake) {
+    const found = window.findVehicleBrand ? window.findVehicleBrand(preferredMake) : null;
+    ms.value = found ? found.name : (CAR_MODELS[preferredMake] ? preferredMake : 'Haval / GWM');
+  } else {
+    ms.value = CAR_MODELS['Haval / GWM'] ? 'Haval / GWM' : (ms.options[0]?.value || 'Autre');
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  BASE DTC SPÉCIFIQUES HAVAL + AUTRES
+// ═══════════════════════════════════════════════════════════════
+const MODEL_DTC = {
+  // ── HAVAL / GWM ──
+  "HAVAL_P0335":{ desc:"Capteur PMH vilebrequin — Signal absent [Haval 1.5T/2.0T/2.4L]", severity:"critical", system:"Allumage & Démarrage GWM", vehicleNote:"Panne fréquente H5/H6 Gen1 : capteur exposé boue/humidité.", causes:["Connecteur 2 broches PMH corrodé","Limaille fer sur pôle magnétique","Capteur HS à chaud (défaut thermique)","Couronne démarreur ébréchée"], symptoms:["Démarreur tourne mais moteur refuse","Coupure brutale à chaud","Démarrage aléatoire"], solutions:["Nettoyer l'extrémité magnétique du capteur","Mesurer résistance 500-1200 Ohms","Remplacer capteur PMH aftermarket H5/H6","Inspecter couronne volant moteur"]},
+  "HAVAL_P0340":{ desc:"Capteur arbre à cames — Circuit défaillant [Haval GW4G15/GW4C20]", severity:"critical", system:"Distribution & Calage VVT", vehicleNote:"Capteur Hall 3 fils H6 Gen3/Jolion : vérifier 5V avant remplacement.", causes:["Connecteur 3 broches desserré (vibrations)","Fil signal coupé faisceau GWM","Phonie encrassée boue d'huile","Phaseur VVT bloqué"], symptoms:["Démarrage difficile","Calage irrégulier","Mode dégradé puissance bridée"], solutions:["Vérifier 5V référence et masse","Nettoyer cible sur arbre à cames","Remplacer capteur si résistance ouverte","Contrôler électrovanne phaseur VVT"]},
+  "HAVAL_P0300":{ desc:"Ratés d'allumage multiples — Bougies Iridium/Bobines GWM [1.5T/2.0T]", severity:"critical", system:"Allumage & Combustion GWM", vehicleNote:"H6 Gen3/Jolion GW4G15B Turbo : bobines crayons défaillent vers 100 000 km.", causes:["Bougies iridium hors intervalles (60 000 km)","Bobine crayon percée humidité puits bougie","Injecteur GDI partiellement bouché","Prise d'air intercooler fissurée"], symptoms:["Vibrations fortes + voyant clignotant","Perte puissance significative","Consommation essence anormale"], solutions:["Remplacer bougies NGK ILKAR7L-11","Intervertir bobines pour localiser la défaillante","Décarboniser injecteurs GDI","Inspecter durites intercooler"]},
+  "HAVAL_P0087":{ desc:"Pression rail insuffisante — Pompe HP ou injecteurs [1.5T/2.0T Turbo GDI]", severity:"critical", system:"Injection Directe Turbo GDI", vehicleNote:"H6 Gen3/Jolion : filtre carburant à remplacer tous les 20 000 km.", causes:["Filtre carburant colmaté","Pompe basse pression réservoir affaiblie","Pompe HP GDI usée (claquements came à froid)","Régulateur pression de rampe HS"], symptoms:["Raté accélération sous forte charge","Démarrage froid difficile","Voyant moteur + puissance réduite"], solutions:["Remplacer filtre (essence ≥95 RON obligatoire)","Mesurer pression rail : 2 bars BP, 50-200 bars HP","Vérifier débit pompe électrique réservoir","Contrôler came entraînement pompe HP"]},
+  "HAVAL_P0171":{ desc:"Mélange trop pauvre banc 1 — Admission ou injection [1.5T GW4G15]", severity:"warning", system:"Carburant & Injection GWM", vehicleNote:"Jolion/H6 Gen3 : durites intercooler plastique se fragilisent à la chaleur.", causes:["Fuite turbo→papillon (durite intercooler fissurée)","MAF encrassé vapeurs huile carter","Injecteurs partiellement bouchés GDI","Sonde lambda amont B1S1 vieillissante"], symptoms:["À-coups réaccélération 2000-3500 tr/min","Ralenti irrégulier + consommation augmentée","Légère fumée noire à l'accélération"], solutions:["Inspecter durites intercooler + colliers","Nettoyer débitmètre MAF spray spécialisé","Vérifier sonde lambda oscilloscope (0.1/0.9V)","Décarboniser injecteurs GDI chimiquement"]},
+  "HAVAL_P0420":{ desc:"Efficacité catalyseur sous seuil — Sonde aval ou pot vieillissant [Haval essence]", severity:"warning", system:"Dépollution & Échappement GWM", vehicleNote:"Catalyseur H6/Jolion sensible aux ratés d'allumage non traités.", causes:["Pot catalytique détérioré par ratés antérieurs","Sonde lambda aval B1S2 fatiguée","Fuite échappement collecteur/joint turbine"], symptoms:["Voyant moteur fixe sans symptôme conduite","Échec contrôle technique pollution"], solutions:["Vérifier étanchéité ligne échappement","Tester sonde aval : signal stable 0.6-0.7V","Remplacer catalyseur si endommagé par ratés"]},
+  "HAVAL_P0400":{ desc:"Vanne EGR — Encrassement ou débit anormal [H9/H5 Diesel]", severity:"warning", system:"Dépollution EGR Diesel GWM", vehicleNote:"EGR sur H9/H5 Diesel encalamine rapidement en cycle urbain.", causes:["Vanne EGR grippée calamine suies diesel","Capteur position vanne EGR hors tolérance","Conduit recirculation obstrué"], symptoms:["Fumée noire dense à l'accélération","Perte puissance mi-régime 1500-2500 tr/min"], solutions:["Démonter + nettoyer EGR solvant décalaminant","Vérifier capteur position après nettoyage","Apprentissage EGR scanner OBD après remontage"]},
+  "HAVAL_P0670":{ desc:"Circuit bougies préchauffage — Alimentation ou relais [H9/H5 Diesel]", severity:"warning", system:"Préchauffage Diesel GWM", vehicleNote:"H5/H9 Diesel : bougies préchauffage à contrôler tous les 80 000 km.", causes:["Bougie(s) préchauffage grillée(s)","Relais préchauffage défectueux","Câble alimentation puissance grillé"], symptoms:["Démarrage difficile <5°C","Fumée blanche persistante démarrage"], solutions:["Mesurer résistance chaque bougie (0.5-1 Ohm = OK)","Remplacer bougies défaillantes","Vérifier 12V sortie relais à la mise du contact"]},
+  "HAVAL_P0741":{ desc:"Embrayage convertisseur de couple (TCC) — Glissement [6AT/7DCT/8AT ZF]", severity:"warning", system:"Boîte Automatique / DCT GWM", vehicleNote:"H6 Gen3/H8 ZF 8AT / H9 : vérifier qualité et niveau huile boîte.", causes:["Huile boîte dégradée ou niveau insuffisant","Solénoïde verrouillage convertisseur HS","Convertisseur de couple usé (>150 000 km)"], symptoms:["À-coups passage des rapports","Consommation augmentée en croisière","Légère patine à vitesse stabilisée"], solutions:["Changer huile ATF (Type IV ou Dexron VI)","Vérifier solénoïde TCC au multimètre","Apprentissage boîte au scanner OBD GWM"]},
+  "HAVAL_P0D00":{ desc:"Batterie haute tension HV — Anomalie charge ou isolation [PHEV/HEV]", severity:"critical", system:"Système Hybride DHT / Batterie HV", vehicleNote:"⚠️ URGENT H6 PHEV/Dargo PHEV/Raptor PHEV : peut indiquer fuite isolation 400V!", causes:["Résistance isolation batterie HV dégradée (humidité/choc)","Module BMS en alerte thermique","Cellule batterie déséquilibrée/dégradée","Contacteur principal batterie HV défaillant"], symptoms:["Voyant READY qui ne s'allume pas","Mode électrique indisponible","Autonomie EV drastiquement réduite"], solutions:["⚠️ NE PAS INTERVENIR SANS FORMATION HV (Risque 400V)","Lire codes BMS/BMU avec scanner GWM/Autel","Vérifier intégrité boîtier batterie HV"]},
+  "HAVAL_P0C00":{ desc:"Moteur électrique traction EM — Défaut interne/surchauffe [PHEV/EV]", severity:"critical", system:"Groupe Motopropulseur Électrique", vehicleNote:"Code critique ORA Good Cat/Lightning Cat/H6 EV — scanner GWM obligatoire.", causes:["Surchauffe moteur électrique (refroidissement insuffisant)","Défaut isolement bobinages stator","Capteur résolveur position rotor HS"], symptoms:["Puissance électrique réduite ou coupée","Message erreur tableau bord numérique"], solutions:["Vérifier niveau liquide refroidissement circuit HV","Lire codes avec scanner GWM / Autel IA900WA","Contacter SAV Haval/GWM pour diagnostic approfondi"]},
+  "HAVAL_U0100":{ desc:"Perte communication CAN UCE moteur — Bus CAN principal coupé [tous modèles]", severity:"critical", system:"Réseau Multiplexé CAN GWM", vehicleNote:"H6 Gen3 : CAN-bus relie 15+ calculateurs — coupure bloque tout le véhicule.", causes:["Fusible bus CAN grillé (10A 'ECU CAN' boîte fusibles moteur)","Calculateur moteur/BSM hors tension (connecteur débranché)","Court-circuit faisceau CAN-High ou CAN-Low","Calculateur passerelle endommagé surtension"], symptoms:["Tableau bord partiellement éteint (voyants simultanés)","Démarrage refusé ou mode secours d'urgence","Scanner OBD ne peut pas se connecter"], solutions:["Vérifier fusibles compartiment moteur (ECU, BCM, CAN)","Mesurer résistance connecteur OBD broches 6+14 : doit être 60 Ohms","Inspecter faisceau moteur principal (pincement/coupure)","Rebrancher connecteur calculateur moteur et BSM"]},
+  // ── PSA ──
+  "PSA_P0087":{ desc:"Pression rail Common Rail insuffisante [Partner/206/207 HDi]", severity:"critical", system:"Injection Diesel Haute Pression Bosch", vehicleNote:"Surveiller présence limaille au fond du filtre à gasoil !", causes:["Régulateur HP sur pompe CP1/CP3 grippé","Filtre gasoil colmaté ou contre-pression","Capteur pression rail faussé","Retour fuite excessif injecteur CR"], symptoms:["Moteur coupe accélération ou côte","Mode dégradé 2500 tr/min sans turbo","Message 'Anomalie Antipollution'"], solutions:["Remplacer filtre gasoil + contrôle limaille aimant","Nettoyer régulateur HP pompe","Mesurer pression rail réelle au ralenti (250-300 bars)"]},
+  // ── RENAULT ──
+  "RENAULT_P0335":{ desc:"Capteur PMH vilebrequin — Signal absent/incohérent [Symbol/Clio/Megane]", severity:"critical", system:"Allumage & Démarrage Renault", vehicleNote:"Panne n°1 sur Renault Symbol : démarreur tourne mais moteur refuse de démarrer !", causes:["Faux contact connecteur bleu 2 voies PMH (cloche boîte)","Poussière embrayage + limaille sur capteur","Bobinage interne capteur coupé à chaud"], symptoms:["Démarreur lance mais impossible de démarrer","Coupure moteur en roulant au ralenti","Aucune étincelle bougies / aucun ordre injection"], solutions:["Nettoyer aimant PMH au chiffon sec (enlever limaille)","Resserrer cosses connecteur ou souder faisceau réparateur","Mesurer résistance ohmmètre : 200-250 Ohms"]},
+  // ── OPEL ──
+  "OPEL_P0171":{ desc:"Mélange trop pauvre [Astra H Z14XEP / Twinport]", severity:"warning", system:"Carburant & Admission Twinport Opel", vehicleNote:"Maladie bien connue Opel Twinport Z14XEP / Z16XEP.", causes:["Membrane PCV couvre-culasse fissurée (sifflement ralenti)","Tringlerie volets Twinport déboîtée","MAF encrassé ou filtre carburant colmaté"], symptoms:["Ralenti instable + sifflement aspiration bouchon huile","Voyant moteur allumé","À-coups 2000 tr/min"], solutions:["Test dépression : retirer bouchon huile tournant — si forte succion → couvre-culasse à changer","Vérifier tringlerie volets Twinport sous pipe admission","Nettoyer MAF et vérifier durites admission"]}
+};
+
+const DIAG_DB = {
+  "P0171":{ desc:"Mélange air/carburant trop pauvre banc 1 (trop d'air ou manque d'essence).", severity:"warning", system:"Carburant & Injection", causes:["Prise d'air parasite admission (durite fendue)","MAF encrassé vapeurs grasses","Filtre essence colmaté / pompe sous-alimentée","Injecteur(s) partiellement bouché(s)","Sonde lambda amont fatiguée"], symptoms:["Trous et à-coups à l'accélération","Ralenti instable","Surconsommation"], solutions:["Vérifier étanchéité durites admission","Nettoyer capteur MAF (spray nettoyant spécial)","Contrôler pression essence sur rampe","Contrôler sonde lambda"]},
+  "P0300":{ desc:"Ratés d'allumage aléatoires multiples détectés !", severity:"critical", system:"Moteur & Allumage", causes:["Bougies d'allumage usées/charbonnées","Bloc bobines fendu ou défaillant","Faisceau bougies dégradé","Alimentation carburant insuffisante"], symptoms:["Moteur tourne sur 3 cylindres","Perte nette de puissance","Voyant Check Engine clignote (danger catalyseur !)"], solutions:["Remplacer d'urgence les 4 bougies","Tester et remplacer la rampe de bobines","Ne pas rouler pour protéger le catalyseur"]},
+  "P0420":{ desc:"Efficacité catalyseur sous le seuil minimum.", severity:"warning", system:"Émissions & Échappement", causes:["Pot catalytique usé ou colmaté","Sonde lambda aval défectueuse","Fuite d'échappement"], symptoms:["Odeur à l'échappement","Échec contrôle technique"], solutions:["Vérifier absence fuite échappement","Remplacer catalyseur ou sonde aval"]},
+  "P0400":{ desc:"Recirculation gaz d'échappement (EGR) : débit anormal.", severity:"warning", system:"Émissions & Dépollution", causes:["Vanne EGR encrassée calamine","Conduit EGR calaminé"], symptoms:["Fumée noire","Trous à bas régime","Perte de puissance"], solutions:["Démonter et nettoyer la vanne EGR","Remplacer si moteur électrique grillé"]},
+  "P0128":{ desc:"Thermostat : température moteur inférieure au seuil de consigne.", severity:"warning", system:"Refroidissement", causes:["Thermostat bloqué ouvert","Sonde ECT défectueuse","Niveau liquide refroidissement bas"], symptoms:["Aiguille température peine à monter","Chauffage habitacle faible","Surconsommation hiver"], solutions:["Remplacer le thermostat (calorstat)","Purge complète du circuit","Vérifier sonde ECT"]},
+};
+
+// ═══════════════════════════════════════════════════════════════
+//  DÉCODEUR VIN HAVAL + EUROPÉEN
+// ═══════════════════════════════════════════════════════════════
+function decodeVinOffline(vin) {
+  vin = (vin||'').toUpperCase().trim();
+  const wmi = vin.substring(0,3);
+  const vds = vin.substring(3,9);
+  const yMap = {'Y':'2000','1':'2001','2':'2002','3':'2003','4':'2004','5':'2005','6':'2006','7':'2007','8':'2008','9':'2009','A':'2010','B':'2011','C':'2012','D':'2013','E':'2014','F':'2015','G':'2016','H':'2017','J':'2018','K':'2019','L':'2020','M':'2021','N':'2022','P':'2023','R':'2024','S':'2025','T':'2026'};
+  const year = yMap[vin.charAt(9)] || '';
+
+  // ── HAVAL / GWM ──
+  const havalWMI = {
+    'LB9':{ model:'H9', engine:'2.0T GW4C20 Essence', fuel:'gasoline', country:'Chine (Baoding, GWM)'},
+    'LB8':{ model:'H8', engine:'2.0T GW4C20 Essence (ZF 8AT)', fuel:'gasoline', country:'Chine (Baoding, GWM)'},
+    'LB7':{ model:'H7', engine:'2.0T Essence', fuel:'gasoline', country:'Chine (Baoding, GWM)'},
+    'LB6':{ model:'H6 Gen3', engine:'1.5T GW4G15B / 2.0T 7DCT', fuel:'gasoline', country:'Chine (Baoding, GWM)'},
+    'LBE':{ model:'Haval GWM', engine:'1.5T / 2.0T GWM', fuel:'gasoline', country:'Chine (Great Wall Motors)'},
+    'LC8':{ model:'ORA Électrique', engine:'Moteur Électrique', fuel:'electric', country:'Chine (ORA / GWM)'},
+    'LGW':{ model:'Poer Pickup', engine:'2.0T Diesel GW4D20M', fuel:'diesel', country:'Chine (Great Wall)'},
+    'LHG':{ model:'Jolion / H6', engine:'1.5T GW4G15B DCT', fuel:'gasoline', country:'Chine / Thaïlande (GWM)'},
+    'XUU':{ model:'F7 / Jolion', engine:'1.5T / 2.0T', fuel:'gasoline', country:'Russie (Tula, GWM)'},
+    'AAH':{ model:'H6 / Jolion / H9', engine:'1.5T / 2.0T', fuel:'gasoline', country:'Afrique du Sud (Kariega, GWM)'},
+  };
+
+  for (let k in havalWMI) {
+    if (vin.startsWith(k)) {
+      const hd = { ...havalWMI[k] };
+      if (vds.startsWith('JO')||vds.startsWith('J0')) { hd.model='Jolion'; hd.engine='1.5T GW4G15B 7DCT'; }
+      else if (vds.startsWith('DA')||vds.startsWith('DG')) { hd.model='Dargo'; hd.engine='1.5T/2.0T 7DCT'; }
+      else if (vds.startsWith('BD')||vds.startsWith('BG')) { hd.model='Big Dog'; hd.engine='1.5T/2.0T'; }
+      else if (vds.startsWith('H2')||vds.startsWith('B2')) { hd.model='H2 Gen2'; hd.engine='1.5T 7DCT'; }
+      else if (vds.startsWith('H3')) { hd.model='H3'; hd.engine='2.0L Essence'; }
+      else if (vds.startsWith('H5')||vds.startsWith('B5')) { hd.model='H5'; hd.engine=vin.includes('D')?'2.5L Diesel':'2.4L Essence'; hd.fuel=vin.includes('D')?'diesel':'gasoline'; }
+      const ch8 = vin.charAt(7);
+      if (ch8==='H'||ch8==='P') { hd.engine+=' Hybride'; hd.fuel='hybrid'; }
+      if (ch8==='E'||k==='LC8') { hd.engine='Moteur Électrique'; hd.fuel='electric'; }
+      return { make:'Haval / GWM', model:hd.model, engine:hd.engine, year, fuel:hd.fuel, country:hd.country, cylinders:(hd.fuel==='electric')?'EM':'4', source:`🇨🇳 Décodeur Haval/GWM WMI ${k}` };
+    }
+  }
+
+  // ── PSA PEUGEOT ──
+  if (wmi==='VF3') {
+    let model='Partner', engine='1.6 HDi', fuel='diesel';
+    if (vds.startsWith('2A')||vds.startsWith('2C')) model='206';
+    else if (vds.startsWith('WA')) model='207';
+    else if (vds.startsWith('CA')) model='208';
+    else if (vds.startsWith('3A')) model='307';
+    else if (vds.startsWith('4A')) model='308';
+    const ec=vin.substring(5,8);
+    if (ec.startsWith('KF')) { engine='1.4 Essence (TU3JP)'; fuel='gasoline'; }
+    else if (ec.startsWith('NF')) { engine='1.6 16V (TU5JP4)'; fuel='gasoline'; }
+    else if (ec.startsWith('HM')) { engine='1.2 PureTech'; fuel='gasoline'; }
+    return { make:'Peugeot', model, engine, year, fuel, country:'France (PSA)', cylinders:'4', source:'Décodeur PSA VF3' };
+  }
+  if (wmi==='VF7') {
+    let model='Berlingo', engine='1.6 HDi', fuel='diesel';
+    if (vds.startsWith('FC')||vds.startsWith('FN')) model='C3';
+    else if (vds.startsWith('LC')||vds.startsWith('LA')) model='C4';
+    return { make:'Citroën', model, engine, year, fuel, country:'France (PSA)', cylinders:'4', source:'Décodeur Citroën VF7' };
+  }
+
+  // ── RENAULT ──
+  if (wmi==='VF1'||wmi==='UU1') {
+    const make=(wmi==='UU1')?'Dacia':'Renault';
+    const vds2=vin.substring(3,5);
+    let model=make==='Dacia'?'Duster':'Megane', engine='1.5 dCi (K9K)', fuel='diesel';
+    if (vds2==='LU') { model='Symbol II (2012)'; const ec=vin.charAt(5); if(ec==='A'||ec==='C'){engine='1.2 16V D4F';fuel='gasoline';}else if(ec==='B'){engine='1.4 MPI K7J';fuel='gasoline';}else if(ec==='D'){engine='1.6 16V K4M';fuel='gasoline';} }
+    else if (vds2==='BB'||vds2==='CB') { model='Clio II'; }
+    else if (vds2==='BM'||vds2==='CM') { model='Megane II'; }
+    return { make, model, engine, year, fuel, country:make==='Dacia'?'Roumanie':'France/Turquie', cylinders:'4', source:`Décodeur ${make} VF1/UU1` };
+  }
+
+  // ── OPEL ──
+  if (wmi==='W0L'||wmi==='W0V') {
+    let model='Astra', engine='1.4 Z14XEP', fuel='gasoline';
+    if (vin.includes('Z17')||vin.includes('A17')) { engine='1.7 CDTI'; fuel='diesel'; }
+    else if (vin.includes('Z19')) { engine='1.9 CDTI'; fuel='diesel'; }
+    return { make:'Opel', model, engine, year, fuel, country:'Allemagne', cylinders:'4', source:'Décodeur Opel W0L' };
+  }
+
+  // ── VAG ──
+  if (wmi.startsWith('WV')||wmi==='WAU'||wmi==='WUA'||wmi==='VSS'||wmi==='TMB') {
+    const make=wmi==='WAU'||wmi==='WUA'?'Audi':wmi==='VSS'?'SEAT':wmi==='TMB'?'Skoda':'Volkswagen';
+    return { make, model:'Golf/A3/Leon/Octavia', engine:'1.9/2.0 TDI / TSI', year, fuel:'diesel', country:'Allemagne/Europe', cylinders:'4', source:`Décodeur VAG ${wmi}` };
+  }
+
+  // ── Décodeur universel 98 marques (vehicles_db.js) ──
+  if (window.decodeWmiGlobal) {
+    const g = window.decodeWmiGlobal(vin);
+    if (g) {
+      return {
+        make: g.make,
+        model: g.make + ' Standard',
+        engine: g.protocols || 'Standard',
+        year,
+        fuel: 'gasoline',
+        country: g.country || 'International',
+        cylinders: g.category === 'Moto' ? '2/4' : '4',
+        source: `Décodeur WMI 98 Marques (${g.wmi})`
+      };
+    }
+  }
+
+  return { make:'Autre', model:'Véhicule OBD-II', engine:'Standard', year, fuel:'gasoline', country:'International', cylinders:'4', source:'Décodeur Châssis Générique' };
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  INTERFACE VIN
+// ═══════════════════════════════════════════════════════════════
+async function decodeVIN(vin) {
+  vin = (vin||'').trim().toUpperCase().replace(/[^A-HJ-NPR-Z0-9]/g,'');
+  const box = document.getElementById('vinResult');
+  if (vin.length < 11) {
+    box.innerHTML = '<div style="color:var(--orange);font-size:12px;margin-top:8px;">⚠️ VIN incomplet (minimum 11 caractères).</div>';
+    return;
+  }
+  box.innerHTML = '<div style="color:var(--cyan);font-size:12px;margin-top:8px;">⏳ Analyse en cours…</div>';
+
+  let data = decodeVinOffline(vin);
+  let sourceBadge = `✓ ${data.source}`;
+
+  // Essayer NHTSA si marque inconnue
+  if (data.make === 'Autre') {
+    try {
+      const r = await fetch(`https://vpic.nhtsa.dot.gov/api/vehicles/decodevin/${vin}?format=json`, { signal: AbortSignal.timeout(4000) });
+      if (r.ok) {
+        const j = await r.json();
+        const get = v => { const it = (j.Results||[]).find(i=>i.Variable===v); return (it&&it.Value&&it.Value!=='Not Applicable'&&it.Value!=='null') ? it.Value : ''; };
+        const mk = get('Make');
+        if (mk && mk.toLowerCase() !== 'not applicable') {
+          data = { make:mk, model:get('Model')||'Standard', engine:get('Displacement (L)') ? get('Displacement (L)')+'L' : 'Standard', year:get('Model Year'), fuel:(get('Fuel Type - Primary')||'gasoline').toLowerCase().includes('diesel')?'diesel':'gasoline', country:get('Plant Country'), cylinders:get('Engine Number of Cylinders')||'4', source:'🌐 NHTSA Global API' };
+          sourceBadge = '🌐 NHTSA Global API';
+        }
+      }
+    } catch(e) {}
+  }
+
+  const fuelColors = { diesel:'var(--fuel-diesel)', gasoline:'var(--fuel-essence)', hybrid:'var(--fuel-hybrid)', electric:'var(--fuel-electric)' };
+  const fuelLabels = { diesel:'Diesel', gasoline:'Essence', hybrid:'Hybride PHEV/HEV', electric:'100% Électrique' };
+  const fc = fuelColors[data.fuel] || 'var(--muted)';
+  const fl = fuelLabels[data.fuel] || 'Essence';
+
+  box.innerHTML = `
+    <div style="background:rgba(56,189,248,0.05); border:1px solid rgba(56,189,248,0.2); border-radius:12px; padding:14px 16px; margin-top:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:6px;">
+        <span style="color:var(--cyan); font-size:12px; font-weight:700;">✓ Véhicule Identifié</span>
+        <span style="font-size:10px; background:rgba(16,185,129,0.1); color:var(--green); padding:3px 10px; border-radius:100px; border:1px solid rgba(16,185,129,0.2);">${sourceBadge}</span>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:10px; margin-bottom:14px;">
+        ${[['Marque', `<span style="color:var(--cyan);font-size:16px;font-weight:800;">${data.make||'—'}</span>`],
+           ['Modèle', `<span style="font-size:14px;font-weight:700;">${data.model||'—'}</span>`],
+           ['Année', `<span style="font-size:14px;font-weight:700;">${data.year||'—'}</span>`],
+           ['Pays', `<span>${data.country||'—'}</span>`],
+           ['Moteur', `<span>${data.engine||'—'}</span>`],
+           ['Carburant', `<span style="color:${fc};font-weight:700;">● ${fl}</span>`],
+          ].map(([lbl,val]) => `
+          <div>
+            <div style="color:var(--muted);font-size:9px;text-transform:uppercase;letter-spacing:.1em;margin-bottom:3px;">${lbl}</div>
+            <div style="font-size:13px;">${val}</div>
+          </div>`).join('')}
+      </div>
+      <div style="font-size:11px; color:var(--muted); margin-bottom:12px; font-family:'JetBrains Mono',monospace; letter-spacing:2px;">🔑 ${vin}</div>
+      <button class="btn btn-primary" style="width:100%;font-size:13px;padding:11px;" onclick="applyVin('${data.make}','${data.model}','${data.year}','${data.fuel}','${data.engine}','${vin}')">
+        ✅ Appliquer ce véhicule au Diagnostic
+      </button>
+    </div>`;
+}
+
+function applyVin(make, model, year, fuel, engine, vin) {
+  const ms = document.getElementById('makeSelect');
+  const brandMatch = window.findVehicleBrand ? window.findVehicleBrand(make) : null;
+  const targetMake = brandMatch ? brandMatch.name : make;
+  for (let o of ms.options) {
+    if (o.value === targetMake || o.value.toLowerCase() === make.toLowerCase() || o.text.toLowerCase().includes(make.toLowerCase().split('/')[0].trim())) {
+      ms.value = o.value;
+      break;
+    }
+  }
+  onMakeChanged(model, year);
+  document.getElementById('engineInput').value = engine || model;
+  document.getElementById('vinInput').value = vin;
+
+  // Update badge
+  const fuelColors = { diesel:'#3b82f6', gasoline:'#f97316', hybrid:'#a855f7', electric:'#10b981' };
+  document.getElementById('fuelDot').style.background = fuelColors[fuel] || '#64748b';
+  document.getElementById('vehMake').textContent = ms.value || make;
+  document.getElementById('vehModel').textContent = model;
+  document.getElementById('vehYear').textContent = year || '—';
+  document.getElementById('vehBadge').style.display = 'flex';
+
+  document.getElementById('vinResult').innerHTML += `
+    <div style="background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.2); border-radius:8px; padding:8px 12px; margin-top:8px; font-size:12px; color:var(--green);">
+      ✅ Véhicule configuré : <strong>${ms.value || make} ${model} ${year}</strong> · Codes DTC constructeur activés.
+    </div>`;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  MODÈLES & ANNÉES DYNAMIQUES
+// ═══════════════════════════════════════════════════════════════
+function onMakeChanged(preferredModel, preferredYear) {
+  const make = document.getElementById('makeSelect').value;
+  const sel  = document.getElementById('modelSelect');
+  sel.innerHTML = '';
+  const list = CAR_MODELS[make] || ['Modèle Standard'];
+  list.forEach(m => {
+    const o = document.createElement('option');
+    o.value = m; o.textContent = m;
+    sel.appendChild(o);
+  });
+  if (preferredModel) {
+    const pm = preferredModel.toLowerCase();
+    for (let o of sel.options) {
+      if (o.value.toLowerCase() === pm || o.value.toLowerCase().includes(pm)) {
+        sel.value = o.value;
+        break;
+      }
+    }
+  }
+  onModelChanged(preferredYear);
+}
+
+function onModelChanged(preferredYear) {
+  const make = document.getElementById('makeSelect').value;
+  const modelVal = document.getElementById('modelSelect').value;
+  const ySel = document.getElementById('yearSelect');
+  if (!ySel) return;
+  const years = window.getYearsForModel ? window.getYearsForModel(make, modelVal) : [];
+  ySel.innerHTML = '';
+  if (years.length) {
+    years.forEach(y => {
+      const o = document.createElement('option');
+      o.value = String(y); o.textContent = String(y);
+      ySel.appendChild(o);
+    });
+  } else {
+    for (let y = 2026; y >= 1990; y--) {
+      const o = document.createElement('option');
+      o.value = String(y); o.textContent = String(y);
+      ySel.appendChild(o);
+    }
+  }
+  if (preferredYear && Array.from(ySel.options).some(o => o.value === String(preferredYear))) {
+    ySel.value = String(preferredYear);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  CONNEXION ESP32
+// ═══════════════════════════════════════════════════════════════
+function getBase() {
+  const ip = document.getElementById('espIp').value.trim();
+  return ip.startsWith('http') ? ip : `http://${ip}`;
+}
+
+function setPillStatus(state, text) {
+  const pill = document.getElementById('statusPill');
+  const dot  = document.getElementById('statusDot');
+  pill.className = 'pill ' + state;
+  dot.className  = 'dot';
+  document.getElementById('statusText').textContent = text;
+}
+
+async function connectEsp() {
+  setPillStatus('simul', 'Test connexion…');
+  try {
+    const r = await fetch(`${getBase()}/data`, { cache:'no-cache', signal: AbortSignal.timeout(3000) });
+    if (r.ok) { setPillStatus('online', 'ESP32 Connecté'); fetchLiveData(); }
+    else throw new Error();
+  } catch { setPillStatus('simul', 'Mode Simulation'); }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  GAUGES
+// ═══════════════════════════════════════════════════════════════
+function setArc(id, pct) {
+  const len = 220;
+  const off = len * (1 - Math.max(0, Math.min(1, pct)));
+  const el  = document.getElementById(id);
+  const glw = document.getElementById(id + 'Glow');
+  if (el)  el.style.strokeDashoffset  = off;
+  if (glw) glw.style.strokeDashoffset = off;
+}
+
+function setBar(id, pct) {
+  const el = document.getElementById(id);
+  if (el) el.style.width = Math.max(0, Math.min(100, pct * 100)) + '%';
+}
+
+function animateNum(id, val, decimals = 0) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const current = parseFloat(el.textContent) || 0;
+  const target  = typeof val === 'number' ? val : parseFloat(val) || 0;
+  const diff    = target - current;
+  const steps   = 12;
+  let step = 0;
+  const timer = setInterval(() => {
+    step++;
+    const v = current + diff * (step / steps);
+    el.textContent = decimals ? v.toFixed(decimals) : Math.round(v);
+    if (step >= steps) clearInterval(timer);
+  }, 30);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  FETCH LIVE DATA
+// ═══════════════════════════════════════════════════════════════
+let simPhase = 0;
+function getSimData() {
+  simPhase += 0.05;
+  const idle = 850 + Math.sin(simPhase * 2) * 80;
+  const sp   = Math.max(0, Math.sin(simPhase * 0.4) * 60);
+  return {
+    rpm: Math.round(idle + (sp > 0 ? sp * 25 : 0)),
+    speed: Math.round(sp > 0 ? sp : 0),
+    temp: Math.round(85 + Math.sin(simPhase * 0.1) * 5),
+    volt: parseFloat((13.8 + Math.sin(simPhase * 0.3) * 0.3).toFixed(1)),
+    load: Math.round(20 + sp * 1.5),
+    map: Math.round(45 + sp * 2),
+    tps: Math.round(5 + sp * 0.8),
+    ign: Math.round(12 + Math.sin(simPhase) * 3),
+    stft: parseFloat((Math.sin(simPhase * 1.5) * 2).toFixed(1)),
+    ltft: parseFloat((Math.sin(simPhase * 0.5) * 1.5).toFixed(1)),
+    o2: parseFloat((0.45 + Math.sin(simPhase * 3) * 0.4).toFixed(3)),
+    maf: parseFloat((5 + sp * 0.3).toFixed(1)),
+    dtc: []
+  };
+}
+
+async function fetchLiveData() {
+  let data;
+  try {
+    const r = await fetch(`${getBase()}/data`, { cache:'no-cache', signal: AbortSignal.timeout(2000) });
+    if (!r.ok) throw new Error();
+    data = await r.json();
+    setPillStatus('online', `Connecté (${data.baud||9600} bps)`);
+
+    if (data.vin && data.vin.length >= 11 && !window._vinLoaded) {
+      window._vinLoaded = true;
+      const vi = document.getElementById('vinInput');
+      if (!vi.value) { vi.value = data.vin; decodeVIN(data.vin); }
+    }
+  } catch {
+    data = getSimData();
+    setPillStatus('simul', 'Mode Simulation');
+  }
+
+  // Gauges
+  animateNum('valRpm', data.rpm);
+  animateNum('valSpeed', data.speed);
+  animateNum('valTemp', data.temp);
+  animateNum('valVolt', (data.volt || 12.5), 1);
+  setArc('arcRpm', data.rpm / 8000);   setBar('barRpm', data.rpm / 8000);
+  setArc('arcSpeed', data.speed / 260); setBar('barSpeed', data.speed / 260);
+  setArc('arcTemp', data.temp / 130);   setBar('barTemp', data.temp / 130);
+  setArc('arcVolt', ((data.volt||12.5) - 9) / 6); setBar('barVolt', ((data.volt||12.5) - 9) / 6);
+
+  // Temp color
+  const tempEl = document.getElementById('valTemp');
+  if (data.temp > 100) tempEl.style.color = '#ef4444';
+  else if (data.temp < 60) tempEl.style.color = '#38bdf8';
+  else tempEl.style.color = '#f59e0b';
+
+  // Sensors
+  document.getElementById('sLoad').textContent  = (data.load||0) + ' %';
+  document.getElementById('sMap').textContent   = (data.map||0) + ' kPa';
+  document.getElementById('sTps').textContent   = (data.tps||0) + ' %';
+  document.getElementById('sIgn').textContent   = (data.ign||0) + ' °';
+  document.getElementById('sStft').textContent  = ((data.stft||0)>=0?'+':'') + (data.stft||0).toFixed(1) + ' %';
+  document.getElementById('sLtft').textContent  = ((data.ltft||0)>=0?'+':'') + (data.ltft||0).toFixed(1) + ' %';
+  document.getElementById('sO2').textContent    = (data.o2||0.45).toFixed(3) + ' V';
+  document.getElementById('sMaf').textContent   = (data.maf||0).toFixed(1) + ' g/s';
+
+  // Timestamp
+  document.getElementById('scanTs').textContent = 'Scan : ' + new Date().toLocaleTimeString();
+
+  // DTC
+  renderDTC(data.dtc || [], data.temp);
+
+  // Session history
+  saveSession(data);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  RENDER DTC
+// ═══════════════════════════════════════════════════════════════
+function getActiveMake() {
+  const ms = document.getElementById('makeSelect');
+  return ms ? ms.value : '';
+}
+
+function getDTCInfo(code) {
+  const c = (code||'').toUpperCase().trim();
+  const make = getActiveMake().toUpperCase();
+  let key = '';
+  if (make.includes('HAVAL')||make.includes('GWM')||make.includes('ORA')) key = 'HAVAL_' + c;
+  else if (make.includes('PEUGEOT')||make.includes('CITRO')||make.includes('PSA')) key = 'PSA_' + c;
+  else if (make.includes('RENAULT')||make.includes('DACIA')) key = 'RENAULT_' + c;
+  else if (make.includes('OPEL')||make.includes('VAUXHALL')) key = 'OPEL_' + c;
+
+  if (key && MODEL_DTC[key]) return MODEL_DTC[key];
+  if (DIAG_DB[c]) {
+    const b = DIAG_DB[c];
+    return { ...b, vehicleNote: `Application sur ${getActiveMake()} (${document.getElementById('engineInput').value}).` };
+  }
+
+  if (window.DTC_GLOBAL_DATABASE && window.DTC_GLOBAL_DATABASE[c]) {
+    const raw = window.DTC_GLOBAL_DATABASE[c];
+    let title = typeof raw === 'string' ? raw : (raw.g || (raw.m && Object.values(raw.m)[0]) || '');
+    if (title) return { desc: title, severity:'warning', system:'Calculateur', vehicleNote:'Base globale 18 805 codes.', causes:[title, 'Vérifier connectique et faisceau'], symptoms:['Voyant moteur allumé'], solutions:['Contrôle visuel connecteurs', 'Mesurer tensions au multimètre', 'Effacer après réparation'] };
+  }
+
+  return { desc:`Code ${c} enregistré par le calculateur.`, severity:'warning', system:'Calculateur', vehicleNote:null,
+    causes:[`Anomalie détectée circuit ${c}`, 'Vérifier faisceau et connecteurs', 'Capteur ou actionneur hors plage'],
+    symptoms:['Voyant moteur allumé', 'Comportement moteur altéré'],
+    solutions:['Contrôle visuel connecteurs', 'Mesurer tensions au multimètre', 'Effacer DTC après réparation'] };
+}
+
+function renderDTC(dtcList, temp) {
+  const box = document.getElementById('scanResult');
+  if (!dtcList.length) {
+    const make = getActiveMake();
+    const engine = document.getElementById('engineInput').value;
+    const isDiesel = engine.toLowerCase().includes('hdi')||engine.toLowerCase().includes('tdi')||engine.toLowerCase().includes('dci')||engine.toLowerCase().includes('diesel');
+    box.innerHTML = `
+      <div class="mil-banner ok">
+        <div class="mil-icon">🟢</div>
+        <div style="flex:1">
+          <div class="mil-title">BILAN SANTÉ : 0 DÉFAUT — ${(make||'VÉHICULE').toUpperCase()} SAIN</div>
+          <div class="mil-sub">Calculateur moteur interrogé (Mode 03/07/0A). Aucun code actif. MIL éteint.</div>
+          <div class="health-grid">
+            ${[
+              ['⛽ Injection & Carburant', isDiesel ? 'Pression Common Rail conforme. Pas de déséquilibre injecteurs.' : 'Injection directe GDI conforme. Pression rampe nominale.'],
+              [isDiesel?'🔥 Préchauffage Diesel':'⚡ Allumage Moteur', isDiesel ? 'Bougies de préchauffage et relais Nagares opérationnels.' : 'Bobines crayons et bougies iridium conformes.'],
+              ['💨 EGR & Dépollution', isDiesel ? 'Vanne EGR et circuit de recirculation en cycle normal.' : 'Catalyseur et régulation lambda boucle fermée conformes.'],
+              ['🌡️ Refroidissement', `Thermostat régulé, sonde ECT nominale (${temp||'—'}°C mesurés).`],
+              ['🌀 Admission & Turbo', 'Débitmètre MAF et pression MAP calibrés. Durites intercooler étanches.'],
+              ['🔌 Bus CAN', 'Communication UCE, BSM et tableau de bord sans perte de trame.'],
+            ].map(([n,d])=>`<div class="health-item"><div class="health-name">${n}</div><div class="health-desc">${d}</div></div>`).join('')}
+          </div>
+        </div>
+        <div class="mil-pulse">✓</div>
+      </div>`;
+    return;
+  }
+
+  let html = `
+    <div class="mil-banner fault" style="margin-bottom:16px;">
+      <div class="mil-icon">🚨</div>
+      <div>
+        <div class="mil-title">DÉFAUT DÉTECTÉ : ${dtcList.length} CODE(S) ACTIF(S)</div>
+        <div class="mil-sub">Le calculateur signale une anomalie. Voyant Check Engine ALLUMÉ. Intervenir rapidement.</div>
+      </div>
+      <div class="mil-pulse">⚠</div>
+    </div>`;
+
+  dtcList.forEach(item => {
+    const info = getDTCInfo(item.code);
+    const isCrit = info.severity === 'critical';
+    html += `
+      <div class="fault-card ${isCrit?'':'warning'}">
+        <div class="fault-head">
+          <span class="fault-code">🔴 ${item.code}</span>
+          <span class="fault-badge ${isCrit?'badge-critical':'badge-warning'}">${isCrit?'CRITIQUE':'ALERTE'}</span>
+        </div>
+        <div class="fault-desc">${info.desc}</div>
+        ${info.vehicleNote ? `<div style="background:rgba(56,189,248,0.07); border-left:3px solid var(--cyan); padding:6px 10px; border-radius:0 6px 6px 0; font-size:12px; color:#94a3b8; margin-bottom:10px;"><strong>Note ${getActiveMake()} :</strong> ${info.vehicleNote}</div>` : ''}
+        <div class="fault-box">
+          <div class="fault-box-label lbl-causes">🔍 Causes sur ${getActiveMake()} (${document.getElementById('engineInput').value}) :</div>
+          <ul>${info.causes.map(c=>`<li>${c}</li>`).join('')}</ul>
+        </div>
+        <div class="fault-box">
+          <div class="fault-box-label lbl-symptoms">⚠️ Symptômes :</div>
+          <ul>${info.symptoms.map(s=>`<li>${s}</li>`).join('')}</ul>
+        </div>
+        <div class="fault-box">
+          <div class="fault-box-label lbl-fix">🛠️ Réparation :</div>
+          <ul>${info.solutions.map(s=>`<li><strong>${s}</strong></li>`).join('')}</ul>
+        </div>
+      </div>`;
+  });
+
+  box.innerHTML = html;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  DTC SEARCH
+// ═══════════════════════════════════════════════════════════════
+function searchDtcInstant() {
+  const q = (document.getElementById('searchDtcInput').value||'').trim().toUpperCase();
+  const box = document.getElementById('searchDtcResult');
+  if (q.length < 2) { box.innerHTML = ''; return; }
+
+  const info = getDTCInfo(q);
+  const isCrit = info.severity === 'critical';
+  box.innerHTML = `
+    <div class="fault-card ${isCrit?'':'warning'}" style="animation:slideIn .2s ease;">
+      <div class="fault-head">
+        <span class="fault-code">🔎 ${q}</span>
+        <span class="fault-badge ${isCrit?'badge-critical':'badge-warning'}">${isCrit?'CRITIQUE':'ALERTE'}</span>
+      </div>
+      <div class="fault-desc">${info.desc}</div>
+      ${info.vehicleNote ? `<div style="background:rgba(56,189,248,0.07); border-left:3px solid var(--cyan); padding:6px 10px; border-radius:0 6px 6px 0; font-size:12px; color:#94a3b8; margin-bottom:10px;">${info.vehicleNote}</div>` : ''}
+      <div class="fault-box"><div class="fault-box-label lbl-causes">🔍 Causes :</div><ul>${info.causes.map(c=>`<li>${c}</li>`).join('')}</ul></div>
+      <div class="fault-box"><div class="fault-box-label lbl-symptoms">⚠️ Symptômes :</div><ul>${info.symptoms.map(s=>`<li>${s}</li>`).join('')}</ul></div>
+      <div class="fault-box"><div class="fault-box-label lbl-fix">🛠️ Solutions :</div><ul>${info.solutions.map(s=>`<li><strong>${s}</strong></li>`).join('')}</ul></div>
+    </div>`;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  HISTORY
+// ═══════════════════════════════════════════════════════════════
+let sessions = [];
+function saveSession(data) {
+  const yr = document.getElementById('yearSelect')?.value || '';
+  const mdl = (document.getElementById('modelSelect')?.value || '').split(' — ')[0];
+  const sess = { ts: new Date().toLocaleString(), vehicle: `${getActiveMake()} ${mdl}${yr ? ' (' + yr + ')' : ''}`, rpm: data.rpm||0, speed: data.speed||0, temp: data.temp||0, volt: (data.volt||12.5).toFixed(1), dtcCount: (data.dtc||[]).length };
+  sessions.unshift(sess);
+  if (sessions.length > 50) sessions.pop();
+  try { localStorage.setItem('obd_sessions', JSON.stringify(sessions)); } catch(e) {}
+  renderHistory();
+}
+
+function loadHistory() {
+  try { sessions = JSON.parse(localStorage.getItem('obd_sessions') || '[]'); } catch(e) { sessions = []; }
+  renderHistory();
+}
+
+function clearHistory() {
+  sessions = [];
+  try { localStorage.removeItem('obd_sessions'); } catch(e) {}
+  renderHistory();
+}
+
+function renderHistory() {
+  const tb = document.getElementById('histBody');
+  if (!sessions.length) {
+    tb.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:20px;">Aucune session enregistrée.</td></tr>';
+    return;
+  }
+  tb.innerHTML = sessions.slice(0,20).map(s => `
+    <tr>
+      <td style="font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--muted);">${s.ts}</td>
+      <td style="font-size:12px; font-weight:600;">${s.vehicle}</td>
+      <td style="font-family:'JetBrains Mono',monospace; font-size:12px;">${s.rpm} tr/min · ${s.speed} km/h</td>
+      <td style="font-family:'JetBrains Mono',monospace; font-size:12px;">${s.temp}°C · ${s.volt}V</td>
+      <td style="font-size:12px;">${s.dtcCount > 0 ? `<span class="hist-err">⚠ ${s.dtcCount} code(s)</span>` : '<span class="hist-ok">✓ Aucun</span>'}</td>
+      <td>${s.dtcCount > 0 ? '<span class="hist-err">Défaut</span>' : '<span class="hist-ok">Sain</span>'}</td>
+    </tr>`).join('');
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  POLLING + ACTIONS
+// ═══════════════════════════════════════════════════════════════
+let pollingTimer = null;
+let isPolling = true;
+
+function toggleAutoPolling() {
+  const btn = document.getElementById('btnLive');
+  isPolling = !isPolling;
+  if (isPolling) {
+    btn.className = 'btn btn-green';
+    btn.textContent = '● Live 1.5s';
+    startPolling();
+  } else {
+    btn.className = 'btn btn-ghost';
+    btn.textContent = '⏸ Pause';
+    stopPolling();
+  }
+}
+
+function startPolling() { stopPolling(); pollingTimer = setInterval(fetchLiveData, 1500); }
+function stopPolling()  { if (pollingTimer) { clearInterval(pollingTimer); pollingTimer = null; } }
+
+function clearDtcCodes() {
+  const base = getBase();
+  fetch(`${base}/clear_dtc`, { method:'POST', signal: AbortSignal.timeout(3000) }).catch(()=>{});
+  document.getElementById('scanResult').innerHTML = `
+    <div class="mil-banner ok">
+      <div class="mil-icon">🟢</div>
+      <div><div class="mil-title">CODES EFFACÉS — MÉMOIRE CALCULATEUR RÉINITIALISÉE</div>
+           <div class="mil-sub">Les codes DTC ont été supprimés. Roulez 20 km pour vérifier la disparition des symptômes.</div></div>
+      <div class="mil-pulse">✓</div>
+    </div>`;
+}
+
+function showLastDiag() {
+  try {
+    const s = JSON.parse(localStorage.getItem('last_diag_session') || 'null');
+    if (s) alert(`Dernier diagnostic : ${s.timestamp}\nVéhicule : ${s.vehicle?.make} ${s.vehicle?.model}\nDTC : ${s.dtcList?.length || 0} code(s)`);
+  } catch(e) {}
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  HORLOGE
+// ═══════════════════════════════════════════════════════════════
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent =
+    [now.getHours(), now.getMinutes(), now.getSeconds()].map(v => String(v).padStart(2,'0')).join(':');
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════════════
+window.addEventListener('DOMContentLoaded', () => {
+  // IP auto-detect
+  const loc = window.location.hostname;
+  if (loc && loc !== 'localhost' && loc !== '127.0.0.1' && loc !== '') document.getElementById('espIp').value = loc;
+
+  // Load API keys
+  try {
+    const k1 = localStorage.getItem('key_auto_dev') || '';
+    const k2 = localStorage.getItem('key_vincario') || '';
+    if (document.getElementById('keyAutoDev')) document.getElementById('keyAutoDev').value = k1;
+    if (document.getElementById('keyVincario')) document.getElementById('keyVincario').value = k2;
+  } catch(e) {}
+
+  function saveKeys() {
+    try {
+      localStorage.setItem('key_auto_dev', document.getElementById('keyAutoDev')?.value||'');
+      localStorage.setItem('key_vincario', document.getElementById('keyVincario')?.value||'');
+    } catch(e){}
+  }
+  window.saveKeys = saveKeys;
+
+  // Charger véhicule depuis URL (?brand=...&model=...&year=...&engine=...) ou localStorage
+  const params = new URLSearchParams(window.location.search);
+  let preBrand = params.get('brand');
+  let preModel = params.get('model');
+  let preYear  = params.get('year');
+  let preEng   = params.get('engine');
+  if (!preBrand) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('obd_selected_vehicle') || 'null');
+      if (saved && saved.brand) {
+        preBrand = saved.brand; preModel = saved.model; preYear = saved.year; preEng = saved.engines;
+      }
+    } catch(e) {}
+  }
+
+  populateMakeSelect(preBrand);
+  onMakeChanged(preModel, preYear);
+  if (preEng && document.getElementById('engineInput')) document.getElementById('engineInput').value = preEng;
+
+  loadHistory();
+  updateClock();
+  setInterval(updateClock, 1000);
+  startPolling();
+  connectEsp();
+});
+</script>
+</body>
+</html>

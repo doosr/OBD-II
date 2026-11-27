@@ -3,7 +3,7 @@
 # Documentation: https://render.com/docs/blueprint-spec
 
 services:
-  # 1. Backend Principal OBD-II (REST + WebSockets + Télémétrie + DTC)
+  # 1. Backend Principal OBD-II (REST + WebSockets + Télémétrie + DTC + Supabase Sync)
   - type: web
     name: obd-pro-backend
     runtime: node
@@ -23,6 +23,10 @@ services:
         value: dd3694e3-458d-49ad-adba-989c8268cbd7
       - key: STRICT_SECRET
         value: "false"
+      - key: SUPABASE_URL
+        value: https://wyfgchvdywttajkyezxb.supabase.co
+      - key: SUPABASE_ANON_KEY
+        value: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind5ZmdjaHZkeXd0dGFqa3llenhiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA0NjY1OTQsImV4cCI6MjA5NjA0MjU5NH0.72oEua5EOlraV09MkNQXdvzcfAhJ7ilft1US7ljmRyg
 
   # 2. Backend Catalogue Haval Models API
   - type: web

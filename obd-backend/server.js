@@ -12,6 +12,7 @@ const { WebSocketServer } = require('ws');
 
 const { loadStore, saveStore } = require('./storage');
 const catalog = require('./catalog_service');
+const supabaseService = require('./supabase_service');
 
 const PORT = process.env.PORT || 3001;
 const app = express();
@@ -183,6 +184,12 @@ function recordDiagnosticSession(frame, manual = false, notes = '') {
   if (store.diagnostics.length > 200) store.diagnostics.length = 200;
   saveStore(store);
   broadcastWs({ type: 'diagnostics_updated', diagnostics: store.diagnostics.slice(0, 50), latestEntry: entry });
+  
+  // Sauvegarde asynchrone permanente dans Supabase Cloud
+  supabaseService.saveDiagnosticSession(entry).catch(err => {
+    console.warn('[SUPABASE] Erreur en arrière-plan:', err.message);
+  });
+
   return entry;
 }
 
@@ -207,6 +214,9 @@ function processIncomingFrame(rawBody, source = 'esp32') {
   if (telemetryStream.length > MAX_STREAM_POINTS) {
     telemetryStream.shift();
   }
+
+  // Push asynchrone télémétrie vers Supabase (throttled 5s)
+  supabaseService.pushLiveTelemetry(frame).catch(() => {});
 
   // Enregistrement auto si nouveaux DTC détectés (hors doublons consécutifs)
   const dtcSig = frame.dtc.map(d => d.code).sort().join(',');
@@ -497,6 +507,7 @@ app.patch('/api/obd/diagnostics/:id/clear', async (req, res) => {
   item.cleared_at = new Date().toISOString();
   store.pendingCommands.push({ id: Date.now(), action: 'CLEAR_DTC', createdAt: new Date().toISOString() });
   saveStore(store);
+  supabaseService.markDiagnosticCleared(id).catch(() => {});
 
   if (bridgeState.active) {
     try {
@@ -514,8 +525,21 @@ app.delete('/api/obd/diagnostics/:id', (req, res) => {
   if (idx === -1) return res.status(404).json({ success: false, error: 'Session introuvable.' });
   store.diagnostics.splice(idx, 1);
   saveStore(store);
+  supabaseService.deleteDiagnostic(id).catch(() => {});
   broadcastWs({ type: 'diagnostics_updated', diagnostics: store.diagnostics.slice(0, 50) });
   res.json({ success: true });
+});
+
+// ─── Endpoints Supabase Cloud ──────────────────────────────────────────────────
+app.get('/api/supabase/status', async (req, res) => {
+  const status = await supabaseService.checkStatus();
+  res.json({ success: true, supabase: status });
+});
+
+app.get('/api/supabase/diagnostics', async (req, res) => {
+  const limit = Math.min(100, Number(req.query.limit) || 50);
+  const data = await supabaseService.fetchDiagnostics(limit);
+  res.json({ success: true, total: data.length, data });
 });
 
 // 4. Véhicule actif

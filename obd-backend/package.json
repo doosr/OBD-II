@@ -16,7 +16,8 @@
     "express-rate-limit": "^7.1.5",
     "helmet": "^7.1.0",
     "morgan": "^1.10.0",
-    "ws": "^8.18.0"
+    "ws": "^8.18.0",
+    "dotenv": "^16.4.5"
   },
   "keywords": ["obd2", "esp32", "elm327", "diagnostic", "websocket", "automotive", "can-bus"],
   "author": "OBD Pro",

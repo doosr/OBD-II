@@ -16,6 +16,7 @@ const supabaseService = require('./supabase_service');
 
 const PORT = process.env.PORT || 3001;
 const app = express();
+app.set('trust proxy', 1); // Nécessaire derrière le reverse proxy Render (X-Forwarded-For)
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 

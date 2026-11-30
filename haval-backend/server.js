@@ -9,6 +9,7 @@ const path = require('path');
 const fs = require('fs');
 
 const app = express();
+app.set('trust proxy', 1); // Nécessaire derrière le reverse proxy Render (X-Forwarded-For)
 const PORT = process.env.PORT || 3000;
 
 // ─── Load Data ────────────────────────────────────────────────────────────────

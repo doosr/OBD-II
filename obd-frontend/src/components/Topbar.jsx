@@ -1,13 +1,12 @@
 import React from 'react';
-import { Camera, FileText, RefreshCw, Zap } from 'lucide-react';
+import { FileText, RefreshCw, Zap } from 'lucide-react';
 
 export default function Topbar({
   wsState,
   liveData,
   activeVehicle,
   onReconnect,
-  onOpenActiveReport,
-  onCaptureSnapshot
+  onOpenActiveReport
 }) {
   const vehicle = liveData?.make ? liveData : activeVehicle;
   const vehicleLabel = vehicle
@@ -33,9 +32,6 @@ export default function Topbar({
       <div className="topbar-right">
         <button className="topbar-btn" onClick={onOpenActiveReport}>
           <FileText size={15} /> Rapport Voiture
-        </button>
-        <button className="topbar-btn" onClick={onCaptureSnapshot}>
-          <Camera size={15} /> Capturer Bilan
         </button>
         <span className="topbar-ws">
           WS: {wsState === 'connected' ? 'connecté ✓' : wsState === 'connecting' ? 'connexion…' : 'déconnecté'}

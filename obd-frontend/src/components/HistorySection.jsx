@@ -1,11 +1,10 @@
 import React from 'react';
-import { Camera, FileText, RefreshCw, Trash2 } from 'lucide-react';
+import { FileText, RefreshCw, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
 
 export default function HistorySection({
   diagnostics,
   onRefresh,
-  onCaptureSnapshot,
   onOpenReportForEntry,
   notify
 }) {
@@ -33,9 +32,6 @@ export default function HistorySection({
       <div className="card-header">
         <div className="card-title">📋 Historique Diagnostics ({diagnostics.length})</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="topbar-btn" onClick={onCaptureSnapshot}>
-            <Camera size={14} /> Nouveau Bilan
-          </button>
           <button className="action-btn" onClick={onRefresh}>
             <RefreshCw size={14} /> Actualiser
           </button>

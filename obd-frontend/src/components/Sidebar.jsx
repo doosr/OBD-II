@@ -1,4 +1,5 @@
 import React from 'react';
+import { buildPath } from '../routes';
 
 export const NAV_GROUPS = [
   {
@@ -40,14 +41,19 @@ export default function Sidebar({ activeSection, onSelect, dtcCount }) {
     <>
       <nav className="mobile-nav">
         {NAV_GROUPS.flatMap((g) => g.items).map((item) => (
-          <button
+          <a
             key={item.id}
+            href={buildPath(item.id)}
+            style={{ textDecoration: 'none' }}
             className={`mobile-nav-btn ${activeSection === item.id ? 'active' : ''}`}
-            onClick={() => onSelect(item.id)}
+            onClick={(e) => {
+              e.preventDefault();
+              onSelect(item.id);
+            }}
           >
             {item.mobile}
             {item.badge && dtcCount > 0 ? ` (${dtcCount})` : ''}
-          </button>
+          </a>
         ))}
       </nav>
 
@@ -56,17 +62,22 @@ export default function Sidebar({ activeSection, onSelect, dtcCount }) {
           <React.Fragment key={group.title}>
             <div className="sidebar-section">{group.title}</div>
             {group.items.map((item) => (
-              <button
+              <a
                 key={item.id}
+                href={buildPath(item.id)}
+                style={{ textDecoration: 'none' }}
                 className={`sidebar-item ${activeSection === item.id ? 'active' : ''}`}
-                onClick={() => onSelect(item.id)}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onSelect(item.id);
+                }}
               >
                 <span style={{ width: 20, textAlign: 'center' }}>{item.icon}</span>
                 <span>{item.label}</span>
                 {item.badge && dtcCount > 0 && (
                   <span className="sidebar-badge">{dtcCount}</span>
                 )}
-              </button>
+              </a>
             ))}
           </React.Fragment>
         ))}

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Camera, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { RefreshCw, Search, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
 
-export default function DtcSection({ liveData, activeVehicle, onSendCommand, onCaptureSnapshot }) {
+export default function DtcSection({ liveData, activeVehicle, onSendCommand }) {
   const [searchCode, setSearchCode] = useState('');
   const [lookupResult, setLookupResult] = useState(null);
   const [lookupLoading, setLookupLoading] = useState(false);
@@ -31,9 +31,6 @@ export default function DtcSection({ liveData, activeVehicle, onSendCommand, onC
         <div className="card-header">
           <div className="card-title">⚠️ Codes Défauts Actifs ({dtcs.length})</div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button className="action-btn" onClick={onCaptureSnapshot}>
-              <Camera size={15} /> Sauvegarder Bilan
-            </button>
             <button className="action-btn" onClick={() => onSendCommand('RESCAN_DTC')}>
               <RefreshCw size={15} /> Rescanner
             </button>

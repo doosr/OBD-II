@@ -17,7 +17,7 @@ function DetailRows({ pairs }) {
   );
 }
 
-export default function ReportsSection({ reportTarget, lastVinData, notify }) {
+export default function ReportsSection({ reportTarget, lastVinData, onReportSelected, notify }) {
   const [fleet, setFleet] = useState([]);
   const [vinQuery, setVinQuery] = useState('');
   const [report, setReport] = useState(null);
@@ -50,13 +50,20 @@ export default function ReportsSection({ reportTarget, lastVinData, notify }) {
     }
   }
 
-  async function fetchReport(params = {}) {
+  async function fetchReport(params = {}, syncUrl = true) {
     setLoading(true);
     try {
       const qs = new URLSearchParams();
+      const urlParams = {};
       Object.entries(params).forEach(([k, v]) => {
-        if (v) qs.set(k, v);
+        if (v && k !== '_ts') {
+          qs.set(k, v);
+          urlParams[k] = v;
+        }
       });
+      if (syncUrl && onReportSelected && Object.keys(urlParams).length > 0) {
+        onReportSelected(urlParams);
+      }
       const json = await apiFetch(`/api/reports/vehicle?${qs.toString()}`);
       setReport(json.data);
     } catch (e) {
@@ -70,7 +77,7 @@ export default function ReportsSection({ reportTarget, lastVinData, notify }) {
     (async () => {
       const items = await loadFleet();
       if (reportTarget) {
-        fetchReport(reportTarget);
+        fetchReport(reportTarget, false);
       } else if (items.length > 0) {
         const first = items[0];
         fetchReport({

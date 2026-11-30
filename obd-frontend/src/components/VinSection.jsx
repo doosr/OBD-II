@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Car, Copy, FileText, RotateCcw, Search } from 'lucide-react';
 import { apiFetch } from '../api';
 
@@ -23,26 +23,29 @@ function DetailGrid({ pairs }) {
 }
 
 export default function VinSection({
+  initialVin,
   activeVehicle,
   liveData,
   lastVinData,
   setLastVinData,
+  onVinUrlChange,
   onVehicleApplied,
   onOpenReport,
   notify
 }) {
-  const [vinInput, setVinInput] = useState('');
+  const [vinInput, setVinInput] = useState(initialVin || '');
   const [loading, setLoading] = useState(false);
   const [equipSearch, setEquipSearch] = useState('');
   const [equipCat, setEquipCat] = useState('all');
 
-  async function runDecode(rawVin) {
+  async function runDecode(rawVin, updateUrl = true) {
     const clean = (rawVin ?? vinInput).trim().toUpperCase().replace(/[^A-HJ-NPR-Z0-9]/g, '');
     setVinInput(clean);
     if (clean.length < 11) {
       notify('VIN trop court (min 11 caractères)', 'error');
       return;
     }
+    if (updateUrl && onVinUrlChange) onVinUrlChange(clean);
     setLoading(true);
     try {
       const json = await apiFetch(`/api/vin/${encodeURIComponent(clean)}`);
@@ -55,6 +58,12 @@ export default function VinSection({
       setLoading(false);
     }
   }
+
+  useEffect(() => {
+    if (initialVin && initialVin.length >= 11 && lastVinData?.vin !== initialVin) {
+      runDecode(initialVin, false);
+    }
+  }, [initialVin]);
 
   function handleUseActiveVin() {
     const vin = activeVehicle?.vin || liveData?.vin || '';

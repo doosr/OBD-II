@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from './api';
+import { buildPath, parseLocation } from './routes';
 import { useObdSocket } from './hooks/useObdSocket';
 import Topbar from './components/Topbar';
 import Sidebar from './components/Sidebar';
@@ -16,10 +17,12 @@ import CatalogueSection from './components/CatalogueSection';
 import ControlsSection from './components/ControlsSection';
 
 export default function App() {
-  const [section, setSection] = useState('dashboard');
+  const initialRoute = parseLocation();
+  const [section, setSection] = useState(initialRoute.section);
   const [brands, setBrands] = useState([]);
   const [lastVinData, setLastVinData] = useState(null);
-  const [reportTarget, setReportTarget] = useState(null);
+  const [urlVinCode, setUrlVinCode] = useState(initialRoute.vinCode);
+  const [reportTarget, setReportTarget] = useState(initialRoute.reportParams);
   const [toast, setToast] = useState(null);
 
   const {
@@ -41,6 +44,30 @@ export default function App() {
     setTimeout(() => setToast(null), 2800);
   }, []);
 
+  const navigateTo = useCallback((nextSection, queryParams = null, replace = false) => {
+    const targetUrl = buildPath(nextSection, queryParams);
+    const currentUrl = window.location.pathname + window.location.search;
+    if (currentUrl !== targetUrl) {
+      if (replace) window.history.replaceState({}, '', targetUrl);
+      else window.history.pushState({}, '', targetUrl);
+    }
+    setSection(nextSection);
+  }, []);
+
+  useEffect(() => {
+    if (window.location.pathname === '/') {
+      window.history.replaceState({}, '', '/dashboard');
+    }
+    const onPopState = () => {
+      const parsed = parseLocation();
+      setSection(parsed.section);
+      if (parsed.vinCode) setUrlVinCode(parsed.vinCode);
+      if (parsed.reportParams) setReportTarget({ ...parsed.reportParams, _ts: Date.now() });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   useEffect(() => {
     apiFetch('/api/vehicles/brands?full=1')
       .then((res) => setBrands(res.data || []))
@@ -59,24 +86,13 @@ export default function App() {
     }
   }
 
-  async function handleCaptureSnapshot() {
-    const note = window.prompt('Notes technicien pour ce bilan (optionnel) :', 'Contrôle atelier complet');
-    if (note === null) return;
-    try {
-      await apiFetch('/api/obd/diagnostics', {
-        method: 'POST',
-        body: JSON.stringify({ notes: note || 'Bilan atelier manuel' })
-      });
-      notify('Bilan véhicule enregistré ✓', 'ok');
-      refreshHistory();
-    } catch (e) {
-      notify(e.message || 'Erreur enregistrement', 'error');
-    }
-  }
-
   function openReport(params) {
-    setReportTarget({ ...params, _ts: Date.now() });
-    setSection('reports');
+    const cleanParams = {};
+    ['vin', 'make', 'model', 'year', 'engine', 'fuel'].forEach((k) => {
+      if (params?.[k]) cleanParams[k] = params[k];
+    });
+    setReportTarget({ ...cleanParams, _ts: Date.now() });
+    navigateTo('reports', cleanParams);
   }
 
   function openActiveReport() {
@@ -101,11 +117,10 @@ export default function App() {
         activeVehicle={activeVehicle}
         onReconnect={reconnect}
         onOpenActiveReport={openActiveReport}
-        onCaptureSnapshot={handleCaptureSnapshot}
       />
 
       <div className="app-container">
-        <Sidebar activeSection={section} onSelect={setSection} dtcCount={dtcCount} />
+        <Sidebar activeSection={section} onSelect={(id) => navigateTo(id)} dtcCount={dtcCount} />
 
         <main className="main-content">
           {section === 'dashboard' && (
@@ -123,7 +138,6 @@ export default function App() {
               liveData={liveData}
               activeVehicle={activeVehicle}
               onSendCommand={handleSendCommand}
-              onCaptureSnapshot={handleCaptureSnapshot}
             />
           )}
 
@@ -133,7 +147,6 @@ export default function App() {
             <HistorySection
               diagnostics={diagnostics}
               onRefresh={refreshHistory}
-              onCaptureSnapshot={handleCaptureSnapshot}
               onOpenReportForEntry={(d) =>
                 openReport({ vin: d.vin, make: d.make, model: d.model, year: d.year, engine: d.engine })
               }
@@ -145,6 +158,7 @@ export default function App() {
             <ReportsSection
               reportTarget={reportTarget}
               lastVinData={lastVinData}
+              onReportSelected={(params) => navigateTo('reports', params, true)}
               notify={notify}
             />
           )}
@@ -161,10 +175,12 @@ export default function App() {
 
           {section === 'vin' && (
             <VinSection
+              initialVin={urlVinCode}
               activeVehicle={activeVehicle}
               liveData={liveData}
               lastVinData={lastVinData}
               setLastVinData={setLastVinData}
+              onVinUrlChange={(code) => navigateTo('vin', code ? { code } : null, true)}
               onVehicleApplied={(v) => setActiveVehicle(v)}
               onOpenReport={openReport}
               notify={notify}
@@ -176,7 +192,7 @@ export default function App() {
               brands={brands}
               onSelectBrand={(name) => {
                 setActiveVehicle((prev) => ({ ...(prev || {}), make: name }));
-                setSection('vehicle');
+                navigateTo('vehicle');
               }}
             />
           )}

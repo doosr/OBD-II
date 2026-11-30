@@ -1,0 +1,178 @@
+import React, { useEffect, useState } from 'react';
+import { RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
+import { apiFetch } from '../api';
+
+export default function ControlsSection({ simState, bridgeState, stats, onSendCommand, notify }) {
+  const [scenario, setScenario] = useState(simState?.scenario || 'normal');
+  const [espUrl, setEspUrl] = useState(bridgeState?.espUrl || 'http://192.168.4.1');
+  const [supaStatus, setSupaStatus] = useState(null);
+
+  useEffect(() => {
+    if (simState?.scenario) setScenario(simState.scenario);
+  }, [simState?.scenario]);
+
+  useEffect(() => {
+    if (bridgeState?.espUrl) setEspUrl(bridgeState.espUrl);
+  }, [bridgeState?.espUrl]);
+
+  useEffect(() => {
+    apiFetch('/api/supabase/status')
+      .then((res) => setSupaStatus(res.supabase))
+      .catch(() => {});
+  }, []);
+
+  async function toggleSimulator(enabled) {
+    try {
+      await apiFetch('/api/obd/simulator', {
+        method: 'POST',
+        body: JSON.stringify({ enabled, scenario })
+      });
+    } catch (e) {
+      notify(e.message, 'error');
+    }
+  }
+
+  async function toggleBridge(enabled) {
+    try {
+      if (enabled) {
+        await apiFetch('/api/obd/bridge/start', {
+          method: 'POST',
+          body: JSON.stringify({ espUrl })
+        });
+      } else {
+        await apiFetch('/api/obd/bridge/stop', { method: 'POST' });
+      }
+    } catch (e) {
+      notify(e.message, 'error');
+    }
+  }
+
+  return (
+    <div>
+      <div className="card">
+        <div className="card-header">
+          <div className="card-title">⚙️ Contrôles Backend / ESP32</div>
+        </div>
+
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              background: 'var(--bg3)',
+              padding: '10px 14px',
+              borderRadius: 10,
+              border: '1px solid var(--border)',
+              cursor: 'pointer'
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={Boolean(simState?.active)}
+              onChange={(e) => toggleSimulator(e.target.checked)}
+            />
+            <span style={{ fontSize: '0.84rem' }}>Simulateur OBD</span>
+          </label>
+
+          <select
+            className="field-control"
+            style={{ width: 'auto' }}
+            value={scenario}
+            onChange={(e) => {
+              setScenario(e.target.value);
+              if (simState?.active) {
+                apiFetch('/api/obd/simulator', {
+                  method: 'POST',
+                  body: JSON.stringify({ enabled: true, scenario: e.target.value })
+                }).catch(() => {});
+              }
+            }}
+          >
+            <option value="normal">Normal (moteur sain)</option>
+            <option value="overheat">Surchauffe moteur</option>
+            <option value="misfire">Ratés d&apos;allumage</option>
+            <option value="rail_pressure">Pression rail faible</option>
+            <option value="hybrid_hv">Défaut HV hybride</option>
+          </select>
+        </div>
+
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 14, alignItems: 'center' }}>
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              background: 'var(--bg3)',
+              padding: '10px 14px',
+              borderRadius: 10,
+              border: '1px solid var(--border)',
+              cursor: 'pointer'
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={Boolean(bridgeState?.active)}
+              onChange={(e) => toggleBridge(e.target.checked)}
+            />
+            <span style={{ fontSize: '0.84rem' }}>Pont ESP32 HTTP</span>
+          </label>
+
+          <input
+            className="field-control"
+            style={{ width: 240 }}
+            value={espUrl}
+            onChange={(e) => setEspUrl(e.target.value)}
+            placeholder="http://192.168.4.1"
+          />
+        </div>
+
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <button className="action-btn" onClick={() => onSendCommand('CLEAR_DTC')}>
+            <Trash2 size={15} /> Effacer DTC
+          </button>
+          <button className="action-btn" onClick={() => onSendCommand('RESCAN_DTC')}>
+            <RefreshCw size={15} /> Rescanner DTC
+          </button>
+          <button className="action-btn danger" onClick={() => onSendCommand('REBOOT')}>
+            <RotateCcw size={15} /> Redémarrer ESP32
+          </button>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <div className="card-title">📊 Statistiques Backend &amp; Cloud</div>
+        </div>
+        <div className="stats-row">
+          <div className="stat-card">
+            <div className="stat-label">Trames reçues</div>
+            <div className="stat-value">{stats?.totalFrames || 0}</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">Clients WebSocket</div>
+            <div className="stat-value">{stats?.wsClients || 0}</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">Pont ESP32</div>
+            <div className="stat-value" style={{ fontSize: '1.1rem' }}>
+              {bridgeState?.active ? '▶ Actif' : 'Inactif'}
+            </div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">Simulateur</div>
+            <div className="stat-value" style={{ fontSize: '1.1rem' }}>
+              {simState?.active ? `▶ ${simState.scenario}` : 'Inactif'}
+            </div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">Supabase Cloud</div>
+            <div className="stat-value" style={{ fontSize: '1.05rem', color: supaStatus?.connected ? 'var(--green)' : 'var(--orange)' }}>
+              {supaStatus ? (supaStatus.connected ? '✓ Connecté' : 'Local seul') : '…'}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

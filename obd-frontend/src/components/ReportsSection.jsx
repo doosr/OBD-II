@@ -1,0 +1,459 @@
+import React, { useEffect, useState } from 'react';
+import { Copy, Download, FileText, Printer, RefreshCw } from 'lucide-react';
+import { apiFetch } from '../api';
+
+function DetailRows({ pairs }) {
+  return (
+    <div>
+      {pairs
+        .filter(([, val]) => val)
+        .map(([label, val, highlight]) => (
+          <div key={label} className="vin-detail-row">
+            <div className="vin-detail-label">{label}</div>
+            <div className={`vin-detail-value ${highlight ? 'highlight' : ''}`}>{val}</div>
+          </div>
+        ))}
+    </div>
+  );
+}
+
+export default function ReportsSection({ reportTarget, lastVinData, notify }) {
+  const [fleet, setFleet] = useState([]);
+  const [vinQuery, setVinQuery] = useState('');
+  const [report, setReport] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [techNotes, setTechNotes] = useState('');
+
+  async function loadFleet() {
+    try {
+      const json = await apiFetch('/api/reports/fleet');
+      const items = json.data || [];
+      if (lastVinData?.vin && !items.some((f) => f.vin === lastVinData.vin)) {
+        items.push({
+          key: lastVinData.vin,
+          vin: lastVinData.vin,
+          make: lastVinData.vehicle?.make || 'Véhicule',
+          model: lastVinData.vehicle?.model || '',
+          year: lastVinData.vehicle?.year || '',
+          engine: lastVinData.vehicle?.engineDesc || '',
+          fuel: lastVinData.vehicle?.fuelType || '',
+          isActive: false,
+          sessionsCount: 0,
+          activeDtcCount: 0
+        });
+      }
+      setFleet(items);
+      return items;
+    } catch {
+      notify('Impossible de charger la flotte véhicules', 'error');
+      return [];
+    }
+  }
+
+  async function fetchReport(params = {}) {
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      Object.entries(params).forEach(([k, v]) => {
+        if (v) qs.set(k, v);
+      });
+      const json = await apiFetch(`/api/reports/vehicle?${qs.toString()}`);
+      setReport(json.data);
+    } catch (e) {
+      notify(e.message || 'Erreur lors de la génération du rapport', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    (async () => {
+      const items = await loadFleet();
+      if (reportTarget) {
+        fetchReport(reportTarget);
+      } else if (items.length > 0) {
+        const first = items[0];
+        fetchReport({
+          vin: first.vin,
+          make: first.make,
+          model: first.model,
+          year: first.year,
+          engine: first.engine,
+          fuel: first.fuel
+        });
+      }
+    })();
+  }, [reportTarget]);
+
+  function handleCustomVin(e) {
+    e.preventDefault();
+    const clean = vinQuery.trim().toUpperCase().replace(/[^A-HJ-NPR-Z0-9]/g, '');
+    if (clean.length < 11) {
+      notify('Entrez un VIN valide (11 à 17 caractères)', 'error');
+      return;
+    }
+    fetchReport({ vin: clean });
+  }
+
+  function copySummary() {
+    if (!report) return;
+    const v = report.vehicle || {};
+    const h = report.health || {};
+    const dtcLine = (report.dtcs || []).length
+      ? report.dtcs.map((d) => `- ${d.code}: ${d.desc}`).join('\n')
+      : '- Aucun code défaut';
+    const text = [
+      `RAPPORT ATELIER INOVARIA OBD II (${report.reportId})`,
+      `Véhicule : ${v.make || ''} ${v.model || ''} ${v.year || ''}`.trim(),
+      `VIN : ${v.vin || 'N/A'}`,
+      `Motorisation : ${v.engine || 'N/A'} (${v.fuel || 'N/A'})`,
+      `Indice Santé : ${h.score}/100 — ${h.verdict?.label || ''}`,
+      `Codes Défauts :\n${dtcLine}`,
+      techNotes ? `Observations Technicien : ${techNotes}` : ''
+    ]
+      .filter(Boolean)
+      .join('\n');
+    navigator.clipboard?.writeText(text).then(() => notify('Résumé du rapport copié ✓', 'ok'));
+  }
+
+  function exportJson() {
+    if (!report) return;
+    const payload = { ...report, technicianNotes: techNotes };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    const safeName = `${report.vehicle?.make || 'vehicule'}_${report.vehicle?.vin || 'rapport'}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+    a.href = URL.createObjectURL(blob);
+    a.download = `rapport_${safeName}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    notify('Rapport JSON téléchargé ✓', 'ok');
+  }
+
+  const v = report?.vehicle || {};
+  const h = report?.health || { score: 100, verdict: { code: 'ok', label: 'CONFORME', summary: '' }, checks: [] };
+  const t = report?.telemetrySnapshot;
+  const dtcs = report?.dtcs || [];
+  const sessions = report?.sessions || [];
+  const maint = report?.maintenancePlan || [];
+  const scoreColor = h.score >= 85 ? 'var(--green)' : h.score >= 60 ? 'var(--orange)' : 'var(--red)';
+  const verdictBadge = h.verdict?.code === 'ok' ? 'ok' : h.verdict?.code === 'warn' ? 'warn' : 'error';
+
+  return (
+    <div>
+      <div className="card no-print">
+        <div className="card-header">
+          <div className="card-title">📄 Centre de Rapports Atelier — Par Véhicule</div>
+          <button className="topbar-btn" onClick={loadFleet}>
+            <RefreshCw size={14} /> Actualiser Flotte
+          </button>
+        </div>
+
+        <p style={{ fontSize: '0.82rem', color: 'var(--text2)', marginBottom: 12 }}>
+          Sélectionnez une voiture de l&apos;atelier ci-dessous ou saisissez un VIN pour générer son rapport complet d&apos;inspection, d&apos;analyse DTC, de santé capteurs et de plan d&apos;entretien.
+        </p>
+
+        <form onSubmit={handleCustomVin} className="vin-input-row" style={{ marginBottom: 14 }}>
+          <input
+            className="vin-input"
+            value={vinQuery}
+            onChange={(e) => setVinQuery(e.target.value.toUpperCase().replace(/[^A-HJ-NPR-Z0-9]/g, ''))}
+            placeholder="Générer rapport pour un VIN (17 car.)…"
+            maxLength={17}
+            style={{ fontSize: '0.95rem', padding: '10px 14px' }}
+          />
+          <button className="action-btn" type="submit">
+            <FileText size={15} /> Générer Rapport
+          </button>
+        </form>
+
+        <div className="fleet-grid">
+          {fleet.length === 0 ? (
+            <div style={{ color: 'var(--text3)', fontSize: '0.84rem' }}>
+              Aucun véhicule enregistré. Utilisez le Décodeur VIN ou sélectionnez un véhicule.
+            </div>
+          ) : (
+            fleet.map((f) => {
+              const selected =
+                report &&
+                ((f.vin && report.vehicle?.vin === f.vin) ||
+                  (!f.vin && report.vehicle?.make === f.make && report.vehicle?.model === f.model));
+              return (
+                <div
+                  key={f.key}
+                  className={`fleet-card ${selected ? 'active' : ''}`}
+                  onClick={() =>
+                    fetchReport({
+                      vin: f.vin,
+                      make: f.make,
+                      model: f.model,
+                      year: f.year,
+                      engine: f.engine,
+                      fuel: f.fuel
+                    })
+                  }
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <strong style={{ fontFamily: 'Orbitron', fontSize: '0.9rem' }}>
+                      {f.make} {f.model}
+                    </strong>
+                    {f.isActive && <span className="card-badge ok">Actif</span>}
+                  </div>
+                  <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--cyan)' }}>
+                    {f.vin || 'VIN non renseigné'}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text2)' }}>
+                    {[f.year, f.engine].filter(Boolean).join(' • ') || 'Configuration standard'}
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', color: 'var(--text2)' }}>
+                    <span>{f.sessionsCount || 0} diagnostic(s)</span>
+                    <span style={{ color: f.activeDtcCount > 0 ? 'var(--red)' : 'var(--green)', fontWeight: 600 }}>
+                      {f.activeDtcCount > 0 ? `${f.activeDtcCount} DTC actif(s)` : '✓ Sain'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {loading && (
+        <div className="card" style={{ textAlign: 'center', padding: 30, color: 'var(--cyan)' }}>
+          ⏳ Génération du rapport technique véhicule…
+        </div>
+      )}
+
+      {!loading && report && (
+        <div className="report-sheet">
+          <div
+            className="no-print"
+            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}
+          >
+            <div style={{ fontSize: '0.78rem', color: 'var(--text3)' }}>
+              Rapport N° <span className="mono" style={{ color: 'var(--cyan)' }}>{report.reportId}</span>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button className="action-btn" onClick={() => window.print()}>
+                <Printer size={15} /> Imprimer / PDF
+              </button>
+              <button className="topbar-btn" onClick={copySummary}>
+                <Copy size={14} /> Copier Résumé
+              </button>
+              <button className="topbar-btn" onClick={exportJson}>
+                <Download size={14} /> Exporter JSON
+              </button>
+            </div>
+          </div>
+
+          <div className="report-header-box">
+            <div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--cyan)', textTransform: 'uppercase', letterSpacing: 2, fontWeight: 700 }}>
+                ⚡ {report.workshop} — Rapport Officiel Véhicule
+              </div>
+              <h2 style={{ fontSize: '1.35rem', margin: '6px 0 4px' }}>
+                {v.make} {v.model} {v.year ? `(${v.year})` : ''}
+              </h2>
+              <div style={{ fontSize: '0.82rem', color: 'var(--text2)' }}>
+                VIN : <span className="mono" style={{ color: 'var(--cyan)' }}>{v.vin || 'Non renseigné'}</span> • Généré le{' '}
+                {new Date(report.generatedAt).toLocaleString('fr-FR')}
+              </div>
+            </div>
+
+            <div className="score-ring-box">
+              <div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 1 }}>
+                  Indice Santé
+                </div>
+                <div className="score-num" style={{ color: scoreColor }}>
+                  {h.score}
+                  <small style={{ fontSize: '0.45em', color: 'var(--text3)' }}>/100</small>
+                </div>
+              </div>
+              <div>
+                <span className={`card-badge ${verdictBadge}`} style={{ marginBottom: 4 }}>
+                  {h.verdict?.label}
+                </span>
+                <div style={{ fontSize: '0.74rem', color: 'var(--text2)', maxWidth: 220 }}>{h.verdict?.summary}</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="report-section-title">1. Fiche d&apos;Identification &amp; Spécifications Techniques</div>
+          <div className="vin-two-col">
+            <DetailRows
+              pairs={[
+                ['Marque / Modèle', `${v.make || '—'} ${v.model || ''}`.trim()],
+                ['Année / Origine', [v.year, v.country].filter(Boolean).join(' • ')],
+                ['Numéro de Châssis (VIN)', v.vin || 'Non renseigné', true],
+                ['Motorisation', v.engine || 'Standard']
+              ]}
+            />
+            <DetailRows
+              pairs={[
+                ['Carburant', v.fuel],
+                ['Puissance / Cylindrée', [v.power, v.displacement].filter(Boolean).join(' — ')],
+                ['Transmission / Boîte', [v.driveType, v.transmission].filter(Boolean).join(' / ')],
+                ['Protocole OBD-II', v.protocols]
+              ]}
+            />
+          </div>
+
+          <div className="report-section-title">2. Contrôles Automatisés des Systèmes</div>
+          <div className="check-grid">
+            {(h.checks || []).map((c, idx) => (
+              <div key={idx} className={`check-card ${c.status === 'critical' ? 'critical' : c.status === 'warn' ? 'warn' : ''}`}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                  <strong style={{ fontSize: '0.84rem' }}>{c.system}</strong>
+                  <span className={`card-badge ${c.status === 'ok' ? 'ok' : c.status === 'warn' ? 'warn' : 'error'}`}>
+                    {c.status === 'ok' ? 'OK' : c.status === 'warn' ? 'À SURVEILLER' : 'CRITIQUE'}
+                  </span>
+                </div>
+                <div className="mono" style={{ fontSize: '0.86rem', color: 'var(--cyan)', marginBottom: 4 }}>{c.value}</div>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text2)' }}>{c.detail}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="report-section-title">3. Relevé Télémétrie Capteurs</div>
+          {t ? (
+            <div className="stats-row">
+              <div className="stat-card">
+                <div className="stat-label">Régime</div>
+                <div className="stat-value">{Math.round(t.rpm || 0)} <small style={{ fontSize: '0.55em' }}>rpm</small></div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-label">Temp. LDR</div>
+                <div className="stat-value">{Math.round(t.temp || 0)} <small style={{ fontSize: '0.55em' }}>°C</small></div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-label">Batterie</div>
+                <div className="stat-value">{Number(t.volt || 0).toFixed(2)} <small style={{ fontSize: '0.55em' }}>V</small></div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-label">Charge</div>
+                <div className="stat-value">{Math.round(t.load || 0)} <small style={{ fontSize: '0.55em' }}>%</small></div>
+              </div>
+              {t.stft !== undefined && (
+                <div className="stat-card">
+                  <div className="stat-label">STFT / LTFT</div>
+                  <div className="stat-value" style={{ fontSize: '1.1rem' }}>{t.stft}% / {t.ltft}%</div>
+                </div>
+              )}
+              {t.frp !== undefined && (
+                <div className="stat-card">
+                  <div className="stat-label">Pression Rail</div>
+                  <div className="stat-value">{Math.round(t.frp)} <small style={{ fontSize: '0.55em' }}>bar</small></div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div style={{ color: 'var(--text3)', fontSize: '0.82rem', marginBottom: 12 }}>
+              Aucune trame capteur enregistrée pour ce véhicule.
+            </div>
+          )}
+
+          <div className="report-section-title">4. Analyse Détaillée des Codes Défauts ({dtcs.length})</div>
+          {dtcs.length === 0 ? (
+            <div style={{ color: 'var(--green)', fontSize: '0.84rem', padding: '6px 0' }}>
+              ✅ Aucun code défaut enregistré pour ce véhicule.
+            </div>
+          ) : (
+            dtcs.map((d, idx) => (
+              <div key={`${d.code}-${idx}`} className={`dtc-item ${d.severity === 'critical' ? 'critical' : ''}`} style={{ marginBottom: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
+                  <div>
+                    <span className="dtc-code">{d.code}</span>
+                    <strong style={{ marginLeft: 10, fontSize: '0.88rem' }}>{d.desc}</strong>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <span className="card-badge warn">{d.system || 'OBD-II'}</span>
+                    <span className={`card-badge ${d.cleared ? 'ok' : 'error'}`}>
+                      {d.activeNow ? 'Actif Live' : d.cleared ? 'Effacé' : 'Non effacé'} (x{d.occurrenceCount || 1})
+                    </span>
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, fontSize: '0.78rem', color: 'var(--text2)' }}>
+                  <div><strong style={{ color: 'var(--text)' }}>Causes probables :</strong><br />• {(d.causes || []).join(' • ') || '—'}</div>
+                  <div><strong style={{ color: 'var(--text)' }}>Symptômes :</strong><br />• {(d.symptoms || []).join(' • ') || '—'}</div>
+                  <div><strong style={{ color: 'var(--cyan)' }}>Actions recommandées :</strong><br />• {(d.solutions || []).join(' • ') || '—'}</div>
+                </div>
+              </div>
+            ))
+          )}
+
+          <div className="report-section-title">5. Plan d&apos;Entretien &amp; Préconisations Atelier</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: 8 }}>
+            {maint.map((m, idx) => (
+              <div
+                key={idx}
+                style={{
+                  background: 'var(--bg3)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 8,
+                  padding: '10px 12px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  alignItems: 'center',
+                  fontSize: '0.8rem'
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 700, color: 'var(--cyan)' }}>{m.interval}</div>
+                  <div style={{ color: 'var(--text2)', marginTop: 2 }}>{m.item}</div>
+                </div>
+                <span className={`card-badge ${m.priority === 'Critique' ? 'error' : m.priority === 'Haute' ? 'warn' : 'ok'}`}>
+                  {m.priority}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="report-section-title">6. Historique des Interventions sur ce Véhicule ({report.sessionsTotal || 0})</div>
+          {sessions.length === 0 ? (
+            <div style={{ color: 'var(--text3)', fontSize: '0.82rem' }}>
+              Aucune session enregistrée dans l&apos;historique pour ce véhicule.
+            </div>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="history-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Source</th>
+                    <th>DTC</th>
+                    <th>Temp / Volt</th>
+                    <th>Statut</th>
+                    <th>Notes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sessions.map((s) => (
+                    <tr key={s.id}>
+                      <td className="mono" style={{ fontSize: '0.75rem' }}>{new Date(s.created_at).toLocaleString('fr-FR')}</td>
+                      <td style={{ fontSize: '0.76rem' }}>{s.source || '—'}</td>
+                      <td className="mono" style={{ fontSize: '0.76rem', color: (s.dtc_codes || []).length ? 'var(--red)' : 'var(--green)' }}>
+                        {(s.dtc_codes || []).join(', ') || 'Aucun'}
+                      </td>
+                      <td style={{ fontSize: '0.76rem' }}>{s.temp || 0}°C / {Number(s.volt || 0).toFixed(1)}V</td>
+                      <td>{s.cleared ? <span style={{ color: 'var(--green)' }}>Effacé</span> : <span style={{ color: 'var(--orange)' }}>Actif</span>}</td>
+                      <td style={{ fontSize: '0.76rem' }}>{s.notes || ''}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="report-section-title">7. Observations &amp; Visa Technicien</div>
+          <textarea
+            className="report-notes"
+            value={techNotes}
+            onChange={(e) => setTechNotes(e.target.value)}
+            placeholder="Saisissez vos remarques d'inspection, kilométrage relevé, pièces à commander…"
+          />
+        </div>
+      )}
+    </div>
+  );
+}

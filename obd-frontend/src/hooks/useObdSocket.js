@@ -1,0 +1,155 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { apiFetch, getWsUrl } from '../api';
+
+export function useObdSocket() {
+  const [wsState, setWsState] = useState('connecting');
+  const [liveData, setLiveData] = useState(null);
+  const [streamData, setStreamData] = useState([]);
+  const [activeVehicle, setActiveVehicle] = useState(null);
+  const [diagnostics, setDiagnostics] = useState([]);
+  const [simState, setSimState] = useState({ active: false, scenario: 'normal' });
+  const [bridgeState, setBridgeState] = useState({ active: false, espUrl: 'http://192.168.4.1', lastError: null });
+  const [stats, setStats] = useState({ totalFrames: 0, wsClients: 0 });
+
+  const wsRef = useRef(null);
+  const retriesRef = useRef(0);
+  const timerRef = useRef(null);
+
+  const hydrateInitial = useCallback(async () => {
+    try {
+      const [liveRes, diagRes] = await Promise.all([
+        apiFetch('/api/obd/live'),
+        apiFetch('/api/obd/diagnostics')
+      ]);
+      if (liveRes.vehicle) setActiveVehicle(liveRes.vehicle);
+      if (liveRes.live) setLiveData(liveRes.live);
+      if (Array.isArray(liveRes.stream)) setStreamData(liveRes.stream);
+      if (liveRes.simulator) setSimState(liveRes.simulator);
+      if (liveRes.bridge) setBridgeState(liveRes.bridge);
+      if (Array.isArray(diagRes.data)) setDiagnostics(diagRes.data);
+    } catch {
+      // Backend might still be waking up; WS reconnect handles retry
+    }
+  }, []);
+
+  const connect = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (wsRef.current && wsRef.current.readyState <= 1) {
+      wsRef.current.close();
+    }
+
+    setWsState('connecting');
+    const ws = new WebSocket(getWsUrl());
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      retriesRef.current = 0;
+      setWsState('connected');
+    };
+
+    ws.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data);
+        switch (msg.type) {
+          case 'init':
+            if (msg.live) setLiveData(msg.live);
+            if (Array.isArray(msg.stream)) setStreamData(msg.stream);
+            if (msg.vehicle) setActiveVehicle(msg.vehicle);
+            if (Array.isArray(msg.diagnostics)) setDiagnostics(msg.diagnostics);
+            if (msg.simulator) setSimState(msg.simulator);
+            if (msg.bridge) setBridgeState(msg.bridge);
+            if (msg.stats) setStats(msg.stats);
+            break;
+
+          case 'telemetry':
+            if (msg.data) {
+              setLiveData(msg.data);
+              setStreamData((prev) => {
+                const next = [
+                  ...prev,
+                  {
+                    t: msg.data.isoTime,
+                    rpm: msg.data.rpm,
+                    speed: msg.data.speed,
+                    temp: msg.data.temp,
+                    volt: msg.data.volt,
+                    load: msg.data.load
+                  }
+                ];
+                return next.length > 120 ? next.slice(next.length - 120) : next;
+              });
+            }
+            if (msg.stats) {
+              setStats(msg.stats);
+              if (msg.stats.simActive !== undefined) {
+                setSimState({ active: msg.stats.simActive, scenario: msg.stats.simScenario || 'normal' });
+              }
+              if (msg.stats.bridgeActive !== undefined) {
+                setBridgeState((b) => ({ ...b, active: msg.stats.bridgeActive }));
+              }
+            }
+            break;
+
+          case 'diagnostics_updated':
+            if (Array.isArray(msg.diagnostics)) setDiagnostics(msg.diagnostics);
+            break;
+
+          case 'vehicle_updated':
+            if (msg.vehicle) setActiveVehicle(msg.vehicle);
+            break;
+
+          case 'simulator_status':
+            if (msg.simulator) setSimState(msg.simulator);
+            break;
+
+          case 'bridge_status':
+            if (msg.bridge) setBridgeState(msg.bridge);
+            break;
+
+          default:
+            break;
+        }
+      } catch {
+        // ignore malformed frames
+      }
+    };
+
+    ws.onclose = () => {
+      setWsState('disconnected');
+      if (retriesRef.current < 20) {
+        retriesRef.current += 1;
+        const delay = Math.min(retriesRef.current * 1500, 10000);
+        timerRef.current = setTimeout(connect, delay);
+      }
+    };
+
+    ws.onerror = () => {};
+  }, []);
+
+  useEffect(() => {
+    hydrateInitial();
+    connect();
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      if (wsRef.current) wsRef.current.close();
+    };
+  }, [connect, hydrateInitial]);
+
+  return {
+    wsState,
+    liveData,
+    streamData,
+    activeVehicle,
+    setActiveVehicle,
+    diagnostics,
+    setDiagnostics,
+    simState,
+    bridgeState,
+    stats,
+    reconnect: connect,
+    refreshHistory: hydrateInitial
+  };
+}

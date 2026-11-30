@@ -2245,7 +2245,7 @@ async function decodeVIN(vin) {
     if (backendRes.ok) {
       const bJson = await backendRes.json();
       if (bJson.success && bJson.data) {
-        renderVindecoderPlCard(bJson.data, vin);
+        renderVehicleVinCard(bJson.data, vin);
         return;
       }
     }
@@ -2382,189 +2382,246 @@ async function decodeVIN(vin) {
   const internalMake = makeMap[(decodedData.make || '').toUpperCase()] || decodedData.make;
   const isDiesel = (decodedData.fuelType || '').toLowerCase().includes('diesel') ||
                    (decodedData.engine || '').toLowerCase().includes('hdi');
-  const internalFuel = isDiesel ? 'diesel' : 'gasoline';
-  const engineStr = [decodedData.displacement ? decodedData.displacement+'L' : '',
-                     decodedData.cylinders ? decodedData.cylinders+' cyl' : '',
-                     decodedData.fuelType || ''].filter(Boolean).join(' · ');
 
-function renderVindecoderPlCard(d, vin) {
+  renderVehicleVinCard({
+    vehicle: {
+      make: internalMake || decodedData.make,
+      model: decodedData.model,
+      year: decodedData.year,
+      bodyClass: decodedData.bodyClass || 'Berline / SUV',
+      fuelType: decodedData.fuelType || (isDiesel ? 'Diesel' : 'Essence'),
+      doors: '5',
+      displacement: decodedData.displacement || '',
+      power: decodedData.power || '',
+      cylinders: decodedData.cylinders || '4',
+      driveType: 'FWD',
+      transmission: decodedData.trans || 'Manuelle',
+      engineDesc: decodedData.engine || ''
+    },
+    manufacturer: {
+      name: internalMake || decodedData.make,
+      address: '',
+      country: decodedData.country || 'International',
+      region: 'International'
+    },
+    analysis: {
+      vinEntered: vin,
+      vinCorrected: vin,
+      wmi: vin.substring(0, 3),
+      vds: vin.substring(3, 9),
+      vis: vin.substring(9),
+      yearIdentifier: vin.length >= 10 ? vin.charAt(9) : '—',
+      serialNumber: vin.length >= 12 ? vin.substring(11) : '—',
+      checksum: computeIso3779Check(vin)
+    },
+    source: sourceBadge || 'Décodeur ISO-3779',
+    equipment: [
+      { label:'Freinage ABS', category:'Sécurité' },
+      { label:'Airbags frontaux & latéraux', category:'Sécurité' },
+      { label:'Direction assistée', category:'Châssis' },
+      { label:'Prise diagnostic OBD-II / EOBD', category:'Diagnostic' }
+    ]
+  }, vin);
+}
+
+function computeIso3779Check(vin) {
+  if (!vin || vin.length !== 17) return 'VIN < 17 caractères';
+  const trans = {A:1,B:2,C:3,D:4,E:5,F:6,G:7,H:8,J:1,K:2,L:3,M:4,N:5,P:7,R:9,S:2,T:3,U:4,V:5,W:6,X:7,Y:8,Z:9,0:0,1:1,2:2,3:3,4:4,5:5,6:6,7:7,8:8,9:9};
+  const weights = [8,7,6,5,4,3,2,10,0,9,8,7,6,5,4,3,2];
+  let sum = 0;
+  for (let i = 0; i < 17; i++) {
+    if (trans[vin[i]] === undefined) return 'Caractère invalide';
+    sum += trans[vin[i]] * weights[i];
+  }
+  const rem = sum % 11;
+  const exp = rem === 10 ? 'X' : String(rem);
+  return vin[8] === exp ? 'Valide (ISO-3779 ✓)' : `Calcul ISO: ${exp} (pos. 9: ${vin[8]})`;
+}
+
+let lastDecodedVinPayload = null;
+
+function renderVehicleVinCard(d, vin) {
+  lastDecodedVinPayload = d;
   const vinResult = document.getElementById('vinResult');
   const v = d.vehicle || {};
   const mfr = d.manufacturer || {};
   const a = d.analysis || {};
+  const obd = d.obdProfile || {};
   const eq = d.equipment || [];
   const make = v.make || 'Véhicule';
   const model = v.model || '';
-  const reportUrl = d.reportUrl || `https://vindecoder.pl/fr/report/${vin}`;
+  const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
   const rows = (pairs) => pairs.filter(([,val]) => val).map(([label, val, cls]) => `
     <div style="display:flex; justify-content:space-between; align-items:baseline; padding:8px 0; border-bottom:1px solid rgba(255,255,255,0.05); font-size:13px;">
-      <span style="color:#94a3b8; width:180px; min-width:180px;">${label}</span>
-      <span style="font-weight:600; color:${cls==='hl'?'#38bdf8':'#f1f5f9'}; text-align:right; flex:1; ${cls==='mono'?'font-family:monospace;':''}">${val}</span>
+      <span style="color:#94a3b8; width:170px; min-width:170px;">${escHtml(label)}</span>
+      <span style="font-weight:600; color:${cls==='hl'?'#38bdf8':'#f1f5f9'}; text-align:right; flex:1; ${cls==='hl'?'font-family:monospace;':''}">${escHtml(val)}</span>
     </div>
   `).join('');
 
+  const charsHtml = String(vin || '').split('').map((ch, idx) => {
+    const pos = idx + 1;
+    const col = pos <= 3 ? '#38bdf8' : pos <= 8 ? '#a78bfa' : pos === 9 ? '#34d399' : pos === 10 ? '#facc15' : pos === 11 ? '#fb923c' : '#e2e8f0';
+    return `<div style="width:28px;height:36px;border-radius:6px;background:#0f172a;border:1px solid ${col}55;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:monospace;">
+      <span style="font-size:14px;font-weight:800;color:${col};line-height:1">${escHtml(ch)}</span>
+      <span style="font-size:9px;color:#64748b">${pos}</span>
+    </div>`;
+  }).join('');
+
   vinResult.innerHTML = `
     <div style="background:#0b1324; border:2px solid #0284c7; border-radius:12px; padding:18px; margin-top:12px; box-shadow:0 10px 30px rgba(0,0,0,0.5);">
-
-      <!-- Titre vindecoder.pl -->
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:1px solid #1e293b; padding-bottom:10px; margin-bottom:12px;">
-        <div style="font-size:16px; font-weight:800; color:#38bdf8; font-family:Orbitron, sans-serif;">
-          Vérifier le VIN ${make} ${model} | VIN Decoder
-        </div>
-        <a href="javascript:void(0)" onclick="document.getElementById('vinInput').value=''; document.getElementById('vinInput').focus();" style="color:#94a3b8; font-size:12px; text-decoration:underline;">
-          [Vérifier un autre VIN]
-        </a>
-      </div>
-
-      <!-- Sous-titre -->
-      <div style="font-size:14px; font-weight:700; color:#cbd5e1; margin-bottom:12px;">
-        Décodeur VIN ${make}
-      </div>
-
-      <!-- Bandeau VIN & Historique -->
-      <div style="background:#0f2038; border:1px solid #1e3a5f; border-radius:8px; padding:14px; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
         <div>
-          <div style="font-size:11px; color:#94a3b8; text-transform:uppercase; margin-bottom:2px;">Numéro d'identification</div>
-          <div style="font-family:monospace; font-size:20px; font-weight:800; letter-spacing:3px; color:#38bdf8;">${vin}</div>
+          <div style="font-size:17px; font-weight:800; color:#38bdf8; font-family:Orbitron, sans-serif;">
+            🚗 ${escHtml(make)} ${escHtml(model)} ${v.year ? '(' + escHtml(v.year) + ')' : ''}
+          </div>
+          <div style="font-size:12px; color:#94a3b8; margin-top:2px;">${escHtml(mfr.name || make)} · ${escHtml(d.source || 'Décodeur ISO-3779')}</div>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <a href="${reportUrl}" target="_blank" class="btn btn-primary" style="background:#0284c7; font-size:12px; padding:8px 14px; text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
-            📄 Vérifier l'historique du véhicule
-          </a>
-          <button class="btn btn-primary" style="font-size:12px; padding:8px 14px;" onclick="applyVehicleFromVIN('${make}','${make}','${model}','${v.year||''}','${mfr.country||''}','${v.cylinders||'4'}','${v.displacement||''}','${(v.fuelType||'').toLowerCase().includes('diesel')?'diesel':'gasoline'}','${vin}','${v.fuelType||''}')">
-            ✅ Appliquer au diagnostic
-          </button>
-        </div>
+        <button class="btn btn-secondary" style="font-size:12px; padding:5px 10px;" onclick="document.getElementById('vinInput').value=''; document.getElementById('vinInput').focus();">
+          🔄 Nouveau VIN
+        </button>
       </div>
 
-      <!-- Grille des 3 Blocs : Fabricant, Analyse, Détails -->
+      <div style="background:#0f2038; border:1px solid #1e3a5f; border-radius:10px; padding:14px; margin-bottom:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+          <div>
+            <div style="font-size:10px; color:#94a3b8; text-transform:uppercase; letter-spacing:1px;">Décomposition ISO-3779</div>
+            <div style="font-family:monospace; font-size:18px; font-weight:800; letter-spacing:2px; color:#38bdf8;">${escHtml(vin)}</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-primary" style="background:linear-gradient(135deg,#0284c7,#7c3aed); font-size:12px; padding:8px 14px;" onclick="openVehicleReportModal('${escHtml(vin)}')">
+              📄 Générer Rapport Complet
+            </button>
+            <button class="btn btn-primary" style="font-size:12px; padding:8px 14px;" onclick="applyVehicleFromVIN('${escHtml(make)}','${escHtml(make)}','${escHtml(model)}','${escHtml(v.year||'')}','${escHtml(mfr.country||'')}','${escHtml(v.cylinders||'4')}','${escHtml(v.displacement||'')}','${(v.fuelType||'').toLowerCase().includes('diesel')?'diesel':'gasoline'}','${escHtml(vin)}','${escHtml(v.fuelType||'')}')">
+              ✅ Appliquer au diagnostic
+            </button>
+          </div>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:4px; justify-content:center; margin-top:8px;">${charsHtml}</div>
+      </div>
+
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:14px; margin-bottom:14px;">
-
-        <!-- 1. Fabricant -->
         <div style="background:#0d1829; border:1px solid #1e293b; border-radius:8px; padding:12px;">
-          <div style="font-size:12px; font-weight:700; color:#38bdf8; text-transform:uppercase; letter-spacing:1px; margin-bottom:8px;">
-            🏭 Fabricant
-          </div>
+          <div style="font-size:12px; font-weight:700; color:#38bdf8; text-transform:uppercase; letter-spacing:1px; margin-bottom:8px;">🏭 Fabricant &amp; Usine</div>
           ${rows([
-            ['Nom', mfr.name || 'Automobiles ' + make],
-            ['Adresse', mfr.address || '75 Avenue De La Grande Armee'],
-            ['Région', mfr.region || 'Europe'],
-            ['Pays', mfr.country || 'France'],
+            ['Constructeur', mfr.name],
+            ['Adresse', mfr.address],
+            ['Usine', a.plant],
+            ['Région', mfr.region],
+            ['Pays', mfr.country],
           ])}
         </div>
 
-        <!-- 2. Analyse du numéro VIN -->
         <div style="background:#0d1829; border:1px solid #1e293b; border-radius:8px; padding:12px;">
-          <div style="font-size:12px; font-weight:700; color:#38bdf8; text-transform:uppercase; letter-spacing:1px; margin-bottom:8px;">
-            🔬 Analyse du numéro VIN
-          </div>
+          <div style="font-size:12px; font-weight:700; color:#38bdf8; text-transform:uppercase; letter-spacing:1px; margin-bottom:8px;">🔬 Analyse ISO-3779</div>
           ${rows([
-            ['VIN saisi', a.vinEntered || vin, 'hl'],
-            ['VIN corrigé', a.vinCorrected || vin, 'hl'],
-            ['Identifiant de l\'année', a.yearIdentifier || (vin.length>=10 ? vin.charAt(9) : '—')],
-            ['Numéro de série', a.serialNumber || (vin.length>=12 ? vin.substring(11) : '—')],
-            ['Somme de contrôle', a.checksum || 'not applicable'],
+            ['WMI (Pos. 1–3)', a.wmi || vin.substring(0,3), 'hl'],
+            ['VDS (Pos. 4–9)', a.vds || vin.substring(3,9), 'hl'],
+            ['Année (Pos. 10)', a.yearIdentifier || (vin.length>=10 ? vin.charAt(9) : '—')],
+            ['N° de série', a.serialNumber || (vin.length>=12 ? vin.substring(11) : '—')],
+            ['Clé contrôle', a.checksum],
+            ['Protocole OBD-II', obd.protocols],
           ])}
         </div>
 
-        <!-- 3. Détails du véhicule -->
         <div style="background:#0d1829; border:1px solid #1e293b; border-radius:8px; padding:12px;">
-          <div style="font-size:12px; font-weight:700; color:#38bdf8; text-transform:uppercase; letter-spacing:1px; margin-bottom:8px;">
-            🚗 Détails du véhicule
-          </div>
+          <div style="font-size:12px; font-weight:700; color:#38bdf8; text-transform:uppercase; letter-spacing:1px; margin-bottom:8px;">⚙️ Motorisation &amp; Châssis</div>
           ${rows([
             ['Marque', v.make || make],
             ['Modèle', v.model || model],
-            ['Carrosserie', v.bodyClass || 'Estate'],
-            ['Carburant', v.fuelType || 'Diesel'],
-            ['Portes', v.doors || '5'],
-            ['Cylindrée', v.displacement || '1560 cm3'],
-            ['Puissance', v.power || '90 HP / 66 kW'],
-            ['Cylindres', v.cylinders || '4'],
-            ['Transmission', v.driveType || 'FWD'],
-            ['Boîte de vitesses', v.transmission || 'Manual'],
+            ['Carrosserie', v.bodyClass],
+            ['Carburant', v.fuelType],
+            ['Moteur', v.engineDesc],
+            ['Cylindrée', v.displacement],
+            ['Puissance', v.power],
+            ['Cylindres', v.cylinders],
+            ['Transmission', v.driveType],
+            ['Boîte', v.transmission],
           ])}
         </div>
-
       </div>
 
-      <!-- Équipement -->
       ${eq && eq.length > 0 ? `
-        <div style="background:#0d1829; border:1px solid #1e293b; border-radius:8px; padding:12px; margin-bottom:14px;">
+        <div style="background:#0d1829; border:1px solid #1e293b; border-radius:8px; padding:12px;">
           <div style="font-size:12px; font-weight:700; color:#10b981; text-transform:uppercase; letter-spacing:1px; margin-bottom:10px;">
-            ✅ Équipement Détecté
+            🛡️ Équipements &amp; Systèmes (${eq.length})
           </div>
           <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px;">
             ${eq.map(e => `
-              <div style="background:#0b1324; border:1px solid rgba(16,185,129,0.2); border-radius:6px; padding:8px 10px; display:flex; justify-content:space-between; align-items:center;">
-                <span style="font-size:11px; font-weight:600; color:#f1f5f9;">✓ ${e.label}</span>
-                ${e.code ? `<span style="font-size:10px; font-family:monospace; color:#94a3b8; background:#1e293b; padding:2px 6px; border-radius:4px;">Code: ${e.code}</span>` : ''}
+              <div style="background:#0b1324; border:1px solid rgba(16,185,129,0.2); border-radius:6px; padding:8px 10px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <span style="font-size:11px; font-weight:600; color:#f1f5f9;">✓ ${escHtml(e.label)}</span>
+                ${e.category ? `<span style="font-size:10px; color:#38bdf8; background:#0f2038; padding:2px 6px; border-radius:4px;">${escHtml(e.category)}</span>` : ''}
               </div>
             `).join('')}
           </div>
         </div>
       ` : ''}
-
-      <!-- Pied de page vindecoder.pl -->
-      <div style="border-top:1px solid #1e293b; padding-top:12px; color:#64748b; font-size:11px; text-align:center; line-height:1.6;">
-        <div style="font-weight:600; color:#94a3b8; margin-bottom:4px;">
-          Décodage professionnel des numéros VIN. Rapide, précis, gratuit.
-        </div>
-        <div>
-          <a href="https://vindecoder.pl/fr/about" target="_blank" style="color:#64748b; margin:0 6px;">À propos de nous</a> •
-          <a href="https://api.vin" target="_blank" style="color:#64748b; margin:0 6px;">API</a> •
-          <a href="https://vindecoder.pl/fr/contact" target="_blank" style="color:#64748b; margin:0 6px;">Contact</a> •
-          <a href="https://vindecoder.pl/fr/privacy-policy" target="_blank" style="color:#64748b; margin:0 6px;">Politique de confidentialité</a> •
-          <a href="${reportUrl}" target="_blank" style="color:#38bdf8; font-weight:700; margin:0 6px;">Français (vindecoder.pl)</a>
-        </div>
-        <div style="margin-top:4px; font-size:10px;">
-          © 2026 VIN Decoder. Tous droits réservés. · Rapport : <a href="${reportUrl}" target="_blank" style="color:#38bdf8;">${reportUrl}</a>
-        </div>
-      </div>
-
     </div>
   `;
 }
-  // Fallback direct avec renderVindecoderPlCard
-  renderVindecoderPlCard({
-    vehicle: {
-      make: decodedData.make,
-      model: decodedData.model,
-      year: decodedData.year,
-      bodyClass: decodedData.model || 'Berline / Break',
-      fuelType: decodedData.fuelType || (isDiesel ? 'Diesel' : 'Essence'),
-      doors: '5',
-      displacement: decodedData.displacement || '1.6L',
-      power: '90 HP / 66 kW',
-      cylinders: decodedData.cylinders || '4',
-      driveType: 'FWD',
-      transmission: 'Manual'
-    },
-    manufacturer: {
-      name: 'Automobiles ' + decodedData.make,
-      address: '75 Avenue De La Grande Armee',
-      country: decodedData.country || 'France',
-      region: 'Europe'
-    },
-    analysis: {
-      vinEntered: vin,
-      vinCorrected: vin,
-      yearIdentifier: vin.length >= 10 ? vin.charAt(9) : '—',
-      serialNumber: vin.length >= 12 ? vin.substring(11) : '—',
-      checksum: 'not applicable'
-    },
-    equipment: [
-      { label:'ABS BRAKES', code:'6142' },
-      { label:'RADIO RECEIVER', code:'6144' },
-      { label:'CD DRIVE', code:'6149' },
-      { label:'POWER ADJUSTABLE EXTERIOR MIRROR', code:'6174' },
-      { label:'POWER DOOR LOCKS', code:'6175' },
-      { label:'POWER STEERING', code:'6177' },
-      { label:'POWER WINDOWS', code:'6179' },
-      { label:'AIR BAGS', code:'6198' }
-    ]
-  }, vin);
+
+async function openVehicleReportModal(vin) {
+  const modal = document.getElementById('lastDiagModal');
+  const summaryDiv = document.getElementById('modalVehicleSummary');
+  const contentDiv = document.getElementById('modalReportContent');
+  const tsSpan = document.getElementById('modalTimestamp');
+  if (!modal) return;
+  modal.style.display = 'flex';
+  tsSpan.textContent = 'Rapport complet véhicule — ' + new Date().toLocaleString('fr-FR');
+  contentDiv.innerHTML = '<div style="color:#38bdf8;padding:20px;text-align:center;">⏳ Génération du rapport véhicule…</div>';
+
+  try {
+    const r = await fetch(`http://localhost:3001/api/reports/vehicle?vin=${encodeURIComponent(vin)}`, { signal: AbortSignal.timeout(3500) });
+    if (r.ok) {
+      const json = await r.json();
+      if (json.success && json.data) {
+        const rep = json.data;
+        const v = rep.vehicle || {};
+        const h = rep.health || {};
+        const t = rep.telemetrySnapshot || {};
+        summaryDiv.innerHTML = `
+          <div><span style="color:#94a3b8;font-size:11px;">Véhicule :</span><div style="font-weight:700;color:#38bdf8;">${v.make || ''} ${v.model || ''} ${v.year || ''}</div></div>
+          <div><span style="color:#94a3b8;font-size:11px;">VIN :</span><div style="font-family:monospace;font-weight:700;">${v.vin || vin}</div></div>
+          <div><span style="color:#94a3b8;font-size:11px;">Indice Santé :</span><div style="font-weight:800;color:${h.score>=85?'#10b981':h.score>=60?'#f59e0b':'#ef4444'};">${h.score}/100 (${h.verdict?.label || ''})</div></div>
+          <div><span style="color:#94a3b8;font-size:11px;">Télémétrie :</span><div>${t.temp !== undefined ? t.temp + '°C · ' + Number(t.volt||0).toFixed(1) + 'V' : 'Hors ligne'}</div></div>
+        `;
+        contentDiv.innerHTML = `
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:14px;">
+            ${(h.checks || []).map(c => `
+              <div style="background:#0b1120;border:1px solid #1e293b;border-left:4px solid ${c.status==='ok'?'#10b981':c.status==='warn'?'#f59e0b':'#ef4444'};border-radius:8px;padding:10px;">
+                <div style="font-size:12px;font-weight:700;color:#f8fafc;">${c.system}</div>
+                <div style="font-family:monospace;color:#38bdf8;font-size:12px;margin:4px 0;">${c.value}</div>
+                <div style="font-size:11px;color:#94a3b8;">${c.detail}</div>
+              </div>
+            `).join('')}
+          </div>
+          ${(rep.dtcs || []).length ? rep.dtcs.map(d => `
+            <div class="fault-card ${d.severity||'warning'}" style="margin-bottom:10px;">
+              <div class="fault-head"><span class="fault-code">${d.code}</span><span class="fault-badge ${d.severity||'warning'}">${d.system || 'OBD-II'}</span></div>
+              <div class="fault-title" style="font-weight:700;color:#38bdf8;margin:4px 0;">${d.desc}</div>
+              <div style="font-size:12px;color:#cbd5e1;">Causes : ${(d.causes||[]).join(' · ')}</div>
+              <div style="font-size:12px;color:#34d399;margin-top:4px;">Solutions : ${(d.solutions||[]).join(' · ')}</div>
+            </div>
+          `).join('') : '<div style="background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.3);border-radius:8px;padding:12px;color:#34d399;margin-bottom:12px;">✅ Aucun code défaut actif ou enregistré pour ce véhicule.</div>'}
+          <div style="background:#0b1120;border:1px solid #1e293b;border-radius:8px;padding:12px;">
+            <div style="font-size:12px;font-weight:700;color:#38bdf8;margin-bottom:8px;">🔧 Plan d'entretien recommandé</div>
+            ${(rep.maintenancePlan || []).map(m => `<div style="font-size:12px;color:#cbd5e1;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.04);"><strong>${m.interval}</strong> — ${m.item}</div>`).join('')}
+          </div>
+        `;
+        return;
+      }
+    }
+  } catch(e) {}
+
+  // Fallback local si backend hors ligne
+  const v = lastDecodedVinPayload?.vehicle || getActiveVehicleProfile();
+  summaryDiv.innerHTML = `
+    <div><span style="color:#94a3b8;font-size:11px;">Véhicule :</span><div style="font-weight:700;color:#38bdf8;">${v.make || ''} ${v.model || ''} ${v.year || ''}</div></div>
+    <div><span style="color:#94a3b8;font-size:11px;">VIN :</span><div style="font-family:monospace;font-weight:700;">${vin}</div></div>
+    <div><span style="color:#94a3b8;font-size:11px;">Motorisation :</span><div>${v.engineDesc || v.engine || 'Standard'} (${v.fuelType || v.fuel || ''})</div></div>
+    <div><span style="color:#94a3b8;font-size:11px;">Mode :</span><div style="color:#f59e0b;">Rapport local hors-ligne</div></div>
+  `;
+  contentDiv.innerHTML = `<div style="color:#cbd5e1;font-size:13px;">Fiche technique générée en mode local pour <strong>${v.make || ''} ${v.model || ''}</strong> (${vin}). Démarrez le backend Node.js ou cliquez sur <strong>Imprimer / Exporter</strong> pour sauvegarder le PDF.</div>`;
 }
 
 // ─── APPLIQUER LE VÉHICULE AU CALCULATEUR ET DASHBOARD ────────

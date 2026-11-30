@@ -436,6 +436,7 @@ app.get('/api/info', (req, res) => {
       brands: 'GET /api/vehicles/brands | GET /api/vehicles/brands/:id',
       vin: 'GET /api/vin/:vin',
       dtc: 'GET /api/dtc/:code',
+      reports: 'GET /api/reports/fleet | GET /api/reports/vehicle',
       ws: 'WS /ws'
     }
   });
@@ -793,9 +794,86 @@ function getRegion(country) {
   return 'Europe';
 }
 
-app.get('/api/vin/:vin', async (req, res) => {
-  const vinRaw = String(req.params.vin || '').toUpperCase().replace(/[^A-HJ-NPR-Z0-9]/g, '');
-  if (vinRaw.length < 11) return res.status(400).json({ success: false, error: 'VIN invalide (11-17 caractères requis).' });
+// ─── Validation Checksum ISO-3779 & Plan d'entretien ─────────────────────────
+function computeVinCheckDigit(vin) {
+  if (!vin || vin.length !== 17) {
+    return { applicable: false, valid: null, expected: null, actual: '', label: 'VIN < 17 caractères' };
+  }
+  const trans = {
+    A:1, B:2, C:3, D:4, E:5, F:6, G:7, H:8,
+    J:1, K:2, L:3, M:4, N:5, P:7, R:9,
+    S:2, T:3, U:4, V:5, W:6, X:7, Y:8, Z:9,
+    0:0, 1:1, 2:2, 3:3, 4:4, 5:5, 6:6, 7:7, 8:8, 9:9
+  };
+  const weights = [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2];
+  let sum = 0;
+  for (let i = 0; i < 17; i++) {
+    const val = trans[vin[i]];
+    if (val === undefined) {
+      return { applicable: false, valid: false, expected: null, actual: vin[8], label: 'Caractère invalide' };
+    }
+    sum += val * weights[i];
+  }
+  const rem = sum % 11;
+  const expected = rem === 10 ? 'X' : String(rem);
+  const actual = vin[8];
+  const valid = actual === expected;
+  const isNorthAmerica = /^[1-5]/.test(vin);
+  const label = valid
+    ? 'Valide (ISO-3779 ✓)'
+    : isNorthAmerica
+      ? `Invalide (attendu: ${expected}, lu: ${actual})`
+      : `Hors norme NA (calcul ISO: ${expected}, pos. 9: ${actual})`;
+  return { applicable: true, valid, expected, actual, isNorthAmerica, label };
+}
+
+function buildMaintenancePlan(vehicle = {}) {
+  const fuelRaw = String(vehicle.fuelType || vehicle.fuel || '').toLowerCase();
+  const isDiesel = fuelRaw.includes('diesel') || fuelRaw.includes('hdi') || fuelRaw.includes('tdi') || fuelRaw.includes('dci');
+  const isElectric = fuelRaw.includes('élect') || fuelRaw.includes('elect');
+  const isHybrid = fuelRaw.includes('hybri') || fuelRaw.includes('phev');
+  const yr = parseInt(vehicle.year, 10) || 2020;
+  const age = Math.max(0, new Date().getFullYear() - yr);
+
+  const items = [];
+  if (isElectric) {
+    items.push(
+      { interval: '15 000 km / 1 an', item: 'Contrôle batterie haute tension (SOH / équilibrage cellules)', priority: 'Haute' },
+      { interval: '30 000 km / 2 ans', item: 'Liquide de frein & refroidissement circuit batterie/onduleur', priority: 'Moyenne' },
+      { interval: '20 000 km / 1 an', item: 'Filtre habitacle, géométrie & usure pneumatiques (couple EV)', priority: 'Normale' }
+    );
+  } else if (isDiesel) {
+    items.push(
+      { interval: '15 000 km / 1 an', item: 'Vidange huile moteur (norme C2/C3 FAP) + filtre à huile', priority: 'Haute' },
+      { interval: '30 000 km / 2 ans', item: 'Filtre à gasoil (purge eau) + contrôle pression rail & retours injecteurs', priority: 'Haute' },
+      { interval: '40 000 km', item: 'Contrôle taux de suie FAP, vanne EGR & circuit suralimentation', priority: 'Moyenne' },
+      { interval: '120 000 km / 6 ans', item: 'Kit distribution + pompe à eau + courroie accessoires', priority: 'Critique' }
+    );
+  } else {
+    items.push(
+      { interval: '15 000 km / 1 an', item: 'Vidange huile moteur synthétique + filtre à huile & air', priority: 'Haute' },
+      { interval: '45 000–60 000 km', item: 'Bougies d\'allumage, contrôle bobines & nettoyage boîtier papillon', priority: 'Moyenne' },
+      { interval: '60 000 km / 3 ans', item: 'Contrôle sonde lambda O2 & catalyseur (analyse STFT/LTFT)', priority: 'Moyenne' },
+      { interval: '120 000 km / 6 ans', item: 'Kit distribution / contrôle chaîne de distribution', priority: 'Haute' }
+    );
+  }
+
+  if (isHybrid) {
+    items.push({ interval: '15 000 km / 1 an', item: 'Diagnostic batterie HV, ventilation pack & convertisseur DC-DC', priority: 'Haute' });
+  }
+
+  items.push({
+    interval: age >= 6 ? 'À chaque révision' : 'Tous les 2 ans',
+    item: 'Test batterie 12V (repos ≥ 12.4V) & charge alternateur (13.8–14.6V)',
+    priority: age >= 6 ? 'Haute' : 'Normale'
+  });
+
+  return items;
+}
+
+async function decodeVinFull(vinInput) {
+  const vinRaw = String(vinInput || '').toUpperCase().replace(/[^A-HJ-NPR-Z0-9]/g, '');
+  if (vinRaw.length < 11) return null;
 
   // 1. Décodage local WMI
   const local = catalog.decodeVinServer(vinRaw) || {};
@@ -803,14 +881,14 @@ app.get('/api/vin/:vin', async (req, res) => {
   // 2. NHTSA vPIC API (enrichissement)
   let nh = {};
   try {
-    const nRes = await fetch(`https://vpic.nhtsa.dot.gov/api/vehicles/decodevin/${vinRaw}?format=json`, { signal: AbortSignal.timeout(6000) });
+    const nRes = await fetch(`https://vpic.nhtsa.dot.gov/api/vehicles/decodevin/${vinRaw}?format=json`, { signal: AbortSignal.timeout(4500) });
     const nJson = await nRes.json();
     if (nJson.Results) nJson.Results.forEach(r => {
       if (r.Value && r.Value.trim() && r.Value.trim() !== 'Not Applicable' && r.Value.trim() !== '0') {
         nh[r.Variable] = r.Value.trim();
       }
     });
-  } catch(e) { /* Pas de connexion NHTSA — on continue avec le local */ }
+  } catch (e) { /* Pas de connexion NHTSA — on continue avec le local */ }
 
   // 3. Année VIN (position 10)
   const yMap = { Y:'2000',1:'2001',2:'2002',3:'2003',4:'2004',5:'2005',6:'2006',7:'2007',8:'2008',9:'2009',A:'2010',B:'2011',C:'2012',D:'2013',E:'2014',F:'2015',G:'2016',H:'2017',J:'2018',K:'2019',L:'2020',M:'2021',N:'2022',P:'2023',R:'2024',S:'2025',T:'2026' };
@@ -836,40 +914,47 @@ app.get('/api/vin/:vin', async (req, res) => {
     }
   }
 
-  // 5. Marque déterminée
+  // 5. Marque déterminée + correspondance catalogue 98 marques
   const rawMake = nh['Make'] || (isPsa && wmi === 'VF3' ? 'Peugeot' : isPsa && wmi === 'VF7' ? 'Citroën' : '') || local.make || 'Inconnu';
-  // Standardiser casse (ex: PEUGEOT -> Peugeot)
-  const makeName = rawMake.charAt(0).toUpperCase() + rawMake.slice(1).toLowerCase();
-  const rawCountry = nh['Plant Country'] || local.country || (isPsa ? 'France' : '');
+  const catalogBrand = catalog.getBrandByIdOrName(rawMake) || catalog.getBrandByIdOrName(local.make);
+  const makeName = catalogBrand?.name || (rawMake === rawMake.toUpperCase() && rawMake.length > 3 ? rawMake.charAt(0).toUpperCase() + rawMake.slice(1).toLowerCase() : rawMake);
+  const rawCountry = nh['Plant Country'] || local.country || catalogBrand?.country || (isPsa ? 'France' : '');
   const country = getCleanCountry(rawCountry);
   const region = getRegion(country) || 'Europe';
 
-  // 6. Équipement (NHTSA + codes vindecoder.pl constructeur)
+  // 6. Équipements détectés (NHTSA + dotation constructeur)
   const equipment = [];
   const eqMap = [
-    ['ABS','ABS BRAKES','6142'],['Electronic Stability Control (ESC)','ELECTRONIC STABILITY CONTROL (ESC)','6150'],['Traction Control','TRACTION CONTROL','6155'],
-    ['Air Bag Loc Front','AIR BAGS','6198'],['Air Bag Loc Side','SIDE AIR BAGS','6199'],['Air Bag Loc Curtain','CURTAIN AIR BAGS','6200'],
-    ['Tire Pressure Monitoring System (TPMS) Type','TIRE PRESSURE MONITORING SYSTEM','6210'],['Daytime Running Light (DRL)','DAYTIME RUNNING LIGHTS','6220'],
-    ['Entertainment System','RADIO RECEIVER','6144'],['Keyless Ignition','KEYLESS ENTRY & START','6180']
+    ['ABS', 'Freinage ABS', 'Sécurité', '6142'],
+    ['Electronic Stability Control (ESC)', 'Contrôle de stabilité (ESC/ESP)', 'Sécurité', '6150'],
+    ['Traction Control', 'Antipatinage (ASR/TCS)', 'Sécurité', '6155'],
+    ['Air Bag Loc Front', 'Airbags frontaux', 'Sécurité', '6198'],
+    ['Air Bag Loc Side', 'Airbags latéraux', 'Sécurité', '6199'],
+    ['Air Bag Loc Curtain', 'Airbags rideaux', 'Sécurité', '6200'],
+    ['Tire Pressure Monitoring System (TPMS) Type', 'Surveillance pression pneus (TPMS)', 'Sécurité', '6210'],
+    ['Daytime Running Light (DRL)', 'Feux de jour (DRL)', 'Éclairage', '6220'],
+    ['Entertainment System', 'Système audio / multimédia', 'Confort', '6144'],
+    ['Keyless Ignition', 'Accès & démarrage mains libres', 'Confort', '6180'],
+    ['Backup Camera', 'Caméra de recul', 'Aide à la conduite', '6230'],
+    ['Forward Collision Warning', 'Alerte collision frontale', 'Aide à la conduite', '6240']
   ];
-  eqMap.forEach(([nhKey, label, code]) => {
-    if (nh[nhKey]) equipment.push({ label, value: nh[nhKey], code });
+  eqMap.forEach(([nhKey, label, category, code]) => {
+    if (nh[nhKey]) equipment.push({ label, value: nh[nhKey], category, code });
   });
   if (equipment.length === 0 && isPsa) {
     equipment.push(
-      { label:'ABS BRAKES', value:'Standard', code:'6142' },
-      { label:'RADIO RECEIVER', value:'Standard', code:'6144' },
-      { label:'CD DRIVE', value:'Standard', code:'6149' },
-      { label:'POWER ADJUSTABLE EXTERIOR MIRROR', value:'Standard', code:'6174' },
-      { label:'POWER DOOR LOCKS', value:'Standard', code:'6175' },
-      { label:'POWER STEERING', value:'Standard', code:'6177' },
-      { label:'POWER WINDOWS', value:'Standard', code:'6179' },
-      { label:'AIR BAGS', value:'Standard', code:'6198' }
+      { label: 'Freinage ABS + Répartiteur REF', value: 'Série', category: 'Sécurité', code: 'ABS' },
+      { label: 'Airbags frontaux & latéraux', value: 'Série', category: 'Sécurité', code: 'AIRBAG' },
+      { label: 'Direction assistée électrique / hydraulique', value: 'Série', category: 'Châssis', code: 'DA' },
+      { label: 'Verrouillage centralisé à distance', value: 'Série', category: 'Confort', code: 'VC' },
+      { label: 'Lève-vitres électriques & rétroviseurs', value: 'Série', category: 'Confort', code: 'LV' },
+      { label: 'Système audio & ordinateur de bord', value: 'Série', category: 'Multimédia', code: 'AUDIO' },
+      { label: 'Prise diagnostic EOBD / CAN 16 broches', value: 'ISO 15765 / KWP', category: 'Diagnostic', code: 'OBD2' }
     );
   }
 
   // 7. Construction de la réponse enrichie
-  const fuelType = psaEngineInfo?.fuel || nh['Fuel Type - Primary'] || local.fuel || 'Diesel';
+  const fuelType = psaEngineInfo?.fuel || nh['Fuel Type - Primary'] || local.fuel || 'Essence';
   const doors = nh['Doors'] || (psaBody.includes('3 portes') ? '3' : '5');
   let displacement = '';
   if (psaEngineInfo?.disp && psaEngineInfo.disp !== '0') displacement = psaEngineInfo.disp + ' cm3';
@@ -877,56 +962,361 @@ app.get('/api/vin/:vin', async (req, res) => {
   else if (nh['Displacement (L)']) displacement = nh['Displacement (L)'] + ' L';
 
   let power = '';
-  if (psaEngineInfo) power = `${psaEngineInfo.hp} HP / ${psaEngineInfo.kw} kW`;
-  else if (nh['Engine Brake (hp) From']) power = nh['Engine Brake (hp) From'] + ' HP' + (nh['Engine KW'] ? ` / ${nh['Engine KW']} kW` : '');
+  if (psaEngineInfo) power = `${psaEngineInfo.hp} ch / ${psaEngineInfo.kw} kW`;
+  else if (nh['Engine Brake (hp) From']) power = nh['Engine Brake (hp) From'] + ' ch' + (nh['Engine KW'] ? ` / ${nh['Engine KW']} kW` : '');
 
-  const result = {
+  const modelName = psaModel || nh['Model'] || local.model || '';
+  const checkDigit = computeVinCheckDigit(vinRaw);
+  const matchedModel = (catalogBrand?.models || []).find(md =>
+    modelName && md.name.toLowerCase().includes(modelName.toLowerCase())
+  );
+
+  const vehicleObj = {
+    make: makeName,
+    model: modelName,
+    bodyClass: psaBody.includes('Estate') ? 'Break / Estate' : (psaBody || nh['Body Class'] || ''),
+    fuelType,
+    doors,
+    displacement,
+    power,
+    cylinders: psaEngineInfo?.cyl || nh['Engine Number of Cylinders'] || '4',
+    driveType: nh['Drive Type'] || (isPsa ? 'Traction (FWD)' : ''),
+    transmission: nh['Transmission Style'] || (isPsa ? 'Manuelle' : ''),
+    engineDesc: psaEngineInfo?.desc || nh['Engine Model'] || local.engine || '',
+    engineConfig: nh['Engine Configuration'] || (psaEngineInfo?.cyl === '4' ? '4 cylindres en ligne' : psaEngineInfo?.cyl === '3' ? '3 cylindres en ligne' : ''),
+    steeringLocation: nh['Steering Location'] || 'Conduite à gauche (LHD)',
+    year: yearDecoded
+  };
+
+  return {
     vin: vinRaw,
-    reportUrl: `https://vindecoder.pl/fr/report/${vinRaw}`,
+    internalReportUrl: `/api/reports/vehicle?vin=${encodeURIComponent(vinRaw)}`,
     manufacturer: {
       name: getMfrName(makeName) || nh['Manufacturer Name'] || makeName,
-      address: getMfrAddress(makeName) || '75 Avenue De La Grande Armee',
-      country: country,
-      region: region,
+      address: getMfrAddress(makeName) || '',
+      country,
+      region,
     },
     analysis: {
       vinEntered: vinRaw,
       vinCorrected: vinRaw,
-      wmi: wmi,
+      length: vinRaw.length,
+      wmi,
       vds: vinRaw.substring(3, 9),
       vis: vinRaw.substring(9),
       yearIdentifier: yearChar,
-      yearDecoded: yearDecoded,
+      yearDecoded,
       serialNumber: vinRaw.length >= 12 ? vinRaw.substring(11) : vinRaw.substring(9),
-      checksum: 'not applicable',
-      plant: psaPlant || nh['Plant City'] || '',
+      checksum: checkDigit.label,
+      checkDigit,
+      plant: psaPlant || nh['Plant City'] || nh['Plant Company Name'] || '',
     },
-    vehicle: {
-      make: makeName,
-      model: psaModel || nh['Model'] || local.model || '',
-      bodyClass: psaBody.includes('Estate') ? 'Estate' : (psaBody || nh['Body Class'] || ''),
-      fuelType: fuelType,
-      doors: doors,
-      displacement: displacement,
-      power: power,
-      cylinders: psaEngineInfo?.cyl || nh['Engine Number of Cylinders'] || '4',
-      driveType: nh['Drive Type'] || (isPsa ? 'FWD' : ''),
-      transmission: nh['Transmission Style'] || (isPsa ? 'Manual' : ''),
-      engineDesc: psaEngineInfo?.desc || nh['Engine Model'] || local.engine || '',
-      engineConfig: nh['Engine Configuration'] || (psaEngineInfo?.cyl === '4' ? 'Ligne 4 cylindres' : ''),
-      steeringLocation: nh['Steering Location'] || 'Left (LHD)',
-      year: yearDecoded
+    vehicle: vehicleObj,
+    obdProfile: {
+      protocols: matchedModel?.protocol || catalogBrand?.protocols || 'OBD-II CAN (ISO 15765-4)',
+      category: catalogBrand?.category || 'Auto',
+      wmiList: catalogBrand?.wmi || [wmi],
+      modelRange: matchedModel?.years || '',
+      knownEngines: matchedModel?.engines || ''
     },
-    equipment: equipment,
-    source: (nh['Make'] ? 'NHTSA vPIC + ' : '') + (isPsa ? 'PSA VDS + ' : '') + (local.source || 'Backend WMI'),
+    maintenancePlan: buildMaintenancePlan(vehicleObj),
+    equipment,
+    source: (nh['Make'] ? 'NHTSA vPIC + ' : '') + (isPsa ? 'PSA VDS + ' : '') + (local.source || 'Inovaria WMI'),
     sourceDetails: {
       nhtsa: !!nh['Make'],
       psaVds: isPsa,
       localWmi: !!local.make,
     },
   };
+}
 
+app.get('/api/vin/:vin', async (req, res) => {
+  const vinRaw = String(req.params.vin || '').toUpperCase().replace(/[^A-HJ-NPR-Z0-9]/g, '');
+  if (vinRaw.length < 11) return res.status(400).json({ success: false, error: 'VIN invalide (11-17 caractères requis).' });
+  const result = await decodeVinFull(vinRaw);
   res.json({ success: true, data: result });
+});
+
+app.get('/api/dtc/:code', (req, res) => {
+  const make = req.query.make || store.activeVehicle.make;
+  const info = catalog.resolveDtc(req.params.code, make);
+  res.json({ success: true, data: info });
+});
+
+// ─── Rapports Atelier par Véhicule & Flotte ────────────────────────────────────
+function matchesVehicle(entry, targetVin, targetMake, targetModel) {
+  const eVin = String(entry.vin || '').toUpperCase().trim();
+  const eMake = String(entry.make || '').toLowerCase().trim();
+  const eModel = String(entry.model || '').toLowerCase().trim();
+  if (targetVin && eVin) return eVin === targetVin;
+  if (targetMake) {
+    const mkOk = eMake.includes(targetMake) || targetMake.includes(eMake);
+    if (!mkOk) return false;
+    if (targetModel && eModel) {
+      return eModel.includes(targetModel) || targetModel.includes(eModel);
+    }
+    return true;
+  }
+  return false;
+}
+
+function evaluateVehicleChecks(telemetry, dtcs, sessions) {
+  const checks = [];
+  let score = 100;
+
+  const activeDtcs = dtcs.filter(d => d.activeNow || !d.cleared);
+  const criticalDtcs = activeDtcs.filter(d => d.severity === 'critical');
+  const warningDtcs = activeDtcs.filter(d => d.severity !== 'critical');
+
+  if (criticalDtcs.length > 0) {
+    score -= Math.min(50, criticalDtcs.length * 25);
+    checks.push({
+      system: 'Calculateur & Codes Défauts (DTC)',
+      status: 'critical',
+      value: `${criticalDtcs.length} critique(s), ${warningDtcs.length} alerte(s)`,
+      detail: `Codes prioritaires : ${criticalDtcs.map(d => d.code).join(', ')}`
+    });
+  } else if (warningDtcs.length > 0) {
+    score -= Math.min(30, warningDtcs.length * 10);
+    checks.push({
+      system: 'Calculateur & Codes Défauts (DTC)',
+      status: 'warn',
+      value: `${warningDtcs.length} alerte(s) active(s)`,
+      detail: `Codes détectés : ${warningDtcs.map(d => d.code).join(', ')}`
+    });
+  } else {
+    checks.push({
+      system: 'Calculateur & Codes Défauts (DTC)',
+      status: 'ok',
+      value: '0 défaut actif',
+      detail: sessions.length > 0 ? `${sessions.length} session(s) analysée(s), aucune anomalie active` : 'Aucune erreur enregistrée'
+    });
+  }
+
+  if (telemetry) {
+    const volt = Number(telemetry.volt || 0);
+    if (volt > 0) {
+      if (volt < 11.8 || volt > 15.2) {
+        score -= 15;
+        checks.push({ system: 'Batterie & Alternateur', status: 'critical', value: `${volt.toFixed(2)} V`, detail: volt < 11.8 ? 'Tension critique — batterie déchargée ou défaut alternateur' : 'Surtension régulateur détectée' });
+      } else if (volt < 12.4) {
+        score -= 8;
+        checks.push({ system: 'Batterie & Alternateur', status: 'warn', value: `${volt.toFixed(2)} V`, detail: 'Tension faible au repos — recharge ou test SOH recommandé' });
+      } else {
+        checks.push({ system: 'Batterie & Alternateur', status: 'ok', value: `${volt.toFixed(2)} V`, detail: volt >= 13.4 ? 'Charge alternateur nominale' : 'Tension batterie au repos correcte' });
+      }
+    }
+
+    const temp = Number(telemetry.temp || 0);
+    if (temp > 0) {
+      if (temp >= 105) {
+        score -= 20;
+        checks.push({ system: 'Refroidissement Moteur', status: 'critical', value: `${Math.round(temp)} °C`, detail: 'Surchauffe moteur détectée — vérifier ventilateur, pompe à eau, thermostat' });
+      } else if (temp >= 97) {
+        score -= 8;
+        checks.push({ system: 'Refroidissement Moteur', status: 'warn', value: `${Math.round(temp)} °C`, detail: 'Température élevée — surveiller circuit LDR' });
+      } else {
+        checks.push({ system: 'Refroidissement Moteur', status: 'ok', value: `${Math.round(temp)} °C`, detail: 'Température liquide de refroidissement normale' });
+      }
+    }
+
+    if (telemetry.stft !== undefined && telemetry.ltft !== undefined) {
+      const totalTrim = Number(telemetry.stft || 0) + Number(telemetry.ltft || 0);
+      const absTrim = Math.abs(totalTrim);
+      if (absTrim > 15) {
+        score -= 12;
+        checks.push({ system: 'Injection & Trim Carburant', status: 'critical', value: `STFT ${telemetry.stft}% / LTFT ${telemetry.ltft}%`, detail: totalTrim > 0 ? 'Correction riche excessive (prise d\'air ou pression carburant faible)' : 'Correction pauvre excessive (injecteur fuyard / MAF)' });
+      } else if (absTrim > 8) {
+        score -= 5;
+        checks.push({ system: 'Injection & Trim Carburant', status: 'warn', value: `STFT ${telemetry.stft}% / LTFT ${telemetry.ltft}%`, detail: 'Dérive modérée du mélange air/carburant' });
+      } else {
+        checks.push({ system: 'Injection & Trim Carburant', status: 'ok', value: `STFT ${telemetry.stft}% / LTFT ${telemetry.ltft}%`, detail: 'Régulation lambda dans les tolérances (±8%)' });
+      }
+    }
+
+    const monitors = ['sys_mis', 'sys_cat', 'sys_o2', 'sys_egr', 'sys_evap', 'sys_air'];
+    const hasMonitors = monitors.some(k => telemetry[k] !== undefined);
+    if (hasMonitors) {
+      const incomplete = monitors.filter(k => telemetry[k] === false);
+      if (incomplete.length > 0) {
+        score -= Math.min(12, incomplete.length * 4);
+        checks.push({ system: 'Moniteurs Préparation OBD-II', status: 'warn', value: `${6 - incomplete.length}/6 prêts`, detail: `Moniteurs incomplets : ${incomplete.map(k => k.replace('sys_', '').toUpperCase()).join(', ')}` });
+      } else {
+        checks.push({ system: 'Moniteurs Préparation OBD-II', status: 'ok', value: '6/6 prêts', detail: 'Tous les tests embarqués sont complets (prêt contrôle technique)' });
+      }
+    }
+  } else {
+    checks.push({
+      system: 'Télémétrie Temps Réel',
+      status: 'warn',
+      value: 'Non connectée',
+      detail: 'Connectez l\'ESP32 ou activez le simulateur pour inclure les mesures capteurs'
+    });
+  }
+
+  score = Math.max(5, Math.min(100, Math.round(score)));
+  const verdict = score >= 85
+    ? { code: 'ok', label: 'CONFORME — Véhicule sain', summary: 'Aucune anomalie critique active relevée sur ce véhicule.' }
+    : score >= 60
+      ? { code: 'warn', label: 'À SURVEILLER — Entretien conseillé', summary: 'Des alertes mineures ou historiques nécessitent une vérification atelier.' }
+      : { code: 'critical', label: 'INTERVENTION REQUISE — Défauts critiques', summary: 'Des défauts critiques ou anomalies moteur ont été détectés.' };
+
+  return { score, verdict, checks };
+}
+
+app.get('/api/reports/fleet', (req, res) => {
+  const vehiclesMap = new Map();
+  const addVehicleEntry = (v, isActive = false) => {
+    const vin = String(v.vin || '').toUpperCase().trim();
+    const make = String(v.make || 'Inconnu').trim();
+    const model = String(v.model || '').trim();
+    const key = vin || `${make.toLowerCase()}|${model.toLowerCase()}`;
+    if (!vehiclesMap.has(key)) {
+      vehiclesMap.set(key, {
+        key,
+        vin,
+        make,
+        model,
+        year: v.year || '',
+        engine: v.engine || '',
+        fuel: v.fuel || '',
+        isActive,
+        sessionsCount: 0,
+        activeDtcCount: 0,
+        lastSeenAt: null,
+        lastTemp: null,
+        lastVolt: null
+      });
+    } else if (isActive) {
+      vehiclesMap.get(key).isActive = true;
+    }
+    return vehiclesMap.get(key);
+  };
+
+  if (store.activeVehicle) addVehicleEntry(store.activeVehicle, true);
+
+  store.diagnostics.forEach(d => {
+    const item = addVehicleEntry(d, false);
+    item.sessionsCount += 1;
+    if (!item.lastSeenAt || d.created_at > item.lastSeenAt) {
+      item.lastSeenAt = d.created_at;
+      item.lastTemp = d.temp;
+      item.lastVolt = d.volt;
+      if (!item.engine && d.engine) item.engine = d.engine;
+      if (!item.year && d.year) item.year = d.year;
+    }
+    if (!d.cleared) {
+      item.activeDtcCount += (d.dtc_codes || []).length;
+    }
+  });
+
+  res.json({ success: true, total: vehiclesMap.size, data: Array.from(vehiclesMap.values()) });
+});
+
+app.get('/api/reports/vehicle', async (req, res) => {
+  const vinParam = String(req.query.vin || '').toUpperCase().replace(/[^A-HJ-NPR-Z0-9]/g, '');
+  const makeParam = String(req.query.make || '').trim();
+  const modelParam = String(req.query.model || '').trim();
+  const yearParam = String(req.query.year || '').trim();
+  const engineParam = String(req.query.engine || '').trim();
+  const fuelParam = String(req.query.fuel || '').trim();
+
+  const useActiveFallback = !vinParam && !makeParam;
+  const targetVin = vinParam || (useActiveFallback ? String(store.activeVehicle.vin || '').toUpperCase().trim() : '');
+  let vinDecoded = null;
+  if (targetVin.length >= 11) {
+    vinDecoded = await decodeVinFull(targetVin);
+  }
+
+  const baseMake = makeParam || vinDecoded?.vehicle?.make || (useActiveFallback ? store.activeVehicle.make : '') || 'Véhicule';
+  const baseModel = modelParam || vinDecoded?.vehicle?.model || (useActiveFallback ? store.activeVehicle.model : '') || '';
+  const baseYear = yearParam || vinDecoded?.vehicle?.year || (useActiveFallback ? store.activeVehicle.year : '') || '';
+  const baseEngine = engineParam || vinDecoded?.vehicle?.engineDesc || (useActiveFallback ? store.activeVehicle.engine : '') || '';
+  const baseFuel = fuelParam || vinDecoded?.vehicle?.fuelType || (useActiveFallback ? store.activeVehicle.fuel : '') || '';
+
+  const targetMakeLc = baseMake.toLowerCase();
+  const targetModelLc = baseModel.toLowerCase();
+  const sessions = store.diagnostics.filter(d => matchesVehicle(d, targetVin, targetMakeLc, targetModelLc));
+
+  const activeMatches = store.activeVehicle && matchesVehicle(store.activeVehicle, targetVin, targetMakeLc, targetModelLc);
+  const liveSnap = activeMatches && latestTelemetry ? latestTelemetry : (sessions[0] || null);
+
+  // Agréger les DTC (actifs en live + historiques de cette voiture)
+  const dtcMap = new Map();
+  if (activeMatches && latestTelemetry && Array.isArray(latestTelemetry.dtc)) {
+    latestTelemetry.dtc.forEach(d => {
+      const code = d.code || d;
+      const resolved = typeof d === 'object' && d.causes ? d : catalog.resolveDtc(code, baseMake);
+      dtcMap.set(code, { ...resolved, activeNow: true, cleared: false, occurrenceCount: 1, lastSeen: latestTelemetry.isoTime });
+    });
+  }
+  sessions.forEach(s => {
+    (s.dtc_codes || []).forEach((code, idx) => {
+      const detail = (s.dtc_details && s.dtc_details[idx]) || catalog.resolveDtc(code, baseMake);
+      if (dtcMap.has(code)) {
+        const ex = dtcMap.get(code);
+        ex.occurrenceCount += 1;
+        if (!s.cleared) ex.cleared = false;
+      } else {
+        dtcMap.set(code, {
+          ...detail,
+          activeNow: false,
+          cleared: Boolean(s.cleared),
+          occurrenceCount: 1,
+          lastSeen: s.created_at
+        });
+      }
+    });
+  });
+
+  const aggregatedDtcs = Array.from(dtcMap.values());
+  const evaluation = evaluateVehicleChecks(liveSnap, aggregatedDtcs, sessions);
+  const catalogBrand = catalog.getBrandByIdOrName(baseMake);
+
+  const report = {
+    reportId: `RPT-${new Date().toISOString().slice(0,10).replace(/-/g,'')}-${Math.floor(1000 + Math.random() * 9000)}`,
+    generatedAt: new Date().toISOString(),
+    workshop: 'Inovaria OBD II Studio',
+    vehicle: {
+      vin: targetVin,
+      make: baseMake,
+      model: baseModel,
+      year: baseYear,
+      engine: baseEngine,
+      fuel: baseFuel,
+      power: vinDecoded?.vehicle?.power || '',
+      displacement: vinDecoded?.vehicle?.displacement || '',
+      transmission: vinDecoded?.vehicle?.transmission || '',
+      driveType: vinDecoded?.vehicle?.driveType || '',
+      bodyClass: vinDecoded?.vehicle?.bodyClass || '',
+      country: vinDecoded?.manufacturer?.country || catalogBrand?.country || '',
+      protocols: liveSnap?.proto || liveSnap?.protocol || vinDecoded?.obdProfile?.protocols || catalogBrand?.protocols || 'ISO 15765-4 CAN'
+    },
+    vinDetails: vinDecoded,
+    health: evaluation,
+    telemetrySnapshot: liveSnap ? {
+      capturedAt: liveSnap.isoTime || liveSnap.created_at,
+      source: liveSnap.source || liveSnap.conn_mode || 'Atelier',
+      rpm: liveSnap.rpm,
+      speed: liveSnap.speed,
+      temp: liveSnap.temp,
+      volt: liveSnap.volt,
+      load: liveSnap.load,
+      stft: liveSnap.stft,
+      ltft: liveSnap.ltft,
+      o2: liveSnap.o2,
+      maf: liveSnap.maf,
+      frp: liveSnap.frp,
+      oil_temp: liveSnap.oil_temp,
+      fuel_level: liveSnap.fuel_level
+    } : null,
+    dtcs: aggregatedDtcs,
+    sessions: sessions.slice(0, 25),
+    sessionsTotal: sessions.length,
+    maintenancePlan: vinDecoded?.maintenancePlan || buildMaintenancePlan({ fuelType: baseFuel, year: baseYear })
+  };
+
+  res.json({ success: true, data: report });
 });
 
 app.get('/api/dtc/:code', (req, res) => {

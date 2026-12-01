@@ -482,9 +482,12 @@ function isCommandFresh(cmd) {
 
 // ─── Mot de passe atelier (actions qui modifient l'état ou pilotent la voiture) ───
 // ADMIN_TOKEN se définit dans les variables d'environnement Render, jamais dans le dépôt.
-// En production sans ADMIN_TOKEN, ces actions sont refusées (sécurité par défaut).
+// En production / sur Render sans ADMIN_TOKEN, ces actions sont refusées (sécurité par défaut).
+// Render définit toujours RENDER=true, même si NODE_ENV n'est pas configuré.
 const ADMIN_TOKEN = String(process.env.ADMIN_TOKEN || '');
-const ADMIN_REQUIRED = Boolean(ADMIN_TOKEN) || process.env.NODE_ENV === 'production';
+const ADMIN_REQUIRED = Boolean(ADMIN_TOKEN) ||
+  process.env.NODE_ENV === 'production' ||
+  Boolean(process.env.RENDER);
 
 function adminTokenValid(provided) {
   if (!ADMIN_REQUIRED) return true;

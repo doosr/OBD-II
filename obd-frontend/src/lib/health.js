@@ -13,6 +13,20 @@ export const MONITOR_LABELS = {
   sys_air: 'Air secondaire'
 };
 
+// Diesel (allumage par compression) : les mêmes bits PID 01 désignent d'autres moniteurs
+export const MONITOR_LABELS_DIESEL = {
+  sys_mis: 'Allumage',
+  sys_cat: 'Catalyseur / SCR',
+  sys_o2: 'Capteur gaz échappement',
+  sys_egr: 'EGR / VVT',
+  sys_evap: 'Filtre à particules',
+  sys_air: 'Suralimentation'
+};
+
+export function monitorLabels(d) {
+  return d?.diesel ? MONITOR_LABELS_DIESEL : MONITOR_LABELS;
+}
+
 export function evaluateLiveHealth(d) {
   if (!d) return null;
 
@@ -114,7 +128,7 @@ export function evaluateLiveHealth(d) {
       system: 'Moniteurs OBD',
       status: 'warn',
       value: `${6 - incomplete.length}/6 prêts`,
-      detail: `Incomplets : ${incomplete.map((k) => MONITOR_LABELS[k]).join(', ')}`,
+      detail: `Incomplets : ${incomplete.map((k) => monitorLabels(d)[k]).join(', ')}`,
       penalty: pen
     });
   } else {

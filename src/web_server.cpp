@@ -849,7 +849,7 @@ async function fetchData() {
     arc('a-rpm',d.rpm/8000); arc('a-spd',d.speed/260); arc('a-tmp',d.temp/130);
     set('v-load',d.load+' %'); set('v-map',d.map+' kPa'); set('v-ign',d.ign+' °');
     set('v-maf',d.maf.toFixed(1)+' g/s'); set('v-o2',d.o2.toFixed(3)+' V');
-    set('v-frp',d.frp+' kPa'); set('v-stft',(d.stft>=0?'+':'')+d.stft.toFixed(1)+' %');
+    set('v-frp',d.frp+' bar'); set('v-stft',(d.stft>=0?'+':'')+d.stft.toFixed(1)+' %');
     set('v-ltft',(d.ltft>=0?'+':'')+d.ltft.toFixed(1)+' %'); set('v-tps',d.tps+' %');
     set('v-bat',d.volt.toFixed(2)+' V'); set('v-fl',d.fuel_level+' %'); set('v-amb',d.amb_temp+'°C');
     dot('d-load',d.load<80?'ok':d.load<95?'w':'e');
@@ -943,8 +943,8 @@ async function clearDTC() {
   if(!confirm('Effacer les codes défaut et enregistrer dans l\'historique ?')) return;
   try {
     const r = await fetch('/cleardtc');
-    if(r.ok) alert('✓ Codes effacés et session sauvegardée dans l\'historique');
-    else alert('✗ Erreur lors de l\'effacement');
+    const msg = await r.text();
+    alert((r.ok ? '✓ ' : '✗ ') + msg);
   } catch(e){alert('✗ Erreur: '+e.message);}
 }
 </script>
@@ -1119,16 +1119,15 @@ void OBDWebServer::_handleSetVehicle() {
 
 void OBDWebServer::_handleClearDTC() {
   _sendCorsHeaders();
-  // Enregistrer la session locale et cloud AVANT d'effacer
-  String ts = _buildTimestamp();
-  _history.record(_state, ts);
-  _cloud.pushDiagnostic(_state, ts);
-  _history.markCleared();
-  // Effacer les DTC dans l'état
-  _state.dtcJson = "[]";
+  if (!_clearHandler) {
+    _server.send(503, "text/plain", "Effacement indisponible");
+    return;
+  }
+  // L'historique est enregistré par le handler AVANT l'envoi du mode 04
+  String msg;
+  bool ok = _clearHandler(msg);
   broadcastState(_state);
-  Serial.println("[DTC] Codes effacés + session historique enregistrée localement et sur Supabase");
-  _server.send(200, "text/plain", "OK");
+  _server.send(ok ? 200 : 409, "text/plain", msg);
 }
 
 void OBDWebServer::_handleClearHistory() {
@@ -1145,7 +1144,26 @@ void OBDWebServer::_handleReboot() {
 
 // ─── Construire tableau DTC enrichi ───────────────────────────
 String OBDWebServer::_buildDtcArray() {
-  return _buildDtcArrayFrom(_state.dtcJson, _state.vehicle.make);
+  // Détail par calculateur : statut (confirmé / en attente / permanent), ECU, origine OBD ou UDS
+  String out = "[";
+  bool first = true;
+  for (const auto& d : _state.dtcDetails) {
+    DtcEntry e = parseDtcEntry(d.code, _state.vehicle.make);
+    if (!first) out += ",";
+    first = false;
+    char ftb[4];
+    snprintf(ftb, sizeof(ftb), "%02X", d.ftb);
+    out += "{\"code\":\"" + e.code + "\","
+           "\"desc\":\"" + e.description + "\","
+           "\"severity\":\"" + e.severity + "\","
+           "\"system\":\"" + e.system + "\","
+           "\"status\":\"" + d.status + "\","
+           "\"ecu\":\"" + d.ecu + "\","
+           "\"ecu_name\":\"" + d.ecuName + "\","
+           "\"origin\":\"" + d.origin + "\","
+           "\"ftb\":\"" + String(ftb) + "\"}";
+  }
+  return out + "]";
 }
 
 String OBDWebServer::_buildDtcArrayFrom(const String& dtcJson, const String& make) {
@@ -1206,11 +1224,17 @@ String OBDWebServer::_buildJson() {
   j += "\"fuel_level\":" + String(l.fuelLevel)       + ",";
   j += "\"amb_temp\":"  + String(l.ambientTemp)      + ",";
   j += "\"oil_temp\":"  + String(l.oilTemp)          + ",";
-  j += "\"frp\":"       + String(l.fuelRailPres)     + ",";
+  j += "\"frp\":"       + String(l.fuelRailPres / 100.0f, 1) + ",";   // kPa → bar
   j += "\"ff_rpm\":"    + String(f.rpm)              + ",";
   j += "\"ff_spd\":"    + String(f.speed)            + ",";
   j += "\"ff_tmp\":"    + String(f.temp)             + ",";
   j += "\"ff_load\":"   + String(f.load)             + ",";
+  j += "\"ff_dtc\":\""   + f.dtc + "\",";
+  j += "\"mil\":"       + String(_state.milOn ? "true" : "false") + ",";
+  j += "\"ecu_dtc_count\":" + String(_state.ecuDtcCount) + ",";
+  j += "\"ecus\":"      + String(_state.ecuCount) + ",";
+  j += "\"readiness_known\":" + String(_state.readinessKnown ? "true" : "false") + ",";
+  j += "\"diesel\":"    + String(s.diesel ? "true" : "false") + ",";
   j += "\"sys_mis\":"   + String(s.misfireOk ?"true":"false") + ",";
   j += "\"sys_cat\":"   + String(s.catalystOk?"true":"false") + ",";
   j += "\"sys_o2\":"    + String(s.o2Ok      ?"true":"false") + ",";

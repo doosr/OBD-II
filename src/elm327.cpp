@@ -26,20 +26,84 @@ String ELM327::send(const String& cmd, int timeout_ms) {
   _stream->println(cmd);
   String resp = "";
   unsigned long t = millis();
-  while (millis() - t < (unsigned long)timeout_ms) {
+  bool prompt = false;
+  while (millis() - t < (unsigned long)timeout_ms && !prompt) {
     while (_stream->available()) {
       char c = _stream->read();
-      if (c == '\n') {
-        resp += ' ';
+      if (c == '>') { prompt = true; break; }
+      if (c == '\r' || c == '\n') {
+        // L'ELM termine chaque ligne par '\r' (ATL0) : on garde un séparateur de ligne,
+        // sinon les réponses multi-lignes (plusieurs ECU, trames CAN longues) se collent.
+        if (resp.length() > 0 && resp[resp.length() - 1] != '\n') resp += '\n';
       } else if (c >= 32 && c <= 126) {
         resp += c;
       }
     }
-    if (resp.indexOf('>') >= 0) break;
-    yield();
+    if (!prompt) yield();
   }
   resp.trim();
   return resp;
+}
+
+// ─── En-têtes ON/OFF (ATH1 / ATH0) ───────────────────────────
+void ELM327::setHeaders(bool on) {
+  if (_headersOn == on) return;
+  send(on ? "ATH1" : "ATH0", 400);
+  _headersOn = on;
+}
+
+// ─── Requête multi-ECU (en-têtes ON) ─────────────────────────
+std::vector<obd::EcuMessage> ELM327::query(const String& cmd, int timeout_ms) {
+  setHeaders(true);
+  String raw = send(cmd, timeout_ms);
+  return obd::parseHeaderedResponse(std::string(raw.c_str()), _status.bus);
+}
+
+// ─── Extraction d'octets PID (en-têtes OFF) ──────────────────
+bool ELM327::pidBytes(const String& raw, uint8_t respMode, uint8_t pid, uint8_t* out, int n, int skip) {
+  // Seuls les jetons hexadécimaux de 2 caractères comptent ("NO DATA", "SEARCHING..." ignorés)
+  uint8_t tok[64];
+  int cnt = 0;
+  int i = 0;
+  const int len = raw.length();
+  while (i < len && cnt < 64) {
+    while (i < len && (raw[i] == ' ' || raw[i] == '\n')) i++;
+    int st = i;
+    while (i < len && raw[i] != ' ' && raw[i] != '\n') i++;
+    if (i - st == 2 && isxdigit(raw[st]) && isxdigit(raw[st + 1])) {
+      tok[cnt++] = (uint8_t)strtol(raw.substring(st, i).c_str(), nullptr, 16);
+    }
+  }
+  for (int k = 0; k + 1 < cnt; k++) {
+    if (tok[k] == respMode && tok[k + 1] == pid) {
+      int base = k + 2 + skip;
+      if (base + n > cnt) return false;
+      for (int j = 0; j < n; j++) out[j] = tok[base + j];
+      return true;
+    }
+  }
+  return false;
+}
+
+// ─── Numéro de protocole actif (ATDPN) ───────────────────────
+void ELM327::_detectProtocolNumber() {
+  String r = send("ATDPN", 600);
+  r.trim();
+  int num = 0;
+  // Réponse "6" ou "A6" (A = choisi automatiquement) : on garde le dernier chiffre hexadécimal
+  for (int i = r.length() - 1; i >= 0; i--) {
+    char c = r[i];
+    if (isxdigit(c)) {
+      num = (c <= '9') ? (c - '0') : (toupper(c) - 'A' + 10);
+      break;
+    }
+  }
+  _status.protoNum = num;
+  _status.bus = obd::busFromProtocolNumber(num);
+  Serial.printf("[ELM] Protocole n°%X → bus %s\n", num,
+    _status.bus == obd::Bus::CAN11 ? "CAN 11 bits" :
+    _status.bus == obd::Bus::CAN29 ? "CAN 29 bits" :
+    _status.bus == obd::Bus::KLINE ? "K-Line / J1850" : "inconnu");
 }
 
 // ─── Mesure de la tension batterie OBD (ATRV) ────────────────
@@ -87,6 +151,7 @@ int ELM327::parseByte(const String& raw, int byteOffset) {
 
 // ─── Lire un PID OBD ─────────────────────────────────────────
 String ELM327::readPID(const String& pid, int timeout_ms) {
+  setHeaders(false);
   return send(pid, timeout_ms);
 }
 
@@ -96,6 +161,7 @@ void ELM327::_configChip() {
   send("ATL0");   // LF off
   send("ATS1");   // Espaces ON
   send("ATH0");   // Headers off
+  _headersOn = false;
   send("ATKW0");  // Ignorer validation stricte des keywords ISO/KWP (indispensable Renault)
   send("ATAT1");  // Adaptive Timing ON
   send("ATST96"); // Timeout ~600ms
@@ -106,6 +172,8 @@ void ELM327::_releaseBus() {
   send("ATPC", 300);   // Protocol Close
   delay(200);
   send("ATE0", 200);
+  send("ATH0", 200);
+  _headersOn = false;
   _flush();
 }
 
@@ -150,24 +218,36 @@ bool ELM327::_tryBaud(int baud) {
 bool ELM327::_tryProtocol(const char* proto, const char* name) {
   Serial.printf("[%s] Essai %s (%s)...\n", getConnTypeName().c_str(), name, proto);
 
-  send(proto, 600);
-  delay(200);
-
-  bool isCAN   = (strncmp(proto, "ATSP6", 5) == 0) ||
-                 (strncmp(proto, "ATSP7", 5) == 0) ||
-                 (strncmp(proto, "ATSP8", 5) == 0);
+  bool isCAN29 = (strncmp(proto, "ATSP7", 5) == 0) || (strncmp(proto, "ATSP9", 5) == 0);
+  bool isCAN11 = (strncmp(proto, "ATSP6", 5) == 0) || (strncmp(proto, "ATSP8", 5) == 0);
   bool isKLine = (strncmp(proto, "ATSP3", 5) == 0) ||
                  (strncmp(proto, "ATSP4", 5) == 0) ||
                  (strncmp(proto, "ATSP5", 5) == 0);
   bool isAuto  = (strcmp(proto, "ATSP0") == 0);
 
-  // Pour K-Line, ciblage fonctionnel standard 33
+  // Un en-tête posé lors d'un essai précédent (ex : K-Line C0 33 F1) fausserait les essais CAN :
+  // on repart des valeurs par défaut de l'ELM pour la recherche automatique.
+  if (isAuto) {
+    send("ATD", 1000);
+    _configChip();
+  }
+
+  send(proto, 600);
+  delay(200);
+
+  if (isCAN11) {
+    send("ATSH 7DF", 300);           // requête fonctionnelle OBD 11 bits
+  } else if (isCAN29) {
+    send("ATCP 18", 300);            // priorité 29 bits
+    send("ATSH DB 33 F1", 300);      // requête fonctionnelle OBD 29 bits (18 DB 33 F1)
+  }
+
+  // En-tête fonctionnel OBD selon le protocole
+  // (ISO 9141-2 = 68 6A F1 ; KWP2000 = C0 33 F1 ; CAN = 7DF par défaut de l'ELM)
+  const char* klineHeader = (strncmp(proto, "ATSP3", 5) == 0) ? "ATSH 68 6A F1" : "ATSH C0 33 F1";
   if (isKLine) {
-    send("ATSH C0 33 F1", 300);
+    send(klineHeader, 300);
     delay(100);
-  } else {
-    // Pour CAN ou Auto, laisser le standard broadcast 7DF
-    send("ATH0", 200);
   }
 
   int to = isAuto ? 8000 : (isKLine ? 5000 : 3000);
@@ -180,7 +260,7 @@ bool ELM327::_tryProtocol(const char* proto, const char* name) {
     delay(500);
     send(proto, 600);
     delay(200);
-    if (isKLine) { send("ATSH C0 33 F1", 300); delay(100); }
+    if (isKLine) { send(klineHeader, 300); delay(100); }
     r = send("0100", to);
     Serial.printf("[%s] 0100 (retry) -> '%s'\n", getConnTypeName().c_str(), r.c_str());
   }
@@ -193,6 +273,7 @@ bool ELM327::_tryProtocol(const char* proto, const char* name) {
   if (ok) {
     _status.protocol = name;
     Serial.printf("[%s] ✓ Protocole connecté : %s\n", getConnTypeName().c_str(), name);
+    _detectProtocolNumber();
   } else {
     _releaseBus();
     yield();

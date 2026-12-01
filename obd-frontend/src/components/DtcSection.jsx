@@ -10,8 +10,14 @@ const FREEZE_FIELDS = [
   { ff: 'ff_load', live: 'load', label: 'Charge moteur', unit: '%' }
 ];
 
+const STATUS_LABELS = {
+  confirmed: { label: 'Confirmé', cls: 'error' },
+  pending: { label: 'En attente', cls: 'warn' },
+  permanent: { label: 'Permanent', cls: 'error' }
+};
+
 function FreezeFrameCard({ liveData }) {
-  const available = FREEZE_FIELDS.some((f) => Number(liveData?.[f.ff] || 0) !== 0);
+  const available = Boolean(liveData?.ff_dtc) || FREEZE_FIELDS.some((f) => Number(liveData?.[f.ff] || 0) !== 0);
   return (
     <div className="card">
       <div className="card-header">
@@ -25,8 +31,9 @@ function FreezeFrameCard({ liveData }) {
       ) : (
         <>
           <div style={{ fontSize: '0.78rem', color: 'var(--text2)', marginBottom: 10 }}>
-            État du moteur enregistré par le calculateur au moment où le défaut s’est déclenché. Comparez avec les valeurs
-            actuelles pour reproduire les conditions du défaut lors de l’essai routier.
+            État du moteur enregistré par le calculateur au moment où le défaut
+            {liveData.ff_dtc ? <> <strong className="mono" style={{ color: 'var(--orange)' }}>{liveData.ff_dtc}</strong></> : ''} s’est
+            déclenché. Comparez avec les valeurs actuelles pour reproduire les conditions du défaut lors de l’essai routier.
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table className="history-table">
@@ -112,11 +119,21 @@ export default function DtcSection({ liveData, activeVehicle, onSendCommand, onO
                       <span className="dtc-code">{d.code}</span>
                       <strong style={{ marginLeft: 10, fontSize: '0.9rem' }}>{d.desc}</strong>
                     </div>
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {STATUS_LABELS[d.status] && (
+                        <span className={`card-badge ${STATUS_LABELS[d.status].cls}`}>{STATUS_LABELS[d.status].label}</span>
+                      )}
                       <span className="card-badge warn">{d.system || 'OBD-II'}</span>
                       <span className={`card-badge ${sev === 'critical' ? 'error' : 'warn'}`}>{sev}</span>
                     </div>
                   </div>
+                  {(d.ecu_name || d.ecu) && (
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text3)', marginTop: 6 }}>
+                      Calculateur : {d.ecu_name || 'ECU'} {d.ecu && <span className="mono">({d.ecu})</span>}
+                      {d.origin === 'UDS' && ' · lecture constructeur (UDS)'}
+                      {d.ftb && d.ftb !== '00' && <span className="mono"> · sous-code {d.ftb}</span>}
+                    </div>
+                  )}
                   {(d.causes?.length > 0 || d.solutions?.length > 0) && (
                     <div
                       style={{

@@ -94,9 +94,16 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     const code = (typeof item === 'string' ? item : item?.code || '').toUpperCase().trim();
     if (!code) return null;
     const resolved = catalog.resolveDtc(code, vehicleMake);
+    const extra = (typeof item === 'object' && item) ? item : {};
     return {
       ...resolved,
-      desc: (typeof item === 'object' && item.desc && item.desc.length > 4) ? item.desc : resolved.desc
+      desc: (extra.desc && extra.desc.length > 4) ? extra.desc : resolved.desc,
+      // Détail envoyé par l'ESP32 : statut, calculateur, origine OBD / UDS
+      status: extra.status || 'confirmed',
+      ecu: extra.ecu || '',
+      ecu_name: extra.ecu_name || '',
+      origin: extra.origin || 'OBD',
+      ftb: extra.ftb || ''
     };
   }).filter(Boolean);
 
@@ -129,6 +136,11 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     ff_spd: Number(payload.ff_spd ?? 0),
     ff_tmp: Number(payload.ff_tmp ?? 0),
     ff_load: Number(payload.ff_load ?? 0),
+    ff_dtc: String(payload.ff_dtc || ''),
+    mil: Boolean(payload.mil),
+    diesel: Boolean(payload.diesel),
+    readiness_known: Boolean(payload.readiness_known),
+    ecus: Number(payload.ecus ?? 0),
     sys_mis: payload.sys_mis !== false,
     sys_cat: payload.sys_cat !== false,
     sys_o2: payload.sys_o2 !== false,
@@ -384,6 +396,10 @@ function generateSimTick() {
     oil_temp: temp + 6,
     ...sys,
     ...ff,
+    ff_dtc: dtc[0] || '',
+    mil: dtc.length > 0,
+    ecus: 1,
+    readiness_known: true,
     obd_ready: true,
     conn_mode: `Simulateur (${simState.scenario})`,
     proto: 'ISO 15765-4 CAN 11b/500k',
@@ -457,6 +473,12 @@ app.get('/api/info', (req, res) => {
   });
 });
 
+const COMMAND_TTL_MS = 2 * 60 * 1000;
+function isCommandFresh(cmd) {
+  const created = Date.parse(cmd?.createdAt || '') || Number(cmd?.id) || 0;
+  return Date.now() - created <= COMMAND_TTL_MS;
+}
+
 // 1. Endpoint d'ingestion pour le système OBD (ESP32, pont Python USB, etc.)
 app.post('/api/obd/ingest', (req, res) => {
   const providedSecret = req.headers['x-device-secret'] || req.body?.p_secret || req.body?.device_secret;
@@ -465,9 +487,15 @@ app.post('/api/obd/ingest', (req, res) => {
   }
 
   const frame = processIncomingFrame(req.body, req.body?.source || 'esp32');
-  // Dépiler les commandes en attente pour l'ESP32
-  const commandsToDeliver = store.pendingCommands.splice(0, store.pendingCommands.length);
-  if (commandsToDeliver.length > 0) saveStore(store);
+  // Dépiler les commandes en attente pour l'ESP32.
+  // Une commande plus vieille que COMMAND_TTL_MS est abandonnée : un effacement ou un
+  // redémarrage demandé il y a longtemps ne doit pas s'exécuter au prochain branchement.
+  const pending = store.pendingCommands.splice(0, store.pendingCommands.length);
+  const commandsToDeliver = pending.filter(isCommandFresh);
+  if (pending.length > 0) saveStore(store);
+  if (pending.length > commandsToDeliver.length) {
+    console.log(`[CMD] ${pending.length - commandsToDeliver.length} commande(s) périmée(s) ignorée(s)`);
+  }
 
   res.json({
     success: true,
@@ -631,7 +659,7 @@ app.post('/api/obd/commands', async (req, res) => {
 app.get('/api/obd/commands/pending', (req, res) => {
   const cmds = store.pendingCommands.splice(0, store.pendingCommands.length);
   if (cmds.length) saveStore(store);
-  res.json({ success: true, commands: cmds });
+  res.json({ success: true, commands: cmds.filter(isCommandFresh) });
 });
 
 // 6. Contrôle Pont ESP32 & Simulateur

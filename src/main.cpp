@@ -8,186 +8,248 @@
 #include "history.h"
 #include "elm327.h"
 #include "obd_reader.h"
+#include "dtc_scanner.h"
 #include "web_server.h"
 #include "cloud_push.h"
+#include "backend_push.h"
+#include <ArduinoJson.h>
 
 // ═══════════════════════════════════════════════════════════════
-//  main.cpp — Point d'entrée principal
-//  Projet : ESP32 + SparkFun OBD-II UART — Dashboard universel
+//  main.cpp — ESP32 + SparkFun OBD-II UART (STN1110) / ELM327
+//
+//  1. Connexion à la voiture (UART SparkFun ou dongle Bluetooth)
+//  2. Lecture des défauts sur tous les calculateurs (OBD + UDS)
+//  3. Données live, moniteurs, freeze frame, VIN
+//  4. Envoi : page web locale, WebSocket :81, backend Node, Supabase
 // ═══════════════════════════════════════════════════════════════
 
-// ─── Instances globales ───────────────────────────────────────
 HardwareSerial obdSerial(OBD_UART_NUM);
 ELM327         elm(obdSerial);
 OBDState       state;
 DiagHistory    history;
 CloudPush      cloud;
+BackendPush    backend;
 OBDReader      reader(elm);
+DtcScanner     scanner(elm);
 OBDWebServer   webServer(state, history, cloud);
 
-unsigned long lastPush = 0;
-unsigned long lastRead = 0;
+unsigned long lastPush     = 0;
+unsigned long lastRead     = 0;
 unsigned long lastObdRetry = 0;
-unsigned long lastDtcScan = 0;         // Rescan DTC périodique
-#define DTC_RESCAN_MS 60000UL          // 60 secondes entre chaque scan DTC complet
+unsigned long lastDtcScan  = 0;
+bool          dtcChanged   = false;   // force un envoi immédiat au backend
 
-// ─── Connexion WiFi (Mode Hybride : Client STA + Point d'Accès AP) ───
+static String uptimeStamp() {
+  unsigned long s = millis() / 1000;
+  char buf[32];
+  snprintf(buf, sizeof(buf), "Uptime %02lu:%02lu:%02lu", (s / 3600) % 24, (s / 60) % 60, s % 60);
+  return String(buf);
+}
+
+// ─── WiFi : client (box / téléphone) + point d'accès direct ──
 static void connectWiFi() {
-  // Mode combiné : se connecte à votre box/téléphone ET crée son propre Wi-Fi direct
   WiFi.mode(WIFI_AP_STA);
-
-  // 1. Création du Point d'accès Wi-Fi direct (IP fixe 192.168.4.1)
   WiFi.softAP("ESP32-OBD2", "12345678");
-
-  // 2. Connexion au réseau distant (téléphone OPPO ou box)
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  Serial.print("\n[WiFi] Connexion au réseau : ");
-  Serial.println(WIFI_SSID);
-
-  int tries = 0;
-  while (WiFi.status() != WL_CONNECTED && tries < 40) {
+  Serial.printf("\n[WiFi] Connexion à %s ", WIFI_SSID);
+  for (int i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) {
     delay(400);
-    Serial.print("■");
-    tries++;
-    yield();
+    Serial.print('.');
   }
+  if (MDNS.begin("esp32-obd")) MDNS.addService("http", "tcp", 80);
 
-  String ipSta = (WiFi.status() == WL_CONNECTED) ? WiFi.localIP().toString() : "Non connecté";
-  String ipAp  = WiFi.softAPIP().toString();
-
-  // 3. Démarrage mDNS pour accès via nom : http://esp32-obd.local
-  if (MDNS.begin("esp32-obd")) {
-    MDNS.addService("http", "tcp", 80);
-  }
-
-  Serial.println("\n");
-  Serial.println("╔════════════════════════════════════════════════════════════════════════╗");
-  Serial.println("║                ✓ ESP32 DISPONIBLE SUR 2 RESEAUX                        ║");
-  Serial.println("╠════════════════════════════════════════════════════════════════════════╣");
-  if (WiFi.status() == WL_CONNECTED) {
-    Serial.printf( "║  [Réseau %s]       : http://%-32s ║\n", WIFI_SSID, ipSta.c_str());
-  } else {
-    Serial.println("║  [Réseau distant]        : ✗ Échec de connexion (vérifier mot de passe)║");
-  }
-  Serial.println("║                                                                        ║");
-  Serial.printf( "║  ★ ACCÈS DIRECT GARANTI  : http://%-32s ║\n", ipAp.c_str());
-  Serial.println("║    1. Connectez votre PC/Tél au Wi-Fi : ESP32-OBD2                     ║");
-  Serial.println("║    2. Mot de passe Wi-Fi             : 12345678                        ║");
-  Serial.printf( "║    3. Ouvrez dans le navigateur      : http://%-24s ║\n", ipAp.c_str());
-  Serial.println("║                                                                        ║");
-  Serial.println("║  ★ OU PAR NOM D'HÔTE     : http://esp32-obd.local                      ║");
-  Serial.println("╚════════════════════════════════════════════════════════════════════════╝");
   Serial.println();
+  if (WiFi.status() == WL_CONNECTED) Serial.printf("[WiFi] ✓ Réseau : http://%s\n", WiFi.localIP().toString().c_str());
+  else                               Serial.println("[WiFi] ✗ Réseau distant indisponible");
+  Serial.printf("[WiFi] ✓ Accès direct : Wi-Fi \"ESP32-OBD2\" (12345678) → http://%s\n",
+                WiFi.softAPIP().toString().c_str());
+  Serial.println("[WiFi] ✓ Nom d'hôte : http://esp32-obd.local");
+  Serial.printf("[BACKEND] %s\n", backend.enabled() ? BACKEND_URL : "désactivé (BACKEND_URL vide dans config.h)");
+}
+
+// ─── Communication perdue (contact coupé, prise débranchée) ──
+static void onObdLost() {
+  Serial.println("[OBD] ✗ Communication perdue — reconnexion automatique");
+  state.obdReady = false;
+  state.ecuCount = 0;
+  lastObdRetry = millis();
+  dtcChanged = true;
+}
+
+// ─── Lecture complète des défauts + moniteurs ────────────────
+static void runDiagnosticScan(const char* reason) {
+  std::vector<DtcDetail> list;
+  if (!scanner.scan(list)) {
+    onObdLost();
+    return;
+  }
+
+  const String codes = DtcScanner::codesJson(list);
+  const bool changed = (codes != state.dtcJson);
+  state.dtcDetails = list;
+  state.dtcJson    = codes;
+
+  state.readinessKnown = reader.readReadiness(state.systems, state.milOn, state.ecuDtcCount);
+  if (!state.readinessKnown) reader.readSystemStatus(state.systems, state.dtcJson);
+
+  if (changed) {
+    dtcChanged = true;
+    if (list.empty()) {
+      state.freeze = FreezeFrame();
+    } else {
+      reader.readFreezeFrame(state.freeze);
+      history.record(state, String(reason) + " — " + uptimeStamp());
+      cloud.pushDiagnostic(state, reason);
+    }
+  }
+  webServer.broadcastState(state);
+}
+
+// ─── Première connexion à la voiture ─────────────────────────
+static void onObdConnected() {
+  state.protocol   = elm.status().protocol;
+  state.baud       = elm.status().baud;
+  state.elmVersion = elm.status().elmVersion;
+  state.connMode   = elm.getConnTypeName();
+  state.live.battVolt = elm.status().voltage;
+
+  state.ecuCount = scanner.discoverEcus();
+  reader.detectSupportedPids();
+  reader.readVIN(state.vehicle.vin);
+  state.dtcJson = "";                  // force la détection de "nouveaux défauts"
+  runDiagnosticScan("Connexion");
+  if (!state.obdReady) return;
+  lastDtcScan = millis();
+  if (state.dtcDetails.empty()) {
+    history.record(state, "Connexion — " + uptimeStamp());
+    cloud.pushDiagnostic(state, "Connexion");
+  }
+}
+
+// ─── Effacement réel (mode 04), appelé par la page web ou le backend ──
+static bool clearDtcs(String& message) {
+  if (!state.obdReady) {
+    message = "Véhicule non connecté";
+    return false;
+  }
+  // Trace avant effacement : les codes et le freeze frame vont disparaître
+  history.record(state, "Avant effacement — " + uptimeStamp());
+  cloud.pushDiagnostic(state, "Avant effacement");
+
+  const bool ok = scanner.clear(message);
+  if (ok) {
+    history.markCleared();
+    delay(500);
+    runDiagnosticScan("Après effacement");
+    lastDtcScan = millis();
+  }
+  return ok;
+}
+
+static void applyVehicle(const String& json) {
+  JsonDocument doc;
+  if (deserializeJson(doc, json) != DeserializationError::Ok) return;
+  if (doc["make"].is<const char*>())   state.vehicle.make     = doc["make"].as<String>();
+  if (doc["model"].is<const char*>())  state.vehicle.model    = doc["model"].as<String>();
+  if (doc["year"].is<const char*>())   state.vehicle.year     = doc["year"].as<String>();
+  if (doc["engine"].is<const char*>()) state.vehicle.engine   = doc["engine"].as<String>();
+  if (doc["fuel"].is<const char*>())   state.vehicle.fuelType = doc["fuel"].as<String>();
+  if (doc["cyl"].is<int>())            state.vehicle.cylinderCount = doc["cyl"].as<int>();
+  // Le VIN lu dans la voiture reste prioritaire sur celui saisi dans l'application
+  if (state.vehicle.vin.length() != 17 && doc["vin"].is<const char*>()) state.vehicle.vin = doc["vin"].as<String>();
+  Serial.printf("[VEH] %s %s %s\n", state.vehicle.make.c_str(), state.vehicle.model.c_str(), state.vehicle.year.c_str());
+}
+
+static void runBackendCommands(const std::vector<BackendCommand>& commands) {
+  for (const auto& c : commands) {
+    const String& cmd = c.action;
+    Serial.printf("[BACKEND] Commande reçue : %s\n", cmd.c_str());
+    if (cmd == "SET_VEHICLE") {
+      applyVehicle(c.payload);
+    } else if (cmd == "CLEAR_DTC") {
+      String msg;
+      clearDtcs(msg);
+    } else if (cmd == "RESCAN_DTC") {
+      if (state.obdReady) {
+        runDiagnosticScan("Rescan demandé");
+        lastDtcScan = millis();
+      }
+    } else if (cmd == "REBOOT") {
+      delay(200);
+      ESP.restart();
+    }
+  }
 }
 
 // ─── SETUP ───────────────────────────────────────────────────
 void setup() {
   Serial.begin(115200);
   delay(500);
-  Serial.println("\n========================================");
-  Serial.println("   ESP32 + SparkFun OBD-II UART");
-  Serial.println("   Dashboard diagnostics universel");
-  Serial.println("========================================");
+  Serial.println("\n=== ESP32 OBD-II — SparkFun OBD-II UART / ELM327 ===");
 
-  // 1. Initialisation UART OBD
-  obdSerial.begin(9600, SERIAL_8N1, OBD_RX_PIN, OBD_TX_PIN);
-  delay(300);
-
-  // 2. Init ELM327 (Bluetooth direct vers 01:23:45:67:89:BA avec fallback UART)
-  state.connMode = elm.getConnTypeName();
-  state.obdReady = elm.begin(OBD_ACTIVE_MODE);
-  state.live.battVolt = elm.status().voltage;
-
-  if (state.obdReady) {
-    state.protocol   = elm.status().protocol;
-    state.baud       = elm.status().baud;
-    state.elmVersion = elm.status().elmVersion;
-    state.connMode   = elm.getConnTypeName();
-
-    // 3. Lecture DTC initiale
-    reader.readDTC(state.dtcJson);
-    // 4. Lecture du numéro de châssis VIN (Mode 09)
-    reader.readVIN(state.vehicle.vin);
-    // 5. Statut systèmes depuis DTC
-    reader.readSystemStatus(state.systems, state.dtcJson);
-    // 6. Freeze Frame
-    reader.readFreezeFrame(state.freeze);
-  }
-
-  // Profil véhicule par défaut (peut être modifié via /setup)
-  state.vehicle.make  = "Inconnu";
-  state.vehicle.model = "Inconnu";
-  state.vehicle.year  = "—";
+  state.vehicle.make   = "Inconnu";
+  state.vehicle.model  = "Inconnu";
+  state.vehicle.year   = "—";
   state.vehicle.engine = "—";
 
-  // 6. WiFi (Hybride STA + AP)
+  // WiFi + page web d'abord : l'interface répond pendant la recherche de la voiture
   connectWiFi();
-
-  // 7. Serveur HTTP
+  webServer.setClearHandler(clearDtcs);
+  scanner.setUdsEnabled(OBD_UDS_SCAN != 0);
   webServer.begin();
 
-  Serial.println("============================================================");
-  Serial.printf("[INFO] 🌐 Dashboard (Réseau) : http://%s\n", WiFi.localIP().toString().c_str());
-  Serial.printf("[INFO] 🌐 Dashboard (Direct) : http://%s\n", WiFi.softAPIP().toString().c_str());
-  Serial.println("[INFO] 🌐 Dashboard (Nom)    : http://esp32-obd.local");
-  Serial.println("============================================================");
+  obdSerial.begin(9600, SERIAL_8N1, OBD_RX_PIN, OBD_TX_PIN);
+  delay(300);
+  state.obdReady = elm.begin(OBD_ACTIVE_MODE);
+  state.connMode = elm.getConnTypeName();
+  state.live.battVolt = elm.status().voltage;
+  if (state.obdReady) onObdConnected();
+  lastObdRetry = millis();
 }
 
 // ─── LOOP ────────────────────────────────────────────────────
 void loop() {
-  // Serveur HTTP (toujours prioritaire pour répondre vite)
   webServer.handle();
+  const unsigned long now = millis();
 
-  // Si l'OBD n'est pas encore prêt (ex: contact voiture mis après allumage de l'ESP32)
-  if (!state.obdReady && (millis() - lastObdRetry >= 5000)) {
-    lastObdRetry = millis();
-
+  // Reconnexion (contact mis après le démarrage de l'ESP32, prise rebranchée…)
+  if (!state.obdReady && now - lastObdRetry >= 5000) {
+    lastObdRetry = now;
     state.obdReady = elm.retryConnection();
     state.connMode = elm.getConnTypeName();
     state.live.battVolt = elm.status().voltage;
+    if (state.obdReady) onObdConnected();
+    webServer.broadcastState(state);
+  }
 
-    if (state.obdReady) {
-      state.protocol   = elm.status().protocol;
-      state.baud       = elm.status().baud;
-      state.elmVersion = elm.status().elmVersion;
-      state.connMode   = elm.getConnTypeName();
-      state.live.battVolt = elm.status().voltage;
-      
-      // Lecture immédiate des DTC dès détection de la voiture
-      reader.readDTC(state.dtcJson);
-      reader.readVIN(state.vehicle.vin);
-      reader.readSystemStatus(state.systems, state.dtcJson);
-      reader.readFreezeFrame(state.freeze);
-      history.record(state, "Connexion");
-      cloud.pushDiagnostic(state, "Connexion");
-      webServer.broadcastState(state);
-    } else {
-      webServer.broadcastState(state);
+  // Données live
+  if (state.obdReady && now - lastRead >= LIVE_REFRESH_MS) {
+    lastRead = now;
+    reader.readLiveData(state.live);
+    webServer.broadcastState(state);
+  }
+
+  // Relecture complète des défauts
+  if (state.obdReady && now - lastDtcScan >= DTC_RESCAN_MS) {
+    lastDtcScan = now;
+    runDiagnosticScan("Nouveaux défauts");
+  }
+
+  // Envoi au backend Node (+ commandes en retour)
+  const unsigned long interval = state.obdReady ? BACKEND_PUSH_MS : BACKEND_IDLE_PUSH_MS;
+  if (backend.due(dtcChanged, interval)) {
+    std::vector<BackendCommand> commands;
+    if (backend.push(webServer.stateJson(), commands)) {
+      dtcChanged = false;
+      runBackendCommands(commands);
     }
   }
 
-  // Lecture données OBD en direct (cadencée toutes les 1500ms pour ne pas saturer l'UART)
-  if (state.obdReady && (millis() - lastRead >= LIVE_REFRESH_MS)) {
-    lastRead = millis();
-    reader.readLiveData(state.live);
-    reader.readSystemStatus(state.systems, state.dtcJson);
-    webServer.broadcastState(state);
-  }
-
-  // ─── Rescan DTC toutes les 10s (détecte les pannes en temps réel) ───
-  if (state.obdReady && (millis() - lastDtcScan >= DTC_RESCAN_MS)) {
-    lastDtcScan = millis();
-    reader.readDTC(state.dtcJson);
-    reader.readSystemStatus(state.systems, state.dtcJson);
-    webServer.broadcastState(state);
-  }
-
-  // Push cloud Supabase toutes les PUSH_INTERVAL_MS
-  if (millis() - lastPush >= PUSH_INTERVAL_MS) {
-    lastPush = millis();
+  // Supabase (historique cloud direct)
+  if (now - lastPush >= PUSH_INTERVAL_MS) {
+    lastPush = now;
     cloud.push(state);
   }
 
-  yield();
   delay(2);
 }

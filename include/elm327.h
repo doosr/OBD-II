@@ -2,7 +2,9 @@
 #include <Arduino.h>
 #include <HardwareSerial.h>
 #include <BluetoothSerial.h>
+#include <vector>
 #include "config.h"
+#include "obd_parse.h"
 
 // ═══════════════════════════════════════════════════════════════
 //  elm327.h — Driver Hybride Bluetooth (Dongle) & UART (SparkFun)
@@ -21,6 +23,8 @@ struct ElmStatus {
   String      elmVersion = "—";
   float       voltage    = 0.0f;
   String      deviceInfo = "—";
+  int         protoNum   = 0;               // ATDPN : 1…9 (A = auto)
+  obd::Bus    bus        = obd::Bus::UNKNOWN;
 };
 
 class ELM327 {
@@ -51,8 +55,21 @@ public:
   // Parser un octet de données depuis la réponse "41 XX A B ..."
   int parseByte(const String& raw, int byteOffset);
 
-  // Lire un PID (retourne la réponse brute)
+  // Lire un PID (retourne la réponse brute, en-têtes OFF)
   String readPID(const String& pid, int timeout_ms = 700);
+
+  // Extraire n octets de données d'une réponse "<mode+0x40> <pid> [skip…] A B C…" (en-têtes OFF).
+  // Ex : mode 01 PID 0C → cherche "41 0C" ; mode 02 → skip=1 pour sauter le n° de trame.
+  bool pidBytes(const String& raw, uint8_t respMode, uint8_t pid, uint8_t* out, int n, int skip = 0);
+
+  // Envoyer une requête avec en-têtes ON et découper la réponse par calculateur
+  std::vector<obd::EcuMessage> query(const String& cmd, int timeout_ms = 1500);
+
+  // Activer / désactiver l'affichage des en-têtes (ATH1 / ATH0), sans commande inutile
+  void setHeaders(bool on);
+
+  obd::Bus bus() const { return _status.bus; }
+  bool isCan() const { return _status.bus == obd::Bus::CAN11 || _status.bus == obd::Bus::CAN29; }
 
   const ElmStatus& status() const { return _status; }
   ObdConnType getConnType() const { return _status.connType; }
@@ -64,10 +81,12 @@ private:
   Stream*         _stream = nullptr;
   ElmStatus       _status;
   bool            _btStarted = false;
+  bool            _headersOn = false;
 
   bool _tryBaud(int baud);
   bool _tryProtocol(const char* proto, const char* name);
   void _flush();
   void _configChip();
   void _releaseBus();
+  void _detectProtocolNumber();
 };

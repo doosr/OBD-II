@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <WebServer.h>
 #include <WebSocketsServer.h>
+#include <functional>
 #include "obd_data.h"
 #include "history.h"
 #include "cloud_push.h"
@@ -22,12 +23,19 @@ public:
   void broadcastState(const OBDState& state);
   void handleWs();
 
+  // JSON complet de l'état (servi sur /data, poussé vers le backend)
+  String stateJson() { return _buildJson(); }
+
+  // Effacement réel des DTC (mode 04) fourni par main.cpp : renvoie true si le calculateur accepte
+  void setClearHandler(std::function<bool(String&)> fn) { _clearHandler = fn; }
+
 private:
   WebServer         _server;
   WebSocketsServer  _ws;
   OBDState&         _state;
   DiagHistory&      _history;
   CloudPush&        _cloud;
+  std::function<bool(String&)> _clearHandler;
 
   void _handleRoot();
   void _handleSetupPage();

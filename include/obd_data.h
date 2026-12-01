@@ -1,5 +1,6 @@
 #pragma once
 #include <Arduino.h>
+#include <vector>
 
 // ═══════════════════════════════════════════════════════════════
 //  obd_data.h — Structures de données OBD-II
@@ -26,10 +27,12 @@ struct LiveData {
 };
 
 struct FreezeFrame {
-  int rpm   = 0;
-  int speed = 0;
-  int temp  = 0;
-  int load  = 0;
+  int    rpm   = 0;
+  int    speed = 0;
+  int    temp  = 0;
+  int    load  = 0;
+  String dtc;        // code qui a déclenché l'enregistrement (mode 02 PID 02)
+  bool   valid = false;
 };
 
 struct SystemStatus {
@@ -39,6 +42,17 @@ struct SystemStatus {
   bool egrOk      = true;
   bool evapOk     = true;
   bool airOk      = true;
+  bool diesel     = false;  // allumage par compression : les moniteurs n'ont pas le même sens
+};
+
+// Défaut lu sur le véhicule, avec son origine
+struct DtcDetail {
+  String  code;          // "P0133"
+  String  status;        // "confirmed" | "pending" | "permanent"
+  String  ecu;           // "7E8", "18DAF110", "10"
+  String  ecuName;       // "Moteur", "Boîte de vitesses", "Calculateur 7EA"
+  String  origin;        // "OBD" (modes 03/07/0A) | "UDS" (service 0x19)
+  uint8_t ftb = 0;       // UDS Failure Type Byte (0 si OBD)
 };
 
 struct DtcEntry {
@@ -65,7 +79,12 @@ struct OBDState {
   FreezeFrame   freeze;
   SystemStatus  systems;
   VehicleProfile vehicle;
-  String        dtcJson    = "[]";   // JSON array des codes bruts
+  String        dtcJson    = "[]";   // JSON array des codes bruts (historique, cloud)
+  std::vector<DtcDetail> dtcDetails; // détail par code : statut, calculateur, source
+  bool          milOn      = false;  // voyant moteur allumé (mode 01 PID 01)
+  int           ecuDtcCount = 0;     // nb de DTC annoncés par le calculateur (PID 01)
+  int           ecuCount   = 0;      // nb de calculateurs OBD qui répondent
+  bool          readinessKnown = false;
   bool          obdReady   = false;
   String        protocol   = "—";
   int           baud       = 0;

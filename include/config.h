@@ -14,6 +14,18 @@
 #define DEVICE_SECRET   "dd3694e3-458d-49ad-adba-989c8268cbd7"
 #define PUSH_INTERVAL_MS 30000UL
 
+// ── Backend Inovaria (obd-backend : Render ou PC) ─────────────
+// URL de base du backend Node, sans "/" final. Exemples :
+//   "https://<votre-service>.onrender.com"   ou   "http://192.168.1.20:3001"
+// Laisser "" pour désactiver l'envoi direct (le pont PC esp32_bridge.js reste utilisable).
+#define BACKEND_URL           "https://obd-pro-backend.onrender.com"
+#define BACKEND_PUSH_MS       2000UL    // cadence d'envoi quand la voiture est connectée
+#define BACKEND_IDLE_PUSH_MS  10000UL   // cadence quand la voiture n'est pas connectée
+
+// ── Lecture des défauts ───────────────────────────────────────
+#define DTC_RESCAN_MS   30000UL   // relecture complète des défauts
+#define OBD_UDS_SCAN    1         // 1 = lire aussi les codes constructeur (UDS 0x19) sur CAN
+
 // ── Mode de connexion OBD (UART ou Bluetooth) ─────────────────
 #define OBD_MODE_UART       0   // Carte SparkFun OBD-II UART (pins 16/17)
 #define OBD_MODE_BT         1   // Dongle ELM327 Bluetooth (bleu ou noir)

@@ -1,372 +1,195 @@
 #include "obd_reader.h"
-#include "dtc_lookup.h"
 #include "config.h"
-#include <vector>
 
 // ═══════════════════════════════════════════════════════════════
-//  obd_reader.cpp — Lecture des PIDs OBD-II via ELM327
+//  obd_reader.cpp — Données live, moniteurs, freeze frame, VIN
 // ═══════════════════════════════════════════════════════════════
 
 OBDReader::OBDReader(ELM327& elm) : _elm(elm) {}
 
-// ─── Lecture RPM (PID 010C) ───────────────────────────────────
-void OBDReader::_readRpm(LiveData& d) {
-  String r = _elm.readPID("010C", 800);
-  int A = _elm.parseByte(r, 0), B = _elm.parseByte(r, 1);
-  if (A >= 0 && B >= 0) d.rpm = ((A * 256) + B) / 4;
-  Serial.printf("[PID 010C RPM] '%s' ➔ %d tr/min\n", r.c_str(), d.rpm);
+// ─── PID supportés ───────────────────────────────────────────
+bool OBDReader::isSupported(uint8_t pid) const {
+  if (!_pidsKnown) return true;          // inconnu : on tente tout (comportement d'origine)
+  if (pid == 0 || pid > 0x60) return true;
+  return (_supported[pid >> 3] >> (pid & 7)) & 1;
 }
 
-// ─── Lecture Vitesse (PID 010D) ───────────────────────────────
-void OBDReader::_readSpeed(LiveData& d) {
-  String r = _elm.readPID("010D", 800);
-  int A = _elm.parseByte(r, 0);
-  if (A >= 0) d.speed = A;
-  Serial.printf("[PID 010D Vitesse] '%s' ➔ %d km/h\n", r.c_str(), d.speed);
-}
+void OBDReader::detectSupportedPids() {
+  memset(_supported, 0, sizeof(_supported));
+  _pidsKnown = false;
 
-// ─── Température liquide (PID 0105) ──────────────────────────
-void OBDReader::_readCoolant(LiveData& d) {
-  String r = _elm.readPID("0105", 800);
-  int A = _elm.parseByte(r, 0);
-  if (A >= 0) d.coolantTemp = A - 40;
-  Serial.printf("[PID 0105 Eau] '%s' ➔ %d °C\n", r.c_str(), d.coolantTemp);
-}
-
-// ─── Charge moteur (PID 0104) ─────────────────────────────────
-void OBDReader::_readLoad(LiveData& d) {
-  String r = _elm.readPID("0104");
-  int A = _elm.parseByte(r, 0);
-  if (A >= 0) d.engineLoad = (A * 100) / 255;
-}
-
-// ─── Papillon (PID 0111) ──────────────────────────────────────
-void OBDReader::_readThrottle(LiveData& d) {
-  String r = _elm.readPID("0111");
-  int A = _elm.parseByte(r, 0);
-  if (A >= 0) d.throttle = (A * 100) / 255;
-}
-
-// ─── Pression admission MAP (PID 010B) ───────────────────────
-void OBDReader::_readMap(LiveData& d) {
-  String r = _elm.readPID("010B");
-  int A = _elm.parseByte(r, 0);
-  if (A >= 0) d.mapKpa = A;
-}
-
-// ─── Avance allumage (PID 010E) ───────────────────────────────
-void OBDReader::_readTiming(LiveData& d) {
-  String r = _elm.readPID("010E");
-  int A = _elm.parseByte(r, 0);
-  if (A >= 0) d.ignTiming = (A / 2) - 64;
-}
-
-// ─── STFT banque 1 (PID 0106) ─────────────────────────────────
-void OBDReader::_readStft(LiveData& d) {
-  String r = _elm.readPID("0106");
-  int A = _elm.parseByte(r, 0);
-  if (A >= 0) d.stft = ((A - 128) * 100.0f) / 128.0f;
-}
-
-// ─── LTFT banque 1 (PID 0107) ─────────────────────────────────
-void OBDReader::_readLtft(LiveData& d) {
-  String r = _elm.readPID("0107");
-  int A = _elm.parseByte(r, 0);
-  if (A >= 0) d.ltft = ((A - 128) * 100.0f) / 128.0f;
-}
-
-// ─── Sonde O2 banque 1 sonde 1 (PID 0114) ───────────────────
-void OBDReader::_readO2(LiveData& d) {
-  String r = _elm.readPID("0114");
-  int A = _elm.parseByte(r, 0);
-  if (A >= 0) d.o2Voltage = A * 0.005f;
-}
-
-// ─── Tension batterie véhicule (ATRV direct + PID 0142) ──────
-void OBDReader::_readBattery(LiveData& d) {
-  float v = _elm.readVoltage();
-  if (v > 2.0f) {
-    d.battVolt = v;
-    return;
-  }
-  String r = _elm.readPID("0142");
-  int A = _elm.parseByte(r, 0), B = _elm.parseByte(r, 1);
-  if (A >= 0 && B >= 0) d.battVolt = ((A * 256) + B) / 1000.0f;
-}
-
-// ─── MAF grammes/sec (PID 0110) ───────────────────────────────
-void OBDReader::_readMaf(LiveData& d) {
-  String r = _elm.readPID("0110");
-  int A = _elm.parseByte(r, 0), B = _elm.parseByte(r, 1);
-  if (A >= 0 && B >= 0) d.mafGrams = ((A * 256) + B) / 100.0f;
-}
-
-// ─── Niveau carburant (PID 012F) ─────────────────────────────
-void OBDReader::_readFuelLevel(LiveData& d) {
-  String r = _elm.readPID("012F");
-  int A = _elm.parseByte(r, 0);
-  if (A >= 0) d.fuelLevel = (A * 100) / 255;
-}
-
-// ─── Température ambiante (PID 0146) ─────────────────────────
-void OBDReader::_readAmbientTemp(LiveData& d) {
-  String r = _elm.readPID("0146");
-  int A = _elm.parseByte(r, 0);
-  if (A >= 0) d.ambientTemp = A - 40;
-}
-
-// ─── Température huile (PID 015C) ─────────────────────────────
-void OBDReader::_readOilTemp(LiveData& d) {
-  String r = _elm.readPID("015C");
-  int A = _elm.parseByte(r, 0);
-  if (A >= 0) d.oilTemp = A - 40;
-}
-
-// ─── Pression rail carburant (PID 0122 en kPa × 0.079) ───────
-void OBDReader::_readFuelRailPres(LiveData& d) {
-  String r = _elm.readPID("0122");
-  int A = _elm.parseByte(r, 0), B = _elm.parseByte(r, 1);
-  if (A >= 0 && B >= 0) d.fuelRailPres = ((A * 256) + B) * 10 / 128;
-}
-
-// ─── Lire toutes les données live ────────────────────────────
-void OBDReader::readLiveData(LiveData& out) {
-  _readRpm(out);
-  _readSpeed(out);
-  _readCoolant(out);
-  _readLoad(out);
-  _readThrottle(out);
-  _readMap(out);
-  _readTiming(out);
-  _readStft(out);
-  _readLtft(out);
-  _readO2(out);
-  _readBattery(out);
-  _readMaf(out);
-  _readFuelLevel(out);
-  _readAmbientTemp(out);
-  _readOilTemp(out);
-  _readFuelRailPres(out);
-
-  Serial.printf("[OBD LIVE] RPM=%d | SPD=%d | TMP=%d°C | BAT=%.2fV | LOAD=%d%% | MAP=%d | O2=%.2fV\n",
-    out.rpm, out.speed, out.coolantTemp, out.battVolt, out.engineLoad, out.mapKpa, out.o2Voltage);
-}
-
-// ─── Parser universel de réponses DTC (Mode 03, 07, 0A) ───────
-static void parseDtcBytes(const String& raw, const String& expectedHeader, std::vector<String>& foundCodes) {
-  int idx = raw.indexOf(expectedHeader);
-  if (idx < 0) return;
-
-  String remainder = raw.substring(idx + expectedHeader.length());
-  remainder.trim();
-  int countSpacePos = remainder.indexOf(' ');
-  String data;
-  if (countSpacePos < 0) {
-    // Cas type "43 00" ou "47 00" : aucun code
-    return;
-  }
-  String countByte = remainder.substring(0, countSpacePos);
-  countByte.trim();
-  if (countByte == "00") return;
-
-  data = remainder.substring(countSpacePos + 1);
-  data.trim();
-
-  // Nettoyage multi-trames CAN (en-têtes "1:", "2:", retours chariot, prompts)
-  data.replace("\r", " ");
-  data.replace("\n", " ");
-  data.replace(">", " ");
-  data.replace(":", " ");
-
-  // Extraction de tous les octets hexadécimaux
-  std::vector<uint8_t> bytes;
-  int pos = 0;
-  while (pos < data.length()) {
-    while (pos < data.length() && isWhitespace(data.charAt(pos))) pos++;
-    if (pos >= data.length()) break;
-    int end = pos;
-    while (end < data.length() && !isWhitespace(data.charAt(end))) end++;
-    String tok = data.substring(pos, end);
-    pos = end;
-
-    if (tok.length() == 2 && isxdigit(tok.charAt(0)) && isxdigit(tok.charAt(1))) {
-      bytes.push_back((uint8_t)strtol(tok.c_str(), nullptr, 16));
-    }
-  }
-
-  // Décodage des paires d'octets selon norme SAE J1979
-  for (size_t i = 0; i + 1 < bytes.size(); i += 2) {
-    uint8_t byteA = bytes[i];
-    uint8_t byteB = bytes[i + 1];
-    if (byteA == 0 && byteB == 0) continue;
-
-    char typeChar;
-    switch ((byteA >> 6) & 0x03) {
-      case 0:  typeChar = 'P'; break;
-      case 1:  typeChar = 'C'; break;
-      case 2:  typeChar = 'B'; break;
-      default: typeChar = 'U'; break;
-    }
-    uint8_t d1 = (byteA >> 4) & 0x03;
-    uint8_t d2 = byteA & 0x0F;
-    uint8_t d3 = (byteB >> 4) & 0x0F;
-    uint8_t d4 = byteB & 0x0F;
-    char dtcStr[8];
-    snprintf(dtcStr, sizeof(dtcStr), "%c%X%X%X%X", typeChar, d1, d2, d3, d4);
-    String codeStr(dtcStr);
-
-    bool exists = false;
-    for (const auto& c : foundCodes) {
-      if (c.equalsIgnoreCase(codeStr)) { exists = true; break; }
-    }
-    if (!exists) {
-      foundCodes.push_back(codeStr);
-    }
-  }
-}
-
-// ─── Lire les DTC (Mode 03 Confirmés + Mode 07 Fugitifs/Débranchés + Mode 0A Permanents) ───
-void OBDReader::readDTC(String& dtcJsonOut) {
-  Serial.println("\n[DTC] ─── Interrogation du calculateur (Mode 03 + Mode 07 + Mode 0A) ───");
-
-  std::vector<String> allCodes;
-
-  // 1. Mode 03 : Codes confirmés
-  String raw03 = _elm.send("03", ELM_DTC_TIMEOUT_MS);
-  Serial.println("[DTC Mode 03 Confirmés] : '" + raw03 + "'");
-  parseDtcBytes(raw03, "43", allCodes);
-
-  // 2. Mode 07 : Codes fugitifs / en attente (DÉTECTION IMMÉDIATE CAPTEUR DÉBRANCHÉ !)
-  String raw07 = _elm.send("07", ELM_DTC_TIMEOUT_MS);
-  Serial.println("[DTC Mode 07 En attente]: '" + raw07 + "'");
-  parseDtcBytes(raw07, "47", allCodes);
-
-  // 3. Mode 0A : Codes permanents
-  String raw0A = _elm.send("0A", ELM_DTC_TIMEOUT_MS);
-  Serial.println("[DTC Mode 0A Permanent] : '" + raw0A + "'");
-  parseDtcBytes(raw0A, "4A", allCodes);
-
-  dtcJsonOut = "[";
-  if (allCodes.empty()) {
-    dtcJsonOut += "]";
-    Serial.println("\n╔════════════════════════════════════════════════════════════╗");
-    Serial.println("║          ✓ AUCUN CODE DÉFAUT TROUVÉ (Véhicule Sain)        ║");
-    Serial.println("╚════════════════════════════════════════════════════════════╝\n");
-    return;
-  }
-
-  Serial.println("\n╔════════════════════════════════════════════════════════════╗");
-  Serial.println("║                🚨 CODES DÉFAUTS TROUVÉS (DTC)              ║");
-  Serial.println("╠════════════════════════════════════════════════════════════╣");
-
-  for (size_t i = 0; i < allCodes.size(); i++) {
-    if (i > 0) dtcJsonOut += ",";
-    dtcJsonOut += "\"" + allCodes[i] + "\"";
-
-    DtcEntry entry = parseDtcEntry(allCodes[i]);
-    Serial.printf( "║  🔴 CODE %-2d      : %-37s ║\n", (int)(i + 1), allCodes[i].c_str());
-    Serial.printf( "║  📖 Définition    : %-37s ║\n", entry.description.c_str());
-    Serial.printf( "║  ⚠️  Gravité       : %-37s ║\n", entry.severity.c_str());
-    Serial.printf( "║  🔧 Système       : %-37s ║\n", entry.system.c_str());
-    Serial.println("╟────────────────────────────────────────────────────────────╢");
-  }
-
-  Serial.println("╚════════════════════════════════════════════════════════════╝\n");
-  dtcJsonOut += "]";
-  Serial.println("[DTC] JSON exporté: " + dtcJsonOut);
-}
-
-// ─── Lire le VIN (numéro de châssis - Mode 09 PID 02) ────────
-void OBDReader::readVIN(String& vinOut) {
-  Serial.println("\n[VIN] ─── Lecture du numéro de châssis (Mode 09 PID 02) ───");
-  String raw = _elm.send("0902", 3000);
-  Serial.println("[VIN] Réponse brute : '" + raw + "'");
-
-  String clean = raw;
-  clean.replace("\r", " ");
-  clean.replace("\n", " ");
-  clean.replace(">", " ");
-  clean.replace(":", " ");
-
-  // Parser les octets hexadécimaux et convertir en caractères ASCII
-  String vinChars = "";
-  int pos = 0;
-  while (pos < clean.length()) {
-    while (pos < clean.length() && isWhitespace(clean.charAt(pos))) pos++;
-    if (pos >= clean.length()) break;
-    int end = pos;
-    while (end < clean.length() && !isWhitespace(clean.charAt(end))) end++;
-    String tok = clean.substring(pos, end);
-    pos = end;
-
-    if (tok.length() == 2 && isxdigit(tok.charAt(0)) && isxdigit(tok.charAt(1))) {
-      char c = (char)strtol(tok.c_str(), nullptr, 16);
-      // Un caractère VIN valide est alphanumérique (sauf I, O, Q)
-      if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z')) {
-        // Ignorer les octets de protocole OBD 49 et 02
-        if (tok != "49" && tok != "02") {
-          vinChars += c;
+  // Chaque réponse 41 XX A B C D indique les 32 PID suivants ; on fusionne tous les calculateurs
+  for (uint8_t base = 0x00; base <= 0x40; base += 0x20) {
+    if (base != 0 && !isSupported(base)) break;   // PID 20 / 40 = "page suivante disponible"
+    char cmd[6];
+    snprintf(cmd, sizeof(cmd), "01%02X", base);
+    auto msgs = _elm.query(cmd, base == 0 ? 4000 : 1500);
+    bool any = false;
+    for (const auto& m : msgs) {
+      if (m.data.size() < 6 || m.data[0] != 0x41 || m.data[1] != base) continue;
+      any = true;
+      for (int bit = 0; bit < 32; bit++) {
+        if ((m.data[2 + bit / 8] >> (7 - (bit % 8))) & 1) {
+          uint8_t pid = base + 1 + bit;
+          if (pid <= 0x60) _supported[pid >> 3] |= (1 << (pid & 7));
         }
       }
     }
+    if (base == 0) {
+      if (!any) break;     // réponse illisible : on garde "tout supporté"
+      _pidsKnown = true;
+    }
+  }
+  _elm.setHeaders(false);
+
+  if (_pidsKnown) {
+    Serial.print("[PID] Supportés :");
+    for (int p = 1; p <= 0x60; p++) if (isSupported(p)) Serial.printf(" %02X", p);
+    Serial.println();
+  } else {
+    Serial.println("[PID] Liste des PID supportés indisponible — interrogation de tous les PID");
+  }
+}
+
+bool OBDReader::_pid(uint8_t pid, uint8_t* out, int n, int timeout_ms) {
+  if (!isSupported(pid)) return false;
+  char cmd[6];
+  snprintf(cmd, sizeof(cmd), "01%02X", pid);
+  String r = _elm.readPID(cmd, timeout_ms);
+  return _elm.pidBytes(r, 0x41, pid, out, n);
+}
+
+// ─── Données live ────────────────────────────────────────────
+void OBDReader::readLiveData(LiveData& d) {
+  uint8_t b[4];
+
+  if (_pid(0x0C, b, 2)) d.rpm         = ((b[0] * 256) + b[1]) / 4;
+  if (_pid(0x0D, b, 1)) d.speed       = b[0];
+  if (_pid(0x05, b, 1)) d.coolantTemp = b[0] - 40;
+  if (_pid(0x04, b, 1)) d.engineLoad  = (b[0] * 100) / 255;
+  if (_pid(0x11, b, 1)) d.throttle    = (b[0] * 100) / 255;
+  if (_pid(0x0B, b, 1)) d.mapKpa      = b[0];
+  if (_pid(0x0E, b, 1)) d.ignTiming   = (b[0] / 2) - 64;
+  if (_pid(0x06, b, 1)) d.stft        = ((b[0] - 128) * 100.0f) / 128.0f;
+  if (_pid(0x07, b, 1)) d.ltft        = ((b[0] - 128) * 100.0f) / 128.0f;
+  if (_pid(0x14, b, 2)) d.o2Voltage   = b[0] * 0.005f;
+  if (_pid(0x10, b, 2)) d.mafGrams    = ((b[0] * 256) + b[1]) / 100.0f;
+  if (_pid(0x2F, b, 1)) d.fuelLevel   = (b[0] * 100) / 255;
+  if (_pid(0x46, b, 1)) d.ambientTemp = b[0] - 40;
+  if (_pid(0x5C, b, 1)) d.oilTemp     = b[0] - 40;
+
+  // Pression rail : PID 23 (diesel / injection directe, ×10 kPa) sinon PID 22 (×0,079 kPa)
+  if (_pid(0x23, b, 2))      d.fuelRailPres = ((b[0] * 256) + b[1]) * 10;
+  else if (_pid(0x22, b, 2)) d.fuelRailPres = (int)(((b[0] * 256) + b[1]) * 0.079f);
+
+  // Batterie : ATRV (mesure de l'adaptateur), sinon PID 42 (tension module de commande)
+  float v = _elm.readVoltage();
+  if (v > 2.0f) d.battVolt = v;
+  else if (_pid(0x42, b, 2)) d.battVolt = ((b[0] * 256) + b[1]) / 1000.0f;
+
+  Serial.printf("[LIVE] RPM=%d SPD=%d TMP=%d°C BAT=%.2fV LOAD=%d%% MAP=%d STFT=%.1f LTFT=%.1f\n",
+    d.rpm, d.speed, d.coolantTemp, d.battVolt, d.engineLoad, d.mapKpa, d.stft, d.ltft);
+}
+
+// ─── Moniteurs de préparation (mode 01 PID 01) ───────────────
+bool OBDReader::readReadiness(SystemStatus& s, bool& milOn, int& dtcCount) {
+  uint8_t b[4];
+  if (!_pid(0x01, b, 4, 1000)) return false;
+
+  const uint8_t A = b[0], B = b[1], C = b[2], D = b[3];
+  milOn    = (A & 0x80) != 0;
+  dtcCount = A & 0x7F;
+  const bool diesel = (B & 0x08) != 0;
+
+  // Un moniteur est "incomplet" seulement s'il est supporté (bit C) ET non terminé (bit D)
+  auto incomplete = [&](uint8_t bit) { return (C & bit) && (D & bit); };
+
+  s.misfireOk = !((B & 0x01) && (B & 0x10));
+  if (!diesel) {
+    s.catalystOk = !incomplete(0x01) && !incomplete(0x02);  // catalyseur (+ chauffé)
+    s.evapOk     = !incomplete(0x04);
+    s.airOk      = !incomplete(0x08);                       // air secondaire
+    s.o2Ok       = !incomplete(0x20) && !incomplete(0x40);  // sonde + chauffage sonde
+    s.egrOk      = !incomplete(0x80);
+  } else {
+    s.catalystOk = !incomplete(0x01) && !incomplete(0x02);  // catalyseur NMHC + NOx/SCR
+    s.airOk      = !incomplete(0x08);                       // pression de suralimentation
+    s.o2Ok       = !incomplete(0x20);                       // capteur gaz d'échappement
+    s.evapOk     = !incomplete(0x40);                       // filtre à particules (FAP)
+    s.egrOk      = !incomplete(0x80);                       // EGR / VVT
+  }
+  Serial.printf("[PID 01] MIL=%s DTC=%d %s | allumage=%d cata=%d evap/FAP=%d air=%d O2=%d EGR=%d\n",
+    milOn ? "ON" : "off", dtcCount, diesel ? "diesel" : "essence",
+    s.misfireOk, s.catalystOk, s.evapOk, s.airOk, s.o2Ok, s.egrOk);
+  return true;
+}
+
+// ─── Freeze frame (mode 02, trame 00) ────────────────────────
+void OBDReader::readFreezeFrame(FreezeFrame& out) {
+  out = FreezeFrame();
+  uint8_t b[2];
+
+  // PID 02 = code qui a déclenché l'enregistrement ; 0000 = pas de freeze frame
+  String r = _elm.readPID("020200", 1500);
+  if (!_elm.pidBytes(r, 0x42, 0x02, b, 2, 1) || (b[0] == 0 && b[1] == 0)) {
+    Serial.println("[FF] Aucune donnée figée enregistrée");
+    return;
+  }
+  static const char kType[4] = {'P', 'C', 'B', 'U'};
+  char code[8];
+  snprintf(code, sizeof(code), "%c%X%X%02X", kType[(b[0] >> 6) & 3], (b[0] >> 4) & 3, b[0] & 0x0F, b[1]);
+  out.dtc = code;
+  out.valid = true;
+
+  r = _elm.readPID("020C00", 1000);
+  if (_elm.pidBytes(r, 0x42, 0x0C, b, 2, 1)) out.rpm = ((b[0] * 256) + b[1]) / 4;
+  r = _elm.readPID("020D00", 1000);
+  if (_elm.pidBytes(r, 0x42, 0x0D, b, 1, 1)) out.speed = b[0];
+  r = _elm.readPID("020500", 1000);
+  if (_elm.pidBytes(r, 0x42, 0x05, b, 1, 1)) out.temp = b[0] - 40;
+  r = _elm.readPID("020400", 1000);
+  if (_elm.pidBytes(r, 0x42, 0x04, b, 1, 1)) out.load = (b[0] * 100) / 255;
+
+  Serial.printf("[FF] %s → RPM=%d SPD=%d TMP=%d LOAD=%d\n",
+    out.dtc.c_str(), out.rpm, out.speed, out.temp, out.load);
+}
+
+// ─── VIN (mode 09 PID 02) ────────────────────────────────────
+void OBDReader::readVIN(String& vinOut) {
+  Serial.println("[VIN] Lecture du numéro de châssis (09 02)…");
+  String raw = _elm.readPID("0902", 3000);
+
+  // CAN : "014 / 0: 49 02 01 xx xx xx / 1: …" — K-Line : 5 trames "49 02 0n xx xx xx xx"
+  String vinChars = "";
+  int i = 0;
+  const int len = raw.length();
+  while (i < len) {
+    while (i < len && (raw[i] == ' ' || raw[i] == '\n')) i++;
+    int st = i;
+    while (i < len && raw[i] != ' ' && raw[i] != '\n') i++;
+    if (i - st != 2 || !isxdigit(raw[st]) || !isxdigit(raw[st + 1])) continue;  // "0:", "014"…
+    char c = (char)strtol(raw.substring(st, i).c_str(), nullptr, 16);
+    // Caractères VIN valides : 0-9 et A-Z sauf I, O, Q
+    if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z' && c != 'I' && c != 'O' && c != 'Q')) vinChars += c;
   }
 
-  // Un VIN standard compte exactement 17 caractères
   if (vinChars.length() >= 17) {
     vinOut = vinChars.substring(vinChars.length() - 17);
-    Serial.printf("[VIN] ✓ Numéro de châssis identifié : %s\n", vinOut.c_str());
-  } else if (vinChars.length() > 0) {
-    vinOut = vinChars;
-    Serial.printf("[VIN] VIN détecté (partiel) : %s\n", vinOut.c_str());
+    Serial.printf("[VIN] ✓ %s\n", vinOut.c_str());
   } else {
     vinOut = "";
-    Serial.println("[VIN] Information VIN non disponible via l'ECU (saisie manuelle possible).");
+    Serial.println("[VIN] Non disponible via l'ECU (saisie manuelle possible)");
   }
 }
 
-// ─── Lire le Freeze Frame (mode 02) ──────────────────────────
-void OBDReader::readFreezeFrame(FreezeFrame& out) {
-  Serial.println("[FF] Lecture freeze frame...");
-  String r;
-  int A, B;
-  
-  r = _elm.send("020C 00"); A = _elm.parseByte(r,0); B = _elm.parseByte(r,1);
-  if (A>=0 && B>=0) out.rpm = ((A*256)+B)/4;
-  
-  r = _elm.send("020D 00"); A = _elm.parseByte(r,0);
-  if (A>=0) out.speed = A;
-  
-  r = _elm.send("0205 00"); A = _elm.parseByte(r,0);
-  if (A>=0) out.temp = A-40;
-  
-  r = _elm.send("0204 00"); A = _elm.parseByte(r,0);
-  if (A>=0) out.load = (A*100)/255;
-  
-  Serial.printf("[FF] RPM=%d SPD=%d TMP=%d LOAD=%d\n", out.rpm, out.speed, out.temp, out.load);
-}
-
-// ─── Statut systèmes depuis DTC JSON ─────────────────────────
+// ─── Estimation des moniteurs par les codes (secours) ────────
 void OBDReader::readSystemStatus(SystemStatus& out, const String& dtcJson) {
-  // Réinitialiser tout à OK
-  out.misfireOk  = true;
-  out.catalystOk = true;
-  out.o2Ok       = true;
-  out.egrOk      = true;
-  out.evapOk     = true;
-  out.airOk      = true;
-  
-  // Marquer les systèmes défaillants selon les DTC présents
+  out = SystemStatus();
   if (dtcJson.indexOf("P030") >= 0) out.misfireOk  = false;
-  if (dtcJson.indexOf("P042") >= 0) out.catalystOk = false;
-  if (dtcJson.indexOf("P043") >= 0) out.catalystOk = false;
-  if (dtcJson.indexOf("P013") >= 0) out.o2Ok       = false;
-  if (dtcJson.indexOf("P014") >= 0) out.o2Ok       = false;
-  if (dtcJson.indexOf("P015") >= 0) out.o2Ok       = false;
-  if (dtcJson.indexOf("P016") >= 0) out.o2Ok       = false;
-  if (dtcJson.indexOf("P040") >= 0) out.egrOk      = false;
-  if (dtcJson.indexOf("P041") >= 0) out.egrOk      = false;
-  if (dtcJson.indexOf("P044") >= 0) out.evapOk     = false;
-  if (dtcJson.indexOf("P045") >= 0) out.evapOk     = false;
-  if (dtcJson.indexOf("P010") >= 0) out.airOk      = false;
-  if (dtcJson.indexOf("P011") >= 0) out.airOk      = false;
+  if (dtcJson.indexOf("P042") >= 0 || dtcJson.indexOf("P043") >= 0) out.catalystOk = false;
+  if (dtcJson.indexOf("P013") >= 0 || dtcJson.indexOf("P014") >= 0 ||
+      dtcJson.indexOf("P015") >= 0 || dtcJson.indexOf("P016") >= 0) out.o2Ok = false;
+  if (dtcJson.indexOf("P040") >= 0 || dtcJson.indexOf("P041") >= 0) out.egrOk  = false;
+  if (dtcJson.indexOf("P044") >= 0 || dtcJson.indexOf("P045") >= 0) out.evapOk = false;
+  if (dtcJson.indexOf("P010") >= 0 || dtcJson.indexOf("P011") >= 0) out.airOk  = false;
 }

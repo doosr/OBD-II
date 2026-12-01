@@ -38,6 +38,8 @@ public:
   void disconnect();
 
   int mode() const { return _mode; }
+  void setMode(int mode) { _mode = mode; _autoBtTried = false; }   // mode utilisé par retryConnection()
+  const String& lastBtError() const { return _btError; }
   static const char* modeKey(int mode);    // "uart" | "bt" | "auto"
   static int modeFromKey(const String& k); // -1 si inconnu
 
@@ -90,6 +92,8 @@ private:
   bool            _btStarted = false;
   bool            _headersOn = false;
   int             _mode = OBD_ACTIVE_MODE;
+  bool            _autoBtTried = false;   // mode auto : Bluetooth essayé une seule fois
+  String          _btError;
 
   bool _tryBaud(int baud);
   bool _tryProtocol(const char* proto, const char* name);
@@ -97,4 +101,5 @@ private:
   void _configChip();
   void _releaseBus();
   void _detectProtocolNumber();
+  void _stopBluetooth();
 };

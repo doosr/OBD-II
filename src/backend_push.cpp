@@ -7,6 +7,12 @@
 //  backend_push.cpp — Envoi direct ESP32 → backend Node
 // ═══════════════════════════════════════════════════════════════
 
+void BackendPush::release() {
+  _http.end();
+  _tls.stop();
+  _plain.stop();
+}
+
 bool BackendPush::enabled() const {
   return strlen(BACKEND_URL) > 0;
 }

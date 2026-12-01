@@ -33,7 +33,11 @@
 
 // Mode au premier démarrage. Ensuite, le mode choisi sur le site
 // (page Contrôles ou http://esp32-obd.local/setup) est mémorisé dans l'ESP32.
-#define OBD_ACTIVE_MODE     OBD_MODE_AUTO
+// Câble par défaut : le Bluetooth occupe la RAM nécessaire à l'envoi HTTPS vers Render.
+#define OBD_ACTIVE_MODE     OBD_MODE_UART
+
+// Mémoire libre minimale pour démarrer la pile Bluetooth (sinon plantage dans bta_sys_init)
+#define BT_MIN_FREE_HEAP    70000
 
 // ── Paramètres Bluetooth ELM327 ───────────────────────────────
 #define BT_CLIENT_NAME      "ESP32-OBD-Master"

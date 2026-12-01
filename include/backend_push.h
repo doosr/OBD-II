@@ -29,6 +29,9 @@ public:
   // Envoie l'état JSON ; remplit `commands` avec les actions renvoyées par le backend.
   bool push(const String& stateJson, std::vector<BackendCommand>& commands);
 
+  // Ferme la connexion HTTPS gardée ouverte (~40 Ko de RAM), ex. avant de démarrer le Bluetooth
+  void release();
+
 private:
   WiFiClientSecure _tls;
   WiFiClient       _plain;

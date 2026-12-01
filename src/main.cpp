@@ -174,13 +174,17 @@ static void applyConnMode(int mode) {
   Serial.printf("\n[OBD] ═══ Changement de connexion → %s ═══\n", ELM327::modeKey(mode));
   state.connSetting = mode;
   prefs.putUChar("mode", (uint8_t)mode);
+  elm.setMode(mode);     // avant disconnect() : arrête le Bluetooth si on passe au câble
   elm.disconnect();
   state.obdReady = false;
   state.ecuCount = 0;
   state.connMode = (mode == OBD_MODE_UART) ? "UART" : "Bluetooth";
   webServer.broadcastState(state);
 
+  if (mode != OBD_MODE_UART) backend.release();   // RAM pour le Bluetooth
+  state.btError = "";
   state.obdReady = elm.begin(mode);
+  if (elm.lastBtError().length()) state.btError = elm.lastBtError();
   state.connMode = elm.getConnTypeName();
   state.live.battVolt = elm.status().voltage;
   if (state.obdReady) onObdConnected();
@@ -237,16 +241,27 @@ void setup() {
   prefs.begin("obd", false);
   int savedMode = prefs.getUChar("mode", OBD_ACTIVE_MODE);
   if (savedMode < OBD_MODE_UART || savedMode > OBD_MODE_AUTO) savedMode = OBD_ACTIVE_MODE;
+  // Plantage pendant le démarrage du Bluetooth au démarrage précédent : retour au câble
+  if (prefs.getBool("bt_try", false)) {
+    prefs.putBool("bt_try", false);
+    savedMode = OBD_MODE_UART;
+    prefs.putUChar("mode", OBD_MODE_UART);
+    state.btError = "Le Bluetooth a fait redémarrer l'ESP32 (mémoire) : retour automatique au câble";
+    Serial.println("[OBD] ⚠ " + state.btError);
+  }
+  Serial.printf("[RAM] Libre au démarrage : %u o\n", (unsigned)ESP.getFreeHeap());
   state.connSetting = savedMode;
   scanner.setUdsEnabled(OBD_UDS_SCAN != 0);
   webServer.begin();
 
   obdSerial.begin(9600, SERIAL_8N1, OBD_RX_PIN, OBD_TX_PIN);
   delay(300);
-  state.obdReady = elm.begin(state.connSetting);
-  state.connMode = elm.getConnTypeName();
-  state.live.battVolt = elm.status().voltage;
-  if (state.obdReady) onObdConnected();
+  // La recherche de la voiture peut durer longtemps (Bluetooth, vitesses UART) :
+  // elle se fait dans loop(), après un premier envoi de l'état vers Render.
+  elm.setMode(state.connSetting);
+  state.obdReady = false;
+  state.connMode = (state.connSetting == OBD_MODE_UART) ? "UART" : "Bluetooth";
+  obdRetryDelay = 3000;
   lastObdRetry = millis();
 }
 
@@ -276,7 +291,9 @@ void loop() {
   // la pause entre deux essais grandit de 5 s à 30 s pour laisser vivre la page web
   // et l'envoi vers Render quand aucune voiture n'est branchée.
   if (!state.obdReady && millis() - lastObdRetry >= obdRetryDelay) {
+    if (state.connSetting != OBD_MODE_UART) backend.release();   // RAM pour le Bluetooth
     state.obdReady = elm.retryConnection();
+    if (state.connSetting != OBD_MODE_UART) state.btError = elm.lastBtError();
     state.connMode = elm.getConnTypeName();
     state.live.battVolt = elm.status().voltage;
     if (state.obdReady) {

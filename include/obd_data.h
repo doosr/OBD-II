@@ -84,6 +84,7 @@ struct OBDState {
   bool          milOn      = false;  // voyant moteur allumé (mode 01 PID 01)
   int           ecuDtcCount = 0;     // nb de DTC annoncés par le calculateur (PID 01)
   int           ecuCount   = 0;      // nb de calculateurs OBD qui répondent
+  String        btError;             // problème Bluetooth à signaler au site (mémoire, plantage)
   bool          readinessKnown = false;
   bool          obdReady   = false;
   String        protocol   = "—";

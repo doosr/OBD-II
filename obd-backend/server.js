@@ -207,10 +207,17 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     temp: frame.temp,
     volt: frame.volt,
     load: frame.load,
+    map: frame.map,
+    tps: frame.tps,
+    ign: frame.ign,
     o2: frame.o2,
     maf: frame.maf,
     stft: frame.stft,
-    ltft: frame.ltft
+    ltft: frame.ltft,
+    frp: frame.frp,
+    oil_temp: frame.oil_temp,
+    fuel_level: frame.fuel_level,
+    amb_temp: frame.amb_temp
   });
   if (telemetryStream.length > MAX_STREAM_POINTS) {
     telemetryStream.shift();
@@ -336,27 +343,33 @@ function generateSimTick() {
   let frp = Math.round(350 + load * 9);
   let dtc = [];
   let sys = { sys_mis: true, sys_cat: true, sys_o2: true, sys_egr: true, sys_evap: true, sys_air: true };
+  // Freeze frame (mode 02) : état moteur figé au déclenchement du défaut
+  let ff = { ff_rpm: 0, ff_spd: 0, ff_tmp: 0, ff_load: 0 };
 
   switch (simState.scenario) {
     case 'overheat':
       temp = Math.round(109 + Math.sin(p) * 3);
       dtc = ['P0128'];
+      ff = { ff_rpm: 2350, ff_spd: 88, ff_tmp: 108, ff_load: 62 };
       break;
     case 'misfire':
       rpm = Math.round(740 + Math.sin(p * 5) * 190);
       stft = 11.4;
       sys.sys_mis = false;
       dtc = ['P0300', 'P0171'];
+      ff = { ff_rpm: 780, ff_spd: 0, ff_tmp: 86, ff_load: 31 };
       break;
     case 'rail_pressure':
       frp = Math.round(115 + Math.sin(p) * 15);
       load = 78;
       dtc = ['P0087'];
+      ff = { ff_rpm: 3100, ff_spd: 112, ff_tmp: 91, ff_load: 81 };
       break;
     case 'hybrid_hv':
       volt = 12.1;
       rpm = speed < 40 ? 0 : Math.round(1450 + Math.sin(p) * 300);
       dtc = ['P0D00'];
+      ff = { ff_rpm: 0, ff_spd: 34, ff_tmp: 72, ff_load: 14 };
       break;
     default:
       break;
@@ -370,6 +383,7 @@ function generateSimTick() {
     amb_temp: 24,
     oil_temp: temp + 6,
     ...sys,
+    ...ff,
     obd_ready: true,
     conn_mode: `Simulateur (${simState.scenario})`,
     proto: 'ISO 15765-4 CAN 11b/500k',
@@ -1309,7 +1323,11 @@ app.get('/api/reports/vehicle', async (req, res) => {
       maf: liveSnap.maf,
       frp: liveSnap.frp,
       oil_temp: liveSnap.oil_temp,
-      fuel_level: liveSnap.fuel_level
+      fuel_level: liveSnap.fuel_level,
+      ff_rpm: liveSnap.ff_rpm,
+      ff_spd: liveSnap.ff_spd,
+      ff_tmp: liveSnap.ff_tmp,
+      ff_load: liveSnap.ff_load
     } : null,
     dtcs: aggregatedDtcs,
     sessions: sessions.slice(0, 25),

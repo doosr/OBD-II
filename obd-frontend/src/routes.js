@@ -1,6 +1,7 @@
 export const SECTION_ROUTES = {
   dashboard: '/dashboard',
   gauges: '/capteurs',
+  charts: '/graphiques',
   dtc: '/dtc',
   systems: '/moniteurs',
   history: '/historique',
@@ -16,6 +17,8 @@ const PATH_TO_SECTION = {
   '/dashboard': 'dashboard',
   '/capteurs': 'gauges',
   '/gauges': 'gauges',
+  '/graphiques': 'charts',
+  '/charts': 'charts',
   '/dtc': 'dtc',
   '/moniteurs': 'systems',
   '/systems': 'systems',

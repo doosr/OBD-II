@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
+import ClearDtcDialog from './ClearDtcDialog';
 
-export default function ControlsSection({ simState, bridgeState, stats, onSendCommand, notify }) {
+export default function ControlsSection({ simState, bridgeState, stats, dtcCount, onSendCommand, notify }) {
+  const [confirmClear, setConfirmClear] = useState(false);
   const [scenario, setScenario] = useState(simState?.scenario || 'normal');
   const [espUrl, setEspUrl] = useState(bridgeState?.espUrl || 'http://192.168.4.1');
   const [supaStatus, setSupaStatus] = useState(null);
@@ -128,7 +130,7 @@ export default function ControlsSection({ simState, bridgeState, stats, onSendCo
         </div>
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button className="action-btn" onClick={() => onSendCommand('CLEAR_DTC')}>
+          <button className="action-btn" onClick={() => setConfirmClear(true)}>
             <Trash2 size={15} /> Effacer DTC
           </button>
           <button className="action-btn" onClick={() => onSendCommand('RESCAN_DTC')}>
@@ -173,6 +175,15 @@ export default function ControlsSection({ simState, bridgeState, stats, onSendCo
           </div>
         </div>
       </div>
+      <ClearDtcDialog
+        open={confirmClear}
+        count={dtcCount}
+        onCancel={() => setConfirmClear(false)}
+        onConfirm={() => {
+          setConfirmClear(false);
+          onSendCommand('CLEAR_DTC');
+        }}
+      />
     </div>
   );
 }

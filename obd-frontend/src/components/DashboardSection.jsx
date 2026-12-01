@@ -1,7 +1,8 @@
 import React, { useEffect, useRef } from 'react';
-import { FileText } from 'lucide-react';
+import { LineChart } from 'lucide-react';
+import HealthScoreCard from './HealthScoreCard';
 
-export default function DashboardSection({ liveData, streamData, onOpenActiveReport }) {
+export default function DashboardSection({ liveData, streamData, onOpenActiveReport, onOpenCharts }) {
   const canvasRef = useRef(null);
 
   useEffect(() => {
@@ -104,12 +105,14 @@ export default function DashboardSection({ liveData, streamData, onOpenActiveRep
         </div>
       </div>
 
+      <HealthScoreCard liveData={liveData} onOpenActiveReport={onOpenActiveReport} />
+
       <div className="card">
         <div className="card-header">
           <div className="card-title">📈 Courbes Temps Réel</div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <button className="topbar-btn" onClick={onOpenActiveReport}>
-              <FileText size={14} /> Rapport Complet
+            <button className="topbar-btn" onClick={onOpenCharts}>
+              <LineChart size={14} /> Graphiques avancés
             </button>
             <span className={`card-badge ${liveData ? 'ok' : 'warn'}`}>
               {liveData ? 'En direct' : 'En attente'}

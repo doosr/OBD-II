@@ -359,6 +359,20 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
             </div>
           )}
 
+          {t && [t.ff_rpm, t.ff_spd, t.ff_tmp, t.ff_load].some((x) => Number(x || 0) !== 0) && (
+            <div className="freeze-box">
+              <div style={{ fontWeight: 700, fontSize: '0.82rem', marginBottom: 6 }}>
+                🧊 Données figées au déclenchement du défaut (freeze frame)
+              </div>
+              <div className="freeze-grid mono">
+                <span>Régime : <strong>{Math.round(t.ff_rpm || 0)} tr/min</strong></span>
+                <span>Vitesse : <strong>{Math.round(t.ff_spd || 0)} km/h</strong></span>
+                <span>Temp. liquide : <strong>{Math.round(t.ff_tmp || 0)} °C</strong></span>
+                <span>Charge : <strong>{Math.round(t.ff_load || 0)} %</strong></span>
+              </div>
+            </div>
+          )}
+
           <div className="report-section-title">4. Analyse Détaillée des Codes Défauts ({dtcs.length})</div>
           {dtcs.length === 0 ? (
             <div style={{ color: 'var(--green)', fontSize: '0.84rem', padding: '6px 0' }}>
@@ -454,11 +468,24 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
 
           <div className="report-section-title">7. Observations &amp; Visa Technicien</div>
           <textarea
-            className="report-notes"
+            className={`report-notes ${techNotes ? 'no-print' : ''}`}
             value={techNotes}
             onChange={(e) => setTechNotes(e.target.value)}
             placeholder="Saisissez vos remarques d'inspection, kilométrage relevé, pièces à commander…"
           />
+          {techNotes && <div className="print-only report-notes-print">{techNotes}</div>}
+
+          <div className="signature-row">
+            <div className="signature-box">
+              <div className="signature-label">Technicien — nom &amp; signature</div>
+            </div>
+            <div className="signature-box">
+              <div className="signature-label">Client — « lu et approuvé »</div>
+            </div>
+          </div>
+          <div className="print-only report-footer">
+            {report.workshop} · Rapport {report.reportId} · {new Date(report.generatedAt).toLocaleString('fr-FR')}
+          </div>
         </div>
       )}
     </div>

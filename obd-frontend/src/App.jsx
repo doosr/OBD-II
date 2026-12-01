@@ -7,6 +7,7 @@ import Sidebar from './components/Sidebar';
 import Toast from './components/Toast';
 import DashboardSection from './components/DashboardSection';
 import GaugesSection from './components/GaugesSection';
+import ChartsSection from './components/ChartsSection';
 import DtcSection from './components/DtcSection';
 import SystemsSection from './components/SystemsSection';
 import HistorySection from './components/HistorySection';
@@ -128,16 +129,22 @@ export default function App() {
               liveData={liveData}
               streamData={streamData}
               onOpenActiveReport={openActiveReport}
+              onOpenCharts={() => navigateTo('charts')}
             />
           )}
 
           {section === 'gauges' && <GaugesSection liveData={liveData} />}
+
+          {section === 'charts' && (
+            <ChartsSection streamData={streamData} activeVehicle={activeVehicle} notify={notify} />
+          )}
 
           {section === 'dtc' && (
             <DtcSection
               liveData={liveData}
               activeVehicle={activeVehicle}
               onSendCommand={handleSendCommand}
+              onOpenActiveReport={openActiveReport}
             />
           )}
 
@@ -202,6 +209,7 @@ export default function App() {
               simState={simState}
               bridgeState={bridgeState}
               stats={stats}
+              dtcCount={dtcCount}
               onSendCommand={handleSendCommand}
               notify={notify}
             />

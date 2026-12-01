@@ -11,6 +11,72 @@
   },
   "diagnostics": [
     {
+      "id": 1796157390223,
+      "created_at": "2026-12-01T20:36:29.396Z",
+      "source": "simulator",
+      "vin": "VF3WC9HXC34524751",
+      "make": "Peugeot",
+      "model": "207",
+      "year": "2003",
+      "engine": "1.6 HDi 16V (DV6ATED4)",
+      "protocol": "ISO 15765-4 CAN 11b/500k",
+      "rpm": 862,
+      "speed": 31,
+      "temp": 88,
+      "volt": 14.12,
+      "load": 34,
+      "dtc_codes": [
+        "P0300",
+        "P0171"
+      ],
+      "dtc_details": [
+        {
+          "code": "P0300",
+          "desc": "Ratés d'allumage aléatoires / multiples cylindres",
+          "severity": "critical",
+          "system": "Allumage & Combustion",
+          "causes": [
+            "Bougies usées",
+            "Bobine(s) défaillantes",
+            "Injecteur colmaté"
+          ],
+          "symptoms": [
+            "Moteur tremble fortement",
+            "Voyant moteur clignotant"
+          ],
+          "solutions": [
+            "Remplacer bougies & bobines défaillantes"
+          ],
+          "source": "Diagnostic Avancé"
+        },
+        {
+          "code": "P0171",
+          "desc": "Mélange air/carburant trop pauvre (Banc 1)",
+          "severity": "warning",
+          "system": "Injection & Admission",
+          "causes": [
+            "Prise d'air durite admission",
+            "Débitmètre MAF encrassé",
+            "Pression carburant faible"
+          ],
+          "symptoms": [
+            "À-coups accélération",
+            "Ralenti instable"
+          ],
+          "solutions": [
+            "Contrôler étanchéité admission",
+            "Nettoyer MAF"
+          ],
+          "source": "Diagnostic Avancé"
+        }
+      ],
+      "dtc_count": 2,
+      "cleared": false,
+      "cleared_at": null,
+      "manual": false,
+      "notes": "Détection automatique temps réel"
+    },
+    {
       "id": 1795728268134,
       "created_at": "2026-11-26T21:24:27.267Z",
       "source": "simulator",

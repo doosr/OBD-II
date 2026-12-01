@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, getWsUrl } from '../api';
+import { PID_KEYS } from '../lib/pids';
+
+// ~18 min d'historique à 1,2 s/trame
+const MAX_STREAM = 900;
+
+function toStreamPoint(d) {
+  const pt = { t: d.isoTime || new Date().toISOString() };
+  PID_KEYS.forEach((k) => {
+    if (d[k] !== undefined && d[k] !== null) pt[k] = Number(d[k]);
+  });
+  return pt;
+}
 
 export function useObdSocket() {
   const [wsState, setWsState] = useState('connecting');
@@ -68,18 +80,8 @@ export function useObdSocket() {
             if (msg.data) {
               setLiveData(msg.data);
               setStreamData((prev) => {
-                const next = [
-                  ...prev,
-                  {
-                    t: msg.data.isoTime,
-                    rpm: msg.data.rpm,
-                    speed: msg.data.speed,
-                    temp: msg.data.temp,
-                    volt: msg.data.volt,
-                    load: msg.data.load
-                  }
-                ];
-                return next.length > 120 ? next.slice(next.length - 120) : next;
+                const next = [...prev, toStreamPoint(msg.data)];
+                return next.length > MAX_STREAM ? next.slice(next.length - MAX_STREAM) : next;
               });
             }
             if (msg.stats) {

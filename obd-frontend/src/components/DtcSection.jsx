@@ -1,8 +1,65 @@
 import React, { useState } from 'react';
 import { RefreshCw, Search, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
+import ClearDtcDialog from './ClearDtcDialog';
 
-export default function DtcSection({ liveData, activeVehicle, onSendCommand }) {
+const FREEZE_FIELDS = [
+  { ff: 'ff_rpm', live: 'rpm', label: 'Régime moteur', unit: 'tr/min' },
+  { ff: 'ff_spd', live: 'speed', label: 'Vitesse', unit: 'km/h' },
+  { ff: 'ff_tmp', live: 'temp', label: 'Temp. liquide', unit: '°C' },
+  { ff: 'ff_load', live: 'load', label: 'Charge moteur', unit: '%' }
+];
+
+function FreezeFrameCard({ liveData }) {
+  const available = FREEZE_FIELDS.some((f) => Number(liveData?.[f.ff] || 0) !== 0);
+  return (
+    <div className="card">
+      <div className="card-header">
+        <div className="card-title">🧊 Données figées (Freeze Frame)</div>
+        <span className={`card-badge ${available ? 'ok' : 'warn'}`}>{available ? 'Enregistrées' : 'Indisponibles'}</span>
+      </div>
+      {!available ? (
+        <div style={{ color: 'var(--text3)', fontSize: '0.84rem' }}>
+          Le calculateur n’a pas fourni de données figées pour ce défaut (mode 02 non supporté ou non lu).
+        </div>
+      ) : (
+        <>
+          <div style={{ fontSize: '0.78rem', color: 'var(--text2)', marginBottom: 10 }}>
+            État du moteur enregistré par le calculateur au moment où le défaut s’est déclenché. Comparez avec les valeurs
+            actuelles pour reproduire les conditions du défaut lors de l’essai routier.
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="history-table">
+              <thead>
+                <tr>
+                  <th>Paramètre</th>
+                  <th>Au moment du défaut</th>
+                  <th>Maintenant</th>
+                </tr>
+              </thead>
+              <tbody>
+                {FREEZE_FIELDS.map((f) => (
+                  <tr key={f.ff}>
+                    <td>{f.label}</td>
+                    <td className="mono" style={{ color: 'var(--orange)', fontWeight: 700 }}>
+                      {Math.round(Number(liveData[f.ff] || 0))} {f.unit}
+                    </td>
+                    <td className="mono" style={{ color: 'var(--text2)' }}>
+                      {liveData[f.live] !== undefined ? `${Math.round(Number(liveData[f.live]))} ${f.unit}` : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function DtcSection({ liveData, activeVehicle, onSendCommand, onOpenActiveReport }) {
+  const [confirmClear, setConfirmClear] = useState(false);
   const [searchCode, setSearchCode] = useState('');
   const [lookupResult, setLookupResult] = useState(null);
   const [lookupLoading, setLookupLoading] = useState(false);
@@ -34,7 +91,7 @@ export default function DtcSection({ liveData, activeVehicle, onSendCommand }) {
             <button className="action-btn" onClick={() => onSendCommand('RESCAN_DTC')}>
               <RefreshCw size={15} /> Rescanner
             </button>
-            <button className="action-btn danger" onClick={() => onSendCommand('CLEAR_DTC')}>
+            <button className="action-btn danger" onClick={() => setConfirmClear(true)} disabled={dtcs.length === 0}>
               <Trash2 size={15} /> Effacer DTC
             </button>
           </div>
@@ -96,6 +153,8 @@ export default function DtcSection({ liveData, activeVehicle, onSendCommand }) {
         )}
       </div>
 
+      {dtcs.length > 0 && <FreezeFrameCard liveData={liveData} />}
+
       <div className="card">
         <div className="card-header">
           <div className="card-title">📖 Explorateur Base DTC (18 805+ codes)</div>
@@ -140,6 +199,20 @@ export default function DtcSection({ liveData, activeVehicle, onSendCommand }) {
           </div>
         )}
       </div>
+
+      <ClearDtcDialog
+        open={confirmClear}
+        count={dtcs.length}
+        onCancel={() => setConfirmClear(false)}
+        onConfirm={() => {
+          setConfirmClear(false);
+          onSendCommand('CLEAR_DTC');
+        }}
+        onOpenReport={() => {
+          setConfirmClear(false);
+          onOpenActiveReport();
+        }}
+      />
     </div>
   );
 }

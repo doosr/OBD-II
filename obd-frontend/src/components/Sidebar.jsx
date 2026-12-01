@@ -6,7 +6,8 @@ export const NAV_GROUPS = [
     title: 'Tableau de bord',
     items: [
       { id: 'dashboard', icon: '📊', label: "Vue d'ensemble", mobile: '📊 Vue' },
-      { id: 'gauges', icon: '🔧', label: 'Capteurs Live', mobile: '🔧 Capteurs' }
+      { id: 'gauges', icon: '🔧', label: 'Capteurs Live', mobile: '🔧 Capteurs' },
+      { id: 'charts', icon: '📈', label: 'Graphiques PID', mobile: '📈 Graphiques' }
     ]
   },
   {

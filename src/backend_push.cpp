@@ -73,8 +73,10 @@ bool BackendPush::push(const String& stateJson, std::vector<BackendCommand>& com
   _failures++;
   const unsigned long pause = min(60000UL, 5000UL * (unsigned long)_failures);
   _retryAt = millis() + pause;
-  Serial.printf("[BACKEND] ✗ HTTP %d (%s) — nouvel essai dans %lu s\n", code,
-                code < 0 ? _http.errorToString(code).c_str() : "réponse serveur", pause / 1000);
+  // Mémoire libre affichée : Bluetooth + HTTPS peuvent manquer de RAM sur ESP32
+  Serial.printf("[BACKEND] ✗ HTTP %d (%s) — nouvel essai dans %lu s (RAM libre %u o, bloc max %u o)\n", code,
+                code < 0 ? _http.errorToString(code).c_str() : "réponse serveur", pause / 1000,
+                (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
   _http.end();
   return false;
 }

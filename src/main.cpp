@@ -39,6 +39,7 @@ unsigned long lastRead     = 0;
 unsigned long lastObdRetry = 0;
 unsigned long lastDtcScan  = 0;
 unsigned long lastWifiTry  = 0;
+unsigned long obdRetryDelay = 5000;   // pause entre deux tentatives de connexion à la voiture
 bool          dtcChanged   = false;   // force un envoi immédiat au backend
 Preferences   prefs;                  // mémoire permanente (mode de connexion choisi)
 int           pendingMode  = -1;      // changement de mode demandé par le site
@@ -184,6 +185,7 @@ static void applyConnMode(int mode) {
   state.live.battVolt = elm.status().voltage;
   if (state.obdReady) onObdConnected();
   lastObdRetry = millis();
+  obdRetryDelay = 5000;
   dtcChanged = true;   // envoi immédiat du nouvel état au backend
   webServer.broadcastState(state);
 }
@@ -259,13 +261,32 @@ void loop() {
   }
   const unsigned long now = millis();
 
-  // Reconnexion (contact mis après le démarrage de l'ESP32, prise rebranchée…)
-  if (!state.obdReady && now - lastObdRetry >= 5000) {
-    lastObdRetry = now;
+  // Envoi au backend Node (+ commandes en retour) — avant la reconnexion, qui peut bloquer
+  const unsigned long interval = state.obdReady ? BACKEND_PUSH_MS : BACKEND_IDLE_PUSH_MS;
+  if (backend.due(dtcChanged, interval)) {
+    std::vector<BackendCommand> commands;
+    if (backend.push(webServer.stateJson(), commands)) {
+      dtcChanged = false;
+      runBackendCommands(commands);
+    }
+  }
+
+  // Reconnexion (contact mis après le démarrage de l'ESP32, prise rebranchée…).
+  // Un essai peut bloquer longtemps (recherche Bluetooth, balayage des vitesses UART) :
+  // la pause entre deux essais grandit de 5 s à 30 s pour laisser vivre la page web
+  // et l'envoi vers Render quand aucune voiture n'est branchée.
+  if (!state.obdReady && millis() - lastObdRetry >= obdRetryDelay) {
     state.obdReady = elm.retryConnection();
     state.connMode = elm.getConnTypeName();
     state.live.battVolt = elm.status().voltage;
-    if (state.obdReady) onObdConnected();
+    if (state.obdReady) {
+      obdRetryDelay = 5000;
+      onObdConnected();
+    } else {
+      obdRetryDelay = min(30000UL, obdRetryDelay + 5000UL);
+      Serial.printf("[OBD] Voiture non détectée — nouvel essai dans %lu s\n", obdRetryDelay / 1000);
+    }
+    lastObdRetry = millis();
     webServer.broadcastState(state);
   }
 
@@ -280,16 +301,6 @@ void loop() {
   if (state.obdReady && now - lastDtcScan >= DTC_RESCAN_MS) {
     lastDtcScan = now;
     runDiagnosticScan("Nouveaux défauts");
-  }
-
-  // Envoi au backend Node (+ commandes en retour)
-  const unsigned long interval = state.obdReady ? BACKEND_PUSH_MS : BACKEND_IDLE_PUSH_MS;
-  if (backend.due(dtcChanged, interval)) {
-    std::vector<BackendCommand> commands;
-    if (backend.push(webServer.stateJson(), commands)) {
-      dtcChanged = false;
-      runBackendCommands(commands);
-    }
   }
 
   // Wi-Fi Internet perdu ou absent au démarrage (partage de connexion activé plus tard)

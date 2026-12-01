@@ -121,7 +121,9 @@ export default function ControlsSection({ liveData, simState, bridgeState, stats
               checked={Boolean(bridgeState?.active)}
               onChange={(e) => toggleBridge(e.target.checked)}
             />
-            <span style={{ fontSize: '0.84rem' }}>Pont ESP32 HTTP</span>
+            <span style={{ fontSize: '0.84rem' }} title="Uniquement si ce serveur tourne sur un PC du même réseau que l'ESP32. Avec Render, l'ESP32 envoie lui-même ses données : laissez désactivé.">
+              Pont ESP32 HTTP (PC local uniquement)
+            </span>
           </label>
 
           <input

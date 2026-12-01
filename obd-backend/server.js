@@ -209,6 +209,11 @@ function recordDiagnosticSession(frame, manual = false, notes = '') {
 }
 
 function processIncomingFrame(rawBody, source = 'esp32') {
+  // Un vrai boîtier (ESP32, pont) parle : le simulateur s'arrête pour ne pas mélanger les données
+  if (source !== 'simulator' && simState.active) {
+    console.log(`[SIM] Arrêt automatique : données réelles reçues (${source})`);
+    stopSimulator();
+  }
   const frame = normalizeObdFrame(rawBody, source);
   latestTelemetry = frame;
   lastIngestTimestamp = Date.now();

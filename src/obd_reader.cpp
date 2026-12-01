@@ -37,6 +37,13 @@ void OBDReader::detectSupportedPids() {
     }
     if (base == 0) {
       if (!any) break;     // réponse illisible : on garde "tout supporté"
+      bool empty = true;
+      for (int pid = 1; pid <= 0x20; pid++) if ((_supported[pid >> 3] >> (pid & 7)) & 1) { empty = false; break; }
+      if (empty) {
+        // Certains calculateurs (ex. Renault en KWP2000) annoncent une liste vide : on essaie tout
+        Serial.println("[PID] Liste annoncée vide — interrogation de tous les PID");
+        break;
+      }
       _pidsKnown = true;
     }
   }

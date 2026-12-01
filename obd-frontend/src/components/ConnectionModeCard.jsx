@@ -94,6 +94,14 @@ export default function ConnectionModeCard({ liveData, notify }) {
       </div>
 
       <div style={{ fontSize: '0.78rem', color: 'var(--text2)', marginTop: 12 }}>{status}</div>
+      {fromEsp && !pending && (liveData.bt_error || (!liveData.obd_ready && liveData.obd_hint)) && (
+        <div className="conn-warning">⚠️ {liveData.bt_error || liveData.obd_hint}</div>
+      )}
+      {fromEsp && liveData.ip && (
+        <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginTop: 6 }}>
+          Page locale de l’ESP32 (même réseau Wi-Fi) : <span className="mono">http://{liveData.ip}</span>
+        </div>
+      )}
       <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginTop: 6 }}>
         Le choix est mémorisé dans l’ESP32 et conservé après redémarrage. Bluetooth : éteignez le Bluetooth du
         téléphone, qui bloque souvent le dongle.

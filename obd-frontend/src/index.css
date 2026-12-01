@@ -633,6 +633,15 @@ code, .mono {
 .conn-option:disabled { cursor: wait; opacity: 0.7; }
 .conn-option-label { font-weight: 700; font-size: 0.9rem; }
 .conn-option-sub { font-size: 0.72rem; color: var(--text3); text-align: center; }
+.conn-warning {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius2);
+  border: 1px solid rgba(255, 145, 0, 0.4);
+  background: rgba(255, 145, 0, 0.08);
+  color: var(--orange);
+  font-size: 0.8rem;
+}
 
 /* ─── FENÊTRE DE CONFIRMATION ────────────────────────────────────── */
 .modal-backdrop {

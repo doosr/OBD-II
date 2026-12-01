@@ -1284,6 +1284,7 @@ String OBDWebServer::_buildJson() {
   j += "\"conn_mode\":\"" + _state.connMode + "\",";
   j += "\"obd_mode\":\"" + String(ELM327::modeKey(_state.connSetting)) + "\",";
   j += "\"bt_error\":\"" + _state.btError + "\",";
+  j += "\"obd_hint\":\"" + _state.obdHint + "\",";
   j += "\"ip\":\"" + (WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String("")) + "\",";
   j += "\"baud\":"      + String(_state.baud)        + ",";
   j += "\"proto\":\""   + _state.protocol  + "\","   ;

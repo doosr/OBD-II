@@ -184,6 +184,7 @@ static void applyConnMode(int mode) {
   if (mode != OBD_MODE_UART) backend.release();   // RAM pour le Bluetooth
   state.btError = "";
   state.obdReady = elm.begin(mode);
+  state.obdHint = elm.status().hint;
   if (elm.lastBtError().length()) state.btError = elm.lastBtError();
   state.connMode = elm.getConnTypeName();
   state.live.battVolt = elm.status().voltage;
@@ -290,9 +291,10 @@ void loop() {
   // Un essai peut bloquer longtemps (recherche Bluetooth, balayage des vitesses UART) :
   // la pause entre deux essais grandit de 5 s à 30 s pour laisser vivre la page web
   // et l'envoi vers Render quand aucune voiture n'est branchée.
-  if (!state.obdReady && millis() - lastObdRetry >= obdRetryDelay) {
+  if (!state.obdReady && pendingMode < 0 && millis() - lastObdRetry >= obdRetryDelay) {
     if (state.connSetting != OBD_MODE_UART) backend.release();   // RAM pour le Bluetooth
     state.obdReady = elm.retryConnection();
+    state.obdHint = elm.status().hint;
     if (state.connSetting != OBD_MODE_UART) state.btError = elm.lastBtError();
     state.connMode = elm.getConnTypeName();
     state.live.battVolt = elm.status().voltage;
@@ -300,7 +302,9 @@ void loop() {
       obdRetryDelay = 5000;
       onObdConnected();
     } else {
-      obdRetryDelay = min(30000UL, obdRetryDelay + 5000UL);
+      // Bluetooth : une recherche bloque ~15 s, on espace davantage les essais
+      const bool bt = state.connSetting != OBD_MODE_UART;
+      obdRetryDelay = min(bt ? 60000UL : 30000UL, obdRetryDelay + (bt ? 15000UL : 5000UL));
       Serial.printf("[OBD] Voiture non détectée — nouvel essai dans %lu s\n", obdRetryDelay / 1000);
     }
     lastObdRetry = millis();

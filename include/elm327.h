@@ -24,6 +24,7 @@ struct ElmStatus {
   float       voltage    = 0.0f;
   String      deviceInfo = "—";
   int         protoNum   = 0;               // ATDPN : 1…9 (A = auto)
+  String      hint;                         // explication si la voiture ne répond pas (ex. K-Line occupée)
   obd::Bus    bus        = obd::Bus::UNKNOWN;
 };
 
@@ -97,6 +98,7 @@ private:
 
   bool _tryBaud(int baud);
   bool _tryProtocol(const char* proto, const char* name);
+  String _lastProtoResponse;   // dernière réponse au 0100 (diagnostic)
   void _flush();
   void _configChip();
   void _releaseBus();

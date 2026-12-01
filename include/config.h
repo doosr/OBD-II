@@ -39,6 +39,9 @@
 // Mémoire libre minimale pour démarrer la pile Bluetooth (sinon plantage dans bta_sys_init)
 #define BT_MIN_FREE_HEAP    70000
 
+// Durée de la recherche des dongles Bluetooth à portée (multiple de 1280 ms)
+#define BT_SCAN_MS          6400
+
 // ── Paramètres Bluetooth ELM327 ───────────────────────────────
 #define BT_CLIENT_NAME      "ESP32-OBD-Master"
 #define BT_PIN              "1234"      // PIN par défaut

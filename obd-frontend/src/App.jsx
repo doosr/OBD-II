@@ -5,6 +5,7 @@ import { useObdSocket } from './hooks/useObdSocket';
 import Topbar from './components/Topbar';
 import Sidebar from './components/Sidebar';
 import Toast from './components/Toast';
+import AdminTokenDialog from './components/AdminTokenDialog';
 import DashboardSection from './components/DashboardSection';
 import GaugesSection from './components/GaugesSection';
 import ChartsSection from './components/ChartsSection';
@@ -218,6 +219,7 @@ export default function App() {
       </div>
 
       <Toast toast={toast} />
+      <AdminTokenDialog />
     </div>
   );
 }

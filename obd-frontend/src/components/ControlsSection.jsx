@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
-import { apiFetch } from '../api';
+import { apiFetch, getAdminToken, setAdminToken } from '../api';
 import ClearDtcDialog from './ClearDtcDialog';
 
 export default function ControlsSection({ simState, bridgeState, stats, dtcCount, onSendCommand, notify }) {
   const [confirmClear, setConfirmClear] = useState(false);
+  const [hasToken, setHasToken] = useState(Boolean(getAdminToken()));
   const [scenario, setScenario] = useState(simState?.scenario || 'normal');
   const [espUrl, setEspUrl] = useState(bridgeState?.espUrl || 'http://192.168.4.1');
   const [supaStatus, setSupaStatus] = useState(null);
@@ -139,6 +140,22 @@ export default function ControlsSection({ simState, bridgeState, stats, dtcCount
           <button className="action-btn danger" onClick={() => onSendCommand('REBOOT')}>
             <RotateCcw size={15} /> Redémarrer ESP32
           </button>
+        </div>
+
+        <div style={{ marginTop: 14, fontSize: '0.78rem', color: 'var(--text3)', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          🔒 Mot de passe atelier : {hasToken ? 'mémorisé sur cet appareil' : 'demandé à la première action protégée'}
+          {hasToken && (
+            <button
+              className="topbar-btn"
+              onClick={() => {
+                setAdminToken('');
+                setHasToken(false);
+                notify('Mot de passe atelier oublié sur cet appareil', 'ok');
+              }}
+            >
+              Oublier
+            </button>
+          )}
         </div>
       </div>
 

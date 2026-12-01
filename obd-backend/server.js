@@ -3,6 +3,7 @@ try { require('dotenv').config(); } catch (e) {}
 const http = require('http');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -30,7 +31,7 @@ app.use(helmet({
 app.use(cors({
   origin: '*',
   methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'x-device-secret']
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-device-secret', 'x-admin-token']
 }));
 app.use(express.json({ limit: '1mb' }));
 app.use(morgan('tiny'));
@@ -479,6 +480,41 @@ function isCommandFresh(cmd) {
   return Date.now() - created <= COMMAND_TTL_MS;
 }
 
+// ─── Mot de passe atelier (actions qui modifient l'état ou pilotent la voiture) ───
+// ADMIN_TOKEN se définit dans les variables d'environnement Render, jamais dans le dépôt.
+// En production sans ADMIN_TOKEN, ces actions sont refusées (sécurité par défaut).
+const ADMIN_TOKEN = String(process.env.ADMIN_TOKEN || '');
+const ADMIN_REQUIRED = Boolean(ADMIN_TOKEN) || process.env.NODE_ENV === 'production';
+
+function adminTokenValid(provided) {
+  if (!ADMIN_REQUIRED) return true;
+  if (!ADMIN_TOKEN) return false;
+  const a = Buffer.from(String(provided || ''));
+  const b = Buffer.from(ADMIN_TOKEN);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function requireAdmin(req, res, next) {
+  if (adminTokenValid(req.headers['x-admin-token'])) return next();
+  if (!ADMIN_TOKEN) {
+    return res.status(503).json({
+      success: false,
+      code: 'ADMIN_TOKEN_NOT_CONFIGURED',
+      error: 'Action bloquée : définissez ADMIN_TOKEN dans les variables d\'environnement du serveur.'
+    });
+  }
+  return res.status(401).json({ success: false, code: 'ADMIN_TOKEN_REQUIRED', error: 'Mot de passe atelier requis.' });
+}
+
+app.get('/api/auth/check', (req, res) => {
+  res.json({
+    success: true,
+    required: ADMIN_REQUIRED,
+    configured: Boolean(ADMIN_TOKEN),
+    valid: adminTokenValid(req.headers['x-admin-token'])
+  });
+});
+
 // 1. Endpoint d'ingestion pour le système OBD (ESP32, pont Python USB, etc.)
 app.post('/api/obd/ingest', (req, res) => {
   const providedSecret = req.headers['x-device-secret'] || req.body?.p_secret || req.body?.device_secret;
@@ -532,7 +568,7 @@ app.get('/api/obd/diagnostics', (req, res) => {
   res.json({ success: true, total: list.length, data: list });
 });
 
-app.post('/api/obd/diagnostics', (req, res) => {
+app.post('/api/obd/diagnostics', requireAdmin, (req, res) => {
   const b = req.body || {};
   const frame = normalizeObdFrame({
     ...(latestTelemetry || {}),
@@ -542,7 +578,7 @@ app.post('/api/obd/diagnostics', (req, res) => {
   res.status(201).json({ success: true, data: saved });
 });
 
-app.patch('/api/obd/diagnostics/:id/clear', async (req, res) => {
+app.patch('/api/obd/diagnostics/:id/clear', requireAdmin, async (req, res) => {
   const id = Number(req.params.id);
   const item = store.diagnostics.find(d => d.id === id);
   if (!item) return res.status(404).json({ success: false, error: 'Session introuvable.' });
@@ -563,7 +599,7 @@ app.patch('/api/obd/diagnostics/:id/clear', async (req, res) => {
   res.json({ success: true, data: item });
 });
 
-app.delete('/api/obd/diagnostics/:id', (req, res) => {
+app.delete('/api/obd/diagnostics/:id', requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   const idx = store.diagnostics.findIndex(d => d.id === id);
   if (idx === -1) return res.status(404).json({ success: false, error: 'Session introuvable.' });
@@ -591,7 +627,7 @@ app.get('/api/obd/vehicle', (req, res) => {
   res.json({ success: true, data: store.activeVehicle });
 });
 
-app.post('/api/obd/vehicle', async (req, res) => {
+app.post('/api/obd/vehicle', requireAdmin, async (req, res) => {
   const b = req.body || {};
   store.activeVehicle = {
     make: b.make || store.activeVehicle.make,
@@ -622,7 +658,7 @@ app.post('/api/obd/vehicle', async (req, res) => {
 });
 
 // 5. Commandes ESP32 (CLEAR_DTC, RESCAN_DTC, REBOOT)
-app.post('/api/obd/commands', async (req, res) => {
+app.post('/api/obd/commands', requireAdmin, async (req, res) => {
   const action = String(req.body?.action || '').toUpperCase();
   if (!['CLEAR_DTC', 'RESCAN_DTC', 'REBOOT'].includes(action)) {
     return res.status(400).json({ success: false, error: 'Action invalide.' });
@@ -663,17 +699,17 @@ app.get('/api/obd/commands/pending', (req, res) => {
 });
 
 // 6. Contrôle Pont ESP32 & Simulateur
-app.post('/api/obd/bridge/start', (req, res) => {
+app.post('/api/obd/bridge/start', requireAdmin, (req, res) => {
   startBridge(req.body?.espUrl || 'http://192.168.4.1');
   res.json({ success: true, bridge: { active: bridgeState.active, espUrl: bridgeState.espUrl } });
 });
 
-app.post('/api/obd/bridge/stop', (req, res) => {
+app.post('/api/obd/bridge/stop', requireAdmin, (req, res) => {
   stopBridge();
   res.json({ success: true, bridge: { active: false, espUrl: bridgeState.espUrl } });
 });
 
-app.post('/api/obd/simulator', (req, res) => {
+app.post('/api/obd/simulator', requireAdmin, (req, res) => {
   const enabled = req.body?.enabled !== false;
   const scenario = req.body?.scenario || 'normal';
   if (enabled) startSimulator(scenario);
@@ -1403,7 +1439,12 @@ if (require.main === module) {
     console.log(`🌐  Frontend Studio : http://localhost:${PORT}`);
     console.log(`🔌  WebSocket Live  : ws://localhost:${PORT}/ws`);
     console.log(`📡  Ingest ESP32    : POST http://localhost:${PORT}/api/obd/ingest`);
-    console.log(`📚  Marques chargées: ${catalog.getAllBrands().length}\n`);
+    console.log(`📚  Marques chargées: ${catalog.getAllBrands().length}`);
+    console.log(ADMIN_TOKEN
+      ? '🔒  Mot de passe atelier : actif (ADMIN_TOKEN)\n'
+      : ADMIN_REQUIRED
+        ? '⚠️  ADMIN_TOKEN absent : commandes voiture BLOQUÉES jusqu\'à sa configuration\n'
+        : '⚠️  ADMIN_TOKEN absent : commandes non protégées (mode développement)\n');
   });
 }
 

@@ -23,6 +23,9 @@ services:
         value: dd3694e3-458d-49ad-adba-989c8268cbd7
       - key: STRICT_SECRET
         value: "false"
+      # Mot de passe atelier : à saisir dans Render > Environment (jamais dans le dépôt public)
+      - key: ADMIN_TOKEN
+        sync: false
       - key: SUPABASE_URL
         value: https://wyfgchvdywttajkyezxb.supabase.co
       - key: SUPABASE_ANON_KEY

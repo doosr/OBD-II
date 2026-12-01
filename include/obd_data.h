@@ -90,4 +90,5 @@ struct OBDState {
   int           baud       = 0;
   String        elmVersion = "—";
   String        connMode   = "Bluetooth";
+  int           connSetting = 2;               // mode choisi : 0 câble, 1 Bluetooth, 2 auto
 };

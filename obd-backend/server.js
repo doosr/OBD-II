@@ -114,6 +114,7 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     source,
     obd_ready: payload.obd_ready !== undefined ? Boolean(payload.obd_ready) : true,
     conn_mode: payload.conn_mode || (source === 'simulator' ? 'Simulateur Backend' : 'ESP32 / ELM327'),
+    obd_mode: ['uart', 'bt', 'auto'].includes(payload.obd_mode) ? payload.obd_mode : '',
     baud: Number(payload.baud || 9600),
     proto: payload.proto || payload.protocol || 'ISO 15765-4 CAN 11b/500k',
     elm: payload.elm || 'ELM327 v1.5',
@@ -663,8 +664,13 @@ app.post('/api/obd/vehicle', requireAdmin, async (req, res) => {
 // 5. Commandes ESP32 (CLEAR_DTC, RESCAN_DTC, REBOOT)
 app.post('/api/obd/commands', requireAdmin, async (req, res) => {
   const action = String(req.body?.action || '').toUpperCase();
-  if (!['CLEAR_DTC', 'RESCAN_DTC', 'REBOOT'].includes(action)) {
+  if (!['CLEAR_DTC', 'RESCAN_DTC', 'REBOOT', 'SET_CONN_MODE'].includes(action)) {
     return res.status(400).json({ success: false, error: 'Action invalide.' });
+  }
+  // Mode de connexion ESP32 ↔ voiture : câble (SparkFun), Bluetooth (ELM327) ou auto
+  const connMode = String(req.body?.payload?.mode || '').toLowerCase();
+  if (action === 'SET_CONN_MODE' && !['uart', 'bt', 'auto'].includes(connMode)) {
+    return res.status(400).json({ success: false, error: 'Mode inconnu (uart, bt ou auto).' });
   }
 
   let relayedToBridge = false;
@@ -683,6 +689,11 @@ app.post('/api/obd/commands', requireAdmin, async (req, res) => {
   } else if (action === 'REBOOT' && bridgeState.active) {
     try {
       await fetch(`${bridgeState.espUrl.replace(/\/+$/, '')}/reboot`, { signal: AbortSignal.timeout(2500) });
+      relayedToBridge = true;
+    } catch (e) {}
+  } else if (action === 'SET_CONN_MODE' && bridgeState.active) {
+    try {
+      await fetch(`${bridgeState.espUrl.replace(/\/+$/, '')}/set_mode?mode=${connMode}`, { signal: AbortSignal.timeout(2500) });
       relayedToBridge = true;
     } catch (e) {}
   }

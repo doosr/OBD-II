@@ -1,6 +1,7 @@
 #include "web_server.h"
 #include "dtc_lookup.h"
 #include "vehicle_dtc.h"
+#include "elm327.h"
 #include "config.h"
 #include <ArduinoJson.h>
 
@@ -70,6 +71,32 @@ static const char SETUP_HTML2[] PROGMEM = R"HTML(
   <a href="/setup" class="active">🚗 Véhicule</a>
   <a href="/history">📋 Historique</a>
 </div>
+<h2>Connexion à la voiture</h2>
+<div class="card">
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+    <button class="btn btn-secondary" id="m-uart" onclick="setMode('uart')">🔌 Câble<br><small>SparkFun</small></button>
+    <button class="btn btn-secondary" id="m-bt" onclick="setMode('bt')">📶 Bluetooth<br><small>ELM327</small></button>
+    <button class="btn btn-secondary" id="m-auto" onclick="setMode('auto')">🔄 Auto<br><small>BT puis câble</small></button>
+  </div>
+  <div class="tip" id="mode-msg">Chargement…</div>
+</div>
+<script>
+const MODE_NAMES={uart:'Câble (SparkFun)',bt:'Bluetooth (ELM327)',auto:'Auto'};
+async function loadMode(){
+  try{
+    const d=await (await fetch('/data')).json();
+    ['uart','bt','auto'].forEach(m=>document.getElementById('m-'+m).className='btn '+(d.obd_mode===m?'btn-primary':'btn-secondary'));
+    document.getElementById('mode-msg').textContent='Mode choisi : '+(MODE_NAMES[d.obd_mode]||'?')+' · liaison actuelle : '+d.conn_mode+(d.obd_ready?' · voiture connectée':' · voiture non connectée');
+  }catch(e){}
+}
+async function setMode(m){
+  document.getElementById('mode-msg').textContent='Changement vers '+MODE_NAMES[m]+'… reconnexion (10 à 40 s)';
+  try{ await fetch('/set_mode?mode='+m); }catch(e){}
+  setTimeout(loadMode,3000); setTimeout(loadMode,15000); setTimeout(loadMode,40000);
+}
+loadMode();
+</script>
+
 <h2>Sélection du véhicule</h2>
 <p class="sub">Choisissez votre véhicule pour accéder aux codes P1 spécifiques au constructeur.</p>
 <div class="card">
@@ -975,6 +1002,7 @@ void OBDWebServer::begin() {
   _server.on("/delete_diag",      [this]{ _handleDeleteDiag(); });
   _server.on("/supabase_history", [this]{ _handleSupabaseHistory(); });
   _server.on("/reboot",           [this]{ _handleReboot(); });
+  _server.on("/set_mode",         [this]{ _handleSetMode(); });
   _server.begin();
 
   // Démarrage serveur WebSocket sur port 81 (Télémétrie live haute fréquence)
@@ -1130,6 +1158,17 @@ void OBDWebServer::_handleClearDTC() {
   _server.send(ok ? 200 : 409, "text/plain", msg);
 }
 
+void OBDWebServer::_handleSetMode() {
+  _sendCorsHeaders();
+  const int mode = ELM327::modeFromKey(_server.arg("mode"));
+  if (mode < 0) {
+    _server.send(400, "text/plain", "Mode inconnu (uart, bt ou auto)");
+    return;
+  }
+  if (_modeHandler) _modeHandler(mode);   // appliqué dans loop() : la réponse part tout de suite
+  _server.send(200, "text/plain", String("Mode ") + ELM327::modeKey(mode) + " : reconnexion en cours");
+}
+
 void OBDWebServer::_handleClearHistory() {
   _sendCorsHeaders();
   _history.clearAll();
@@ -1243,6 +1282,7 @@ String OBDWebServer::_buildJson() {
   j += "\"sys_air\":"   + String(s.airOk     ?"true":"false") + ",";
   j += "\"obd_ready\":" + String(_state.obdReady?"true":"false") + ",";
   j += "\"conn_mode\":\"" + _state.connMode + "\",";
+  j += "\"obd_mode\":\"" + String(ELM327::modeKey(_state.connSetting)) + "\",";
   j += "\"baud\":"      + String(_state.baud)        + ",";
   j += "\"proto\":\""   + _state.protocol  + "\","   ;
   j += "\"elm\":\""     + _state.elmVersion + "\",";

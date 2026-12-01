@@ -207,6 +207,7 @@ export default function App() {
 
           {section === 'controls' && (
             <ControlsSection
+              liveData={liveData}
               simState={simState}
               bridgeState={bridgeState}
               stats={stats}

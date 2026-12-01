@@ -29,6 +29,9 @@ public:
   // Effacement réel des DTC (mode 04) fourni par main.cpp : renvoie true si le calculateur accepte
   void setClearHandler(std::function<bool(String&)> fn) { _clearHandler = fn; }
 
+  // Changement de mode de connexion (0 câble, 1 Bluetooth, 2 auto) fourni par main.cpp
+  void setModeHandler(std::function<void(int)> fn) { _modeHandler = fn; }
+
 private:
   WebServer         _server;
   WebSocketsServer  _ws;
@@ -36,6 +39,7 @@ private:
   DiagHistory&      _history;
   CloudPush&        _cloud;
   std::function<bool(String&)> _clearHandler;
+  std::function<void(int)>     _modeHandler;
 
   void _handleRoot();
   void _handleSetupPage();
@@ -49,6 +53,7 @@ private:
   void _handleReboot();
   void _handleDeleteDiag();
   void _handleSupabaseHistory();
+  void _handleSetMode();
 
   String _buildJson();
   String _buildDtcArray();

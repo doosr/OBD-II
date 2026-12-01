@@ -612,6 +612,28 @@ code, .mono {
 .pid-stats em { font-style: normal; color: var(--text3); font-size: 0.68rem; text-transform: uppercase; margin-right: 3px; }
 .pid-now { font-size: 1.05rem; font-weight: 700; min-width: 64px; text-align: right; }
 
+/* ─── CHOIX DE CONNEXION ─────────────────────────────────────────── */
+.conn-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.conn-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 10px;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius2);
+  color: var(--text2);
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.15s;
+}
+.conn-option:hover:not(:disabled) { color: var(--text); border-color: var(--cyan2); }
+.conn-option.active { border-color: var(--cyan); color: var(--cyan); background: rgba(0, 229, 255, 0.08); box-shadow: var(--glow-cyan); }
+.conn-option:disabled { cursor: wait; opacity: 0.7; }
+.conn-option-label { font-weight: 700; font-size: 0.9rem; }
+.conn-option-sub { font-size: 0.72rem; color: var(--text3); text-align: center; }
+
 /* ─── FENÊTRE DE CONFIRMATION ────────────────────────────────────── */
 .modal-backdrop {
   position: fixed;

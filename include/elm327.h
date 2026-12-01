@@ -17,7 +17,7 @@ enum ObdConnType {
 
 struct ElmStatus {
   bool        ready      = false;
-  ObdConnType connType   = (OBD_ACTIVE_MODE == OBD_MODE_BT) ? OBD_CONN_BT : OBD_CONN_UART;
+  ObdConnType connType   = (OBD_ACTIVE_MODE == OBD_MODE_UART) ? OBD_CONN_UART : OBD_CONN_BT;
   int         baud       = 0;
   String      protocol   = "—";
   String      elmVersion = "—";
@@ -31,8 +31,15 @@ class ELM327 {
 public:
   ELM327(HardwareSerial& serial);
 
-  // Initialisation (Bluetooth ou UART selon configuration)
+  // Initialisation : OBD_MODE_UART (câble), OBD_MODE_BT, OBD_MODE_AUTO (BT puis câble)
   bool begin(int mode = OBD_ACTIVE_MODE);
+
+  // Coupe la liaison actuelle (avant un changement de mode)
+  void disconnect();
+
+  int mode() const { return _mode; }
+  static const char* modeKey(int mode);    // "uart" | "bt" | "auto"
+  static int modeFromKey(const String& k); // -1 si inconnu
 
   // Initialisation Bluetooth direct via MAC address
   bool beginBluetooth(const uint8_t mac[6] = ELM_MAC, const char* pin = BT_PIN);
@@ -82,6 +89,7 @@ private:
   ElmStatus       _status;
   bool            _btStarted = false;
   bool            _headersOn = false;
+  int             _mode = OBD_ACTIVE_MODE;
 
   bool _tryBaud(int baud);
   bool _tryProtocol(const char* proto, const char* name);

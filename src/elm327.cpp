@@ -445,31 +445,60 @@ bool ELM327::beginBluetooth(const uint8_t mac[6], const char* pin) {
   return tryConnectProtocol();
 }
 
-// ─── Initialisation selon le mode configuré ───────────────────
+// ─── Modes de connexion ──────────────────────────────────────
+const char* ELM327::modeKey(int mode) {
+  return mode == OBD_MODE_UART ? "uart" : mode == OBD_MODE_BT ? "bt" : "auto";
+}
+
+int ELM327::modeFromKey(const String& k) {
+  if (k == "uart" || k == "cable") return OBD_MODE_UART;
+  if (k == "bt" || k == "bluetooth") return OBD_MODE_BT;
+  if (k == "auto") return OBD_MODE_AUTO;
+  return -1;
+}
+
+// ─── Initialisation selon le mode choisi ─────────────────────
 bool ELM327::begin(int mode) {
-  if (mode == OBD_MODE_BT) {
-    bool ok = beginBluetooth();
-    if (!ok && OBD_BT_FALLBACK_UART) {
-      Serial.println("\n[ELM] ⚡ BT indisponible → Fallback automatique sur UART (câble)...");
-      return beginUART();
-    }
-    return ok;
-  } else {
+  _mode = mode;
+  Serial.printf("\n[ELM] Mode de connexion : %s\n", modeKey(mode));
+  if (mode == OBD_MODE_UART) return beginUART();
+  bool ok = beginBluetooth();
+  if (!ok && mode == OBD_MODE_AUTO) {
+    Serial.println("\n[ELM] ⚡ BT indisponible → essai par câble (UART)...");
     return beginUART();
   }
+  return ok;
+}
+
+// ─── Couper la liaison actuelle ──────────────────────────────
+void ELM327::disconnect() {
+  if (_status.connType == OBD_CONN_BT && _btStarted && _bt.connected(50)) {
+    _bt.disconnect();
+    Serial.println("[ELM-BT] Déconnecté");
+  }
+  _status.ready = false;
+  _status.protocol = "—";
+  _status.protoNum = 0;
+  _status.bus = obd::Bus::UNKNOWN;
+  _headersOn = false;
 }
 
 // ─── Reconnexion automatique ─────────────────────────────────
 bool ELM327::retryConnection() {
-  if (_status.connType == OBD_CONN_BT) {
+  // En mode auto, si le câble a déjà répondu, on reste sur le câble
+  const bool useUart = (_mode == OBD_MODE_UART) ||
+                       (_mode == OBD_MODE_AUTO && _status.connType == OBD_CONN_UART && _status.baud > 0);
+  if (!useUart) {
     if (!_btStarted || !_bt.connected(100)) {
-      return beginBluetooth();
+      return (_mode == OBD_MODE_AUTO) ? begin(OBD_MODE_AUTO) : beginBluetooth();
     }
     float v = readVoltage();
     Serial.printf("[ELM-BT] Tension = %.1f V — Connexion au protocole...\n", v);
     return tryConnectProtocol();
   } else {
     if (_status.baud == 0) return beginUART();
+    _stream = &_uart;                 // après un passage par le Bluetooth
+    _status.connType = OBD_CONN_UART;
     float v = readVoltage();
     if (v < 7.0f) {
       Serial.printf("[ELM-UART] ⚠ Tension OBD = %.1f V (contact coupé)\n", v);

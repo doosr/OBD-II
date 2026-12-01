@@ -2,6 +2,7 @@
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <HardwareSerial.h>
+#include <Preferences.h>
 
 #include "config.h"
 #include "obd_data.h"
@@ -37,7 +38,10 @@ unsigned long lastPush     = 0;
 unsigned long lastRead     = 0;
 unsigned long lastObdRetry = 0;
 unsigned long lastDtcScan  = 0;
+unsigned long lastWifiTry  = 0;
 bool          dtcChanged   = false;   // force un envoi immédiat au backend
+Preferences   prefs;                  // mémoire permanente (mode de connexion choisi)
+int           pendingMode  = -1;      // changement de mode demandé par le site
 
 static String uptimeStamp() {
   unsigned long s = millis() / 1000;
@@ -160,12 +164,42 @@ static void applyVehicle(const String& json) {
   Serial.printf("[VEH] %s %s %s\n", state.vehicle.make.c_str(), state.vehicle.model.c_str(), state.vehicle.year.c_str());
 }
 
+// ─── Changement câble / Bluetooth / auto ─────────────────────
+static void requestConnMode(int mode) {
+  pendingMode = mode;   // exécuté dans loop(), hors du gestionnaire HTTP
+}
+
+static void applyConnMode(int mode) {
+  Serial.printf("\n[OBD] ═══ Changement de connexion → %s ═══\n", ELM327::modeKey(mode));
+  state.connSetting = mode;
+  prefs.putUChar("mode", (uint8_t)mode);
+  elm.disconnect();
+  state.obdReady = false;
+  state.ecuCount = 0;
+  state.connMode = (mode == OBD_MODE_UART) ? "UART" : "Bluetooth";
+  webServer.broadcastState(state);
+
+  state.obdReady = elm.begin(mode);
+  state.connMode = elm.getConnTypeName();
+  state.live.battVolt = elm.status().voltage;
+  if (state.obdReady) onObdConnected();
+  lastObdRetry = millis();
+  dtcChanged = true;   // envoi immédiat du nouvel état au backend
+  webServer.broadcastState(state);
+}
+
 static void runBackendCommands(const std::vector<BackendCommand>& commands) {
   for (const auto& c : commands) {
     const String& cmd = c.action;
     Serial.printf("[BACKEND] Commande reçue : %s\n", cmd.c_str());
     if (cmd == "SET_VEHICLE") {
       applyVehicle(c.payload);
+    } else if (cmd == "SET_CONN_MODE") {
+      JsonDocument doc;
+      if (deserializeJson(doc, c.payload) == DeserializationError::Ok) {
+        const int m = ELM327::modeFromKey(doc["mode"] | "");
+        if (m >= 0) requestConnMode(m);
+      }
     } else if (cmd == "CLEAR_DTC") {
       String msg;
       clearDtcs(msg);
@@ -195,12 +229,19 @@ void setup() {
   // WiFi + page web d'abord : l'interface répond pendant la recherche de la voiture
   connectWiFi();
   webServer.setClearHandler(clearDtcs);
+  webServer.setModeHandler(requestConnMode);
+
+  // Mode de connexion mémorisé (choisi sur le site), sinon celui de config.h
+  prefs.begin("obd", false);
+  int savedMode = prefs.getUChar("mode", OBD_ACTIVE_MODE);
+  if (savedMode < OBD_MODE_UART || savedMode > OBD_MODE_AUTO) savedMode = OBD_ACTIVE_MODE;
+  state.connSetting = savedMode;
   scanner.setUdsEnabled(OBD_UDS_SCAN != 0);
   webServer.begin();
 
   obdSerial.begin(9600, SERIAL_8N1, OBD_RX_PIN, OBD_TX_PIN);
   delay(300);
-  state.obdReady = elm.begin(OBD_ACTIVE_MODE);
+  state.obdReady = elm.begin(state.connSetting);
   state.connMode = elm.getConnTypeName();
   state.live.battVolt = elm.status().voltage;
   if (state.obdReady) onObdConnected();
@@ -210,6 +251,12 @@ void setup() {
 // ─── LOOP ────────────────────────────────────────────────────
 void loop() {
   webServer.handle();
+
+  if (pendingMode >= 0) {
+    const int m = pendingMode;
+    pendingMode = -1;
+    applyConnMode(m);
+  }
   const unsigned long now = millis();
 
   // Reconnexion (contact mis après le démarrage de l'ESP32, prise rebranchée…)
@@ -243,6 +290,13 @@ void loop() {
       dtcChanged = false;
       runBackendCommands(commands);
     }
+  }
+
+  // Wi-Fi Internet perdu ou absent au démarrage (partage de connexion activé plus tard)
+  if (WiFi.status() != WL_CONNECTED && now - lastWifiTry >= 30000) {
+    lastWifiTry = now;
+    Serial.printf("[WiFi] Nouvel essai de connexion à %s…\n", WIFI_SSID);
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   }
 
   // Supabase (historique cloud direct)

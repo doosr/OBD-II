@@ -26,15 +26,14 @@
 #define DTC_RESCAN_MS   30000UL   // relecture complète des défauts
 #define OBD_UDS_SCAN    1         // 1 = lire aussi les codes constructeur (UDS 0x19) sur CAN
 
-// ── Mode de connexion OBD (UART ou Bluetooth) ─────────────────
-#define OBD_MODE_UART       0   // Carte SparkFun OBD-II UART (pins 16/17)
+// ── Mode de connexion OBD (câble, Bluetooth ou auto) ──────────
+#define OBD_MODE_UART       0   // Câble : carte SparkFun OBD-II UART (pins 16/17)
 #define OBD_MODE_BT         1   // Dongle ELM327 Bluetooth (bleu ou noir)
+#define OBD_MODE_AUTO       2   // Bluetooth d'abord, puis câble si échec
 
-// ★ Mode actif par défaut : BLUETOOTH
-#define OBD_ACTIVE_MODE     OBD_MODE_BT
-
-// Fallback automatique sur UART si le Bluetooth échoue :
-#define OBD_BT_FALLBACK_UART 1
+// Mode au premier démarrage. Ensuite, le mode choisi sur le site
+// (page Contrôles ou http://esp32-obd.local/setup) est mémorisé dans l'ESP32.
+#define OBD_ACTIVE_MODE     OBD_MODE_AUTO
 
 // ── Paramètres Bluetooth ELM327 ───────────────────────────────
 #define BT_CLIENT_NAME      "ESP32-OBD-Master"

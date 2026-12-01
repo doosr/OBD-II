@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { apiFetch, getAdminToken, setAdminToken } from '../api';
 import ClearDtcDialog from './ClearDtcDialog';
+import ConnectionModeCard from './ConnectionModeCard';
 
-export default function ControlsSection({ simState, bridgeState, stats, dtcCount, onSendCommand, notify }) {
+export default function ControlsSection({ liveData, simState, bridgeState, stats, dtcCount, onSendCommand, notify }) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [hasToken, setHasToken] = useState(Boolean(getAdminToken()));
   const [scenario, setScenario] = useState(simState?.scenario || 'normal');
@@ -52,6 +53,8 @@ export default function ControlsSection({ simState, bridgeState, stats, dtcCount
 
   return (
     <div>
+      <ConnectionModeCard liveData={liveData} notify={notify} />
+
       <div className="card">
         <div className="card-header">
           <div className="card-title">⚙️ Contrôles Backend / ESP32</div>

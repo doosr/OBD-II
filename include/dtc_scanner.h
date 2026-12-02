@@ -32,8 +32,8 @@ public:
   int  ecuCount() const { return (int)_ecus.size(); }
   void setUdsEnabled(bool on) { _udsEnabled = on; }
 
-  // Construit le JSON ["P0133","P0300"] (codes uniques) utilisé par l'historique / le cloud
-  static String codesJson(const std::vector<DtcDetail>& list);
+  // Codes uniques ["P0133","P0300"] (un code lu sur deux calculateurs n'apparaît qu'une fois)
+  static std::vector<String> uniqueCodes(const std::vector<DtcDetail>& list);
 
 private:
   ELM327&               _elm;

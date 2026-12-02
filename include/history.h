@@ -21,11 +21,11 @@ struct DiagSession {
   int      baud;
   String   dtcJson;        // codes bruts : ["P0171","P0128"]
   int      dtcCount;
-  int      rpm;
-  int      speed;
-  int      temp;
+  float    rpm;            // NAN = non lu (null en JSON)
+  float    speed;
+  float    temp;
   float    battVolt;
-  int      engineLoad;
+  float    engineLoad;
   bool     cleared;        // true si codes effacés après ce diag
 };
 
@@ -50,6 +50,9 @@ public:
 
   // Exporter tout l'historique en JSON
   String toJson() const;
+
+  // ["P0171","P0128"]
+  static String codesJson(const std::vector<String>& codes);
 
 private:
   DiagSession _sessions[HISTORY_MAX];

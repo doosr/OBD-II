@@ -22,3 +22,6 @@ Thumbs.db
 __pycache__/
 *.pyc
 
+
+# Secrets du boîtier ESP32 (modèle : include/secrets.example.h)
+include/secrets.h

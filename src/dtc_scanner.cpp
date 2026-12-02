@@ -50,18 +50,14 @@ void DtcScanner::_merge(std::vector<DtcDetail>& out, const DtcDetail& d) {
   out.push_back(d);
 }
 
-String DtcScanner::codesJson(const std::vector<DtcDetail>& list) {
-  String j = "[";
+std::vector<String> DtcScanner::uniqueCodes(const std::vector<DtcDetail>& list) {
   std::vector<String> seen;
   for (const auto& d : list) {
     bool dup = false;
     for (const auto& s : seen) if (s == d.code) { dup = true; break; }
-    if (dup) continue;
-    if (!seen.empty()) j += ",";
-    j += "\"" + d.code + "\"";
-    seen.push_back(d.code);
+    if (!dup) seen.push_back(d.code);
   }
-  return j + "]";
+  return seen;
 }
 
 // ─── Découverte des calculateurs ─────────────────────────────

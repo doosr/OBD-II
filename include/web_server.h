@@ -5,18 +5,17 @@
 #include <functional>
 #include "obd_data.h"
 #include "history.h"
-#include "cloud_push.h"
 
 // ═══════════════════════════════════════════════════════════════
 //  web_server.h — Serveur HTTP ESP32
-//  Routes : /, /setup, /data, /history, /set_vehicle,
-//           /cleardtc, /clear_history, /mfr_codes, /reboot,
-//           /delete_diag, /supabase_history
+//  Routes : /, /setup, /data, /history, /history_data, /mfr_codes,
+//           /set_vehicle*, /cleardtc*, /clear_history*, /reboot*, /set_mode*
+//  * = mot de passe atelier (WEB_ADMIN_USER / WEB_ADMIN_PASSWORD, secrets.h)
 // ═══════════════════════════════════════════════════════════════
 
 class OBDWebServer {
 public:
-  OBDWebServer(OBDState& state, DiagHistory& history, CloudPush& cloud);
+  OBDWebServer(OBDState& state, DiagHistory& history);
 
   void begin();
   void handle();
@@ -37,7 +36,6 @@ private:
   WebSocketsServer  _ws;
   OBDState&         _state;
   DiagHistory&      _history;
-  CloudPush&        _cloud;
   std::function<bool(String&)> _clearHandler;
   std::function<void(int)>     _modeHandler;
 
@@ -51,9 +49,8 @@ private:
   void _handleClearDTC();
   void _handleClearHistory();
   void _handleReboot();
-  void _handleDeleteDiag();
-  void _handleSupabaseHistory();
   void _handleSetMode();
+  bool _requireAdmin();
 
   String _buildJson();
   String _buildDtcArray();

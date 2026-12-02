@@ -1,39 +1,58 @@
 #pragma once
 #include <Arduino.h>
+#include <math.h>
 #include <vector>
 
 // ═══════════════════════════════════════════════════════════════
 //  obd_data.h — Structures de données OBD-II
+//
+//  Toute mesure est un float qui vaut NAN tant qu'elle n'a pas été lue,
+//  ou quand la dernière lecture a échoué (NO DATA, délai dépassé, PID non
+//  supporté). NAN part en JSON sous la forme null : jamais 0, jamais une
+//  ancienne valeur.
 // ═══════════════════════════════════════════════════════════════
 
 struct LiveData {
-  int    rpm         = 0;
-  int    speed       = 0;    // km/h
-  int    coolantTemp = 0;    // °C
-  float  battVolt    = 0.0;  // V
-  int    engineLoad  = 0;    // %
-  int    throttle    = 0;    // %
-  int    mapKpa      = 0;    // kPa
-  float  stft        = 0.0;  // %
-  float  ltft        = 0.0;  // %
-  float  o2Voltage   = 0.0;  // V
-  int    ignTiming   = 0;    // °
-  float  mafGrams    = 0.0;  // g/s
-  int    fuelLevel   = 0;    // %
-  int    ambientTemp = 0;    // °C
-  int    oilTemp     = 0;    // °C
-  int    fuelRailPres = 0;   // kPa
-  float  evapPurge   = 0.0;  // %
+  // Groupe rapide (chaque seconde)
+  float  rpm          = NAN;  // tr/min   (010C)
+  float  speed        = NAN;  // km/h     (010D)
+  float  throttle     = NAN;  // %        (0111)
+  float  engineLoad   = NAN;  // %        (0104)
+  float  mafGrams     = NAN;  // g/s      (0110)
+  // Groupe lent (toutes les 10 s)
+  float  coolantTemp  = NAN;  // °C       (0105)
+  float  battVolt     = NAN;  // V        (ATRV)
+  float  mapKpa       = NAN;  // kPa      (010B)
+  float  ignTiming    = NAN;  // °        (010E)
+  float  stft         = NAN;  // %        (0106)
+  float  ltft         = NAN;  // %        (0107)
+  float  o2Voltage    = NAN;  // V        (0114)
+  float  fuelLevel    = NAN;  // %        (012F)
+  float  oilTemp      = NAN;  // °C       (015C)
+  float  ambientTemp  = NAN;  // °C       (0146)
+  float  fuelRailPres = NAN;  // kPa      (0123, sinon 0122)
+  float  evapPurge    = NAN;  // %
 };
 
 struct FreezeFrame {
-  int    rpm   = 0;
-  int    speed = 0;
-  int    temp  = 0;
-  int    load  = 0;
+  float  rpm   = NAN;
+  float  speed = NAN;
+  float  temp  = NAN;
+  float  load  = NAN;
   String dtc;        // code qui a déclenché l'enregistrement (mode 02 PID 02)
   bool   valid = false;
 };
+
+// Nombre JSON, ou null si la valeur n'a pas été lue (pages locales, historique)
+inline String jsonNum(float v, unsigned int decimals = 0) {
+  if (isnan(v) || isinf(v)) return "null";
+  return String(v, decimals);
+}
+
+// Tension ATRV : en dessous de 6 V, la mesure n'a pas de sens (adaptateur mal alimenté)
+inline float voltOrNan(float v) {
+  return (v >= 6.0f) ? v : NAN;
+}
 
 struct SystemStatus {
   bool misfireOk  = true;
@@ -79,15 +98,21 @@ struct OBDState {
   FreezeFrame   freeze;
   SystemStatus  systems;
   VehicleProfile vehicle;
-  String        dtcJson    = "[]";   // JSON array des codes bruts (historique, cloud)
+  // Codes de la dernière lecture réussie, sans doublon : ["P0300","P1351"].
+  // Une lecture ratée garde la liste précédente (vide avant la première).
+  std::vector<String> dtcCodes;
   std::vector<DtcDetail> dtcDetails; // détail par code : statut, calculateur, source
+  String        ecuVin;              // VIN lu dans la voiture (09 02), vide sinon — seul envoyé à Warsha
+  int           protoNum   = 0;      // ATDPN : 1…9 (6 = CAN 11b/500k, 5 = KWP2000 fast…)
+  uint64_t      fastReadAtMs = 0;    // heure Unix (ms) de la dernière lecture rapide, 0 si horloge non synchronisée
   bool          milOn      = false;  // voyant moteur allumé (mode 01 PID 01)
   int           ecuDtcCount = 0;     // nb de DTC annoncés par le calculateur (PID 01)
   int           ecuCount   = 0;      // nb de calculateurs OBD qui répondent
   String        btError;             // problème Bluetooth à signaler au site (mémoire, plantage)
   String        obdHint;             // pourquoi la voiture ne répond pas (ex. ligne K occupée)
   bool          readinessKnown = false;
-  bool          obdReady   = false;
+  bool          obdReady   = false;    // la voiture répond (contact mis)
+  bool          engineRunning = false; // moteur tournant : lecture rapide + envoi Warsha chaque seconde
   String        protocol   = "—";
   int           baud       = 0;
   String        elmVersion = "—";

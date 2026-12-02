@@ -384,10 +384,10 @@ async function loadHistory() {
         </div>
         <div class="session-body" id="body-${idx}">
           <div class="meta-grid">
-            <div class="meta-item"><div class="ml">RPM</div><div class="mv">${s.rpm}</div></div>
-            <div class="meta-item"><div class="ml">Vitesse</div><div class="mv">${s.speed} km/h</div></div>
-            <div class="meta-item"><div class="ml">Temp.</div><div class="mv">${s.temp}°C</div></div>
-            <div class="meta-item"><div class="ml">Batterie</div><div class="mv">${s.volt}V</div></div>
+            <div class="meta-item"><div class="ml">RPM</div><div class="mv">${s.rpm==null?'—':s.rpm}</div></div>
+            <div class="meta-item"><div class="ml">Vitesse</div><div class="mv">${s.speed==null?'—':s.speed+' km/h'}</div></div>
+            <div class="meta-item"><div class="ml">Temp.</div><div class="mv">${s.temp==null?'—':s.temp+'°C'}</div></div>
+            <div class="meta-item"><div class="ml">Batterie</div><div class="mv">${s.volt==null?'—':s.volt+'V'}</div></div>
           </div>
           <div class="session-dtc">${dtcHtml}</div>
         </div>
@@ -617,6 +617,8 @@ const IP = window.location.hostname;
 function arc(id,pct){const e=document.getElementById(id);if(e)e.style.strokeDashoffset=188*(1-Math.min(1,Math.max(0,pct)));}
 function dot(id,state){const e=document.getElementById(id);if(e)e.className='d '+state;}
 function set(id,val){const e=document.getElementById(id);if(e)e.textContent=val;}
+function N(v,d,u){return v==null?'—':Number(v).toFixed(d)+(u||'');}
+function SG(v,d,u){return v==null?'—':(v>=0?'+':'')+Number(v).toFixed(d)+(u||'');}
 function sys(did,tid,ok){dot(did,ok?'ok':'e');const t=document.getElementById(tid);if(t){t.textContent=ok?'OK':'Défaut';t.style.color=ok?'#888':'#e24b4a';}}
 const SEV={critical:'critical',warning:'warning',info:'info'};
 const DBODY={critical:'',warning:'w',info:'i'};
@@ -872,20 +874,21 @@ async function fetchData() {
     set('veh-label',vl);
     set('mfr-hint', d.mfr_count>0?`${d.mfr_count} codes P1 spécifiques ${d.make} disponibles`:'Codes SAE universels uniquement');
     set('car-title',d.make&&d.make!=='Inconnu'?`🔧 ${d.make} ${d.model}`:'🔧 OBD-II Dashboard');
-    set('v-rpm',d.rpm); set('v-spd',d.speed); set('v-tmp',d.temp+'°');
-    arc('a-rpm',d.rpm/8000); arc('a-spd',d.speed/260); arc('a-tmp',d.temp/130);
-    set('v-load',d.load+' %'); set('v-map',d.map+' kPa'); set('v-ign',d.ign+' °');
-    set('v-maf',d.maf.toFixed(1)+' g/s'); set('v-o2',d.o2.toFixed(3)+' V');
-    set('v-frp',d.frp+' bar'); set('v-stft',(d.stft>=0?'+':'')+d.stft.toFixed(1)+' %');
-    set('v-ltft',(d.ltft>=0?'+':'')+d.ltft.toFixed(1)+' %'); set('v-tps',d.tps+' %');
-    set('v-bat',d.volt.toFixed(2)+' V'); set('v-fl',d.fuel_level+' %'); set('v-amb',d.amb_temp+'°C');
-    dot('d-load',d.load<80?'ok':d.load<95?'w':'e');
-    dot('d-o2',d.o2>0.1&&d.o2<0.95?'ok':'w');
-    dot('d-bat',d.volt>=12.4?'ok':d.volt>=11.8?'w':'e');
-    dot('d-stft',Math.abs(d.stft)<10?'ok':Math.abs(d.stft)<15?'w':'e');
-    dot('d-ltft',Math.abs(d.ltft)<10?'ok':Math.abs(d.ltft)<15?'w':'e');
-    set('ff-r',d.ff_rpm+' tr/min'); set('ff-s',d.ff_spd+' km/h');
-    set('ff-t',d.ff_tmp+'°C'); set('ff-l',d.ff_load+' %');
+    // null = valeur non lue → "—"
+    set('v-rpm',N(d.rpm,0)); set('v-spd',N(d.speed,0)); set('v-tmp',N(d.temp,0,'°'));
+    arc('a-rpm',(d.rpm||0)/8000); arc('a-spd',(d.speed||0)/260); arc('a-tmp',(d.temp||0)/130);
+    set('v-load',N(d.load,0,' %')); set('v-map',N(d.map,0,' kPa')); set('v-ign',N(d.ign,1,' °'));
+    set('v-maf',N(d.maf,1,' g/s')); set('v-o2',N(d.o2,3,' V'));
+    set('v-frp',N(d.frp,1,' bar')); set('v-stft',SG(d.stft,1,' %'));
+    set('v-ltft',SG(d.ltft,1,' %')); set('v-tps',N(d.tps,0,' %'));
+    set('v-bat',N(d.volt,2,' V')); set('v-fl',N(d.fuel_level,0,' %')); set('v-amb',N(d.amb_temp,0,'°C'));
+    dot('d-load',d.load==null?'':d.load<80?'ok':d.load<95?'w':'e');
+    dot('d-o2',d.o2==null?'':d.o2>0.1&&d.o2<0.95?'ok':'w');
+    dot('d-bat',d.volt==null?'':d.volt>=12.4?'ok':d.volt>=11.8?'w':'e');
+    dot('d-stft',d.stft==null?'':Math.abs(d.stft)<10?'ok':Math.abs(d.stft)<15?'w':'e');
+    dot('d-ltft',d.ltft==null?'':Math.abs(d.ltft)<10?'ok':Math.abs(d.ltft)<15?'w':'e');
+    set('ff-r',N(d.ff_rpm,0,' tr/min')); set('ff-s',N(d.ff_spd,0,' km/h'));
+    set('ff-t',N(d.ff_tmp,0,'°C')); set('ff-l',N(d.ff_load,0,' %'));
     sys('s-mis','t-mis',d.sys_mis); sys('s-cat','t-cat',d.sys_cat);
     sys('s-o2','t-o2',d.sys_o2); sys('s-egr','t-egr',d.sys_egr);
     sys('s-evap','t-evap',d.sys_evap); sys('s-air','t-air',d.sys_air);
@@ -956,7 +959,7 @@ async function fetchData() {
     }
     document.getElementById('badge').className='badge ok';
     document.getElementById('badge').textContent='Connecté';
-    set('st','MAJ: '+new Date().toLocaleTimeString()+' | RPM='+d.rpm+' V='+d.speed+'km/h T='+d.temp+'°C Bat='+d.volt.toFixed(1)+'V');
+    set('st','MAJ: '+new Date().toLocaleTimeString()+' | RPM='+N(d.rpm,0)+' V='+N(d.speed,0,'km/h')+' T='+N(d.temp,0,'°C')+' Bat='+N(d.volt,1,'V'));
   } catch(e) {
     document.getElementById('badge').className='badge e';
     document.getElementById('badge').textContent='Déconnecté';
@@ -981,12 +984,20 @@ async function clearDTC() {
 //  Implémentation
 // ════════════════════════════════════════════════════════════════
 
-OBDWebServer::OBDWebServer(OBDState& state, DiagHistory& history, CloudPush& cloud)
-  : _server(80), _ws(81), _state(state), _history(history), _cloud(cloud) {}
+OBDWebServer::OBDWebServer(OBDState& state, DiagHistory& history)
+  : _server(80), _ws(81), _state(state), _history(history) {}
 
 void OBDWebServer::_sendCorsHeaders() {
   _server.sendHeader("Access-Control-Allow-Origin", "*");
   _server.sendHeader("Cache-Control", "no-cache");
+}
+
+// Actions qui modifient la voiture ou le boîtier : mot de passe atelier (HTTP Basic).
+// Le navigateur affiche la fenêtre d'identification puis mémorise le mot de passe.
+bool OBDWebServer::_requireAdmin() {
+  if (_server.authenticate(WEB_ADMIN_USER, WEB_ADMIN_PASSWORD)) return true;
+  _server.requestAuthentication(BASIC_AUTH, "ESP32-OBD atelier", "Mot de passe atelier requis");
+  return false;
 }
 
 void OBDWebServer::begin() {
@@ -999,8 +1010,6 @@ void OBDWebServer::begin() {
   _server.on("/set_vehicle",      [this]{ _handleSetVehicle(); });
   _server.on("/cleardtc",         [this]{ _handleClearDTC(); });
   _server.on("/clear_history",    [this]{ _handleClearHistory(); });
-  _server.on("/delete_diag",      [this]{ _handleDeleteDiag(); });
-  _server.on("/supabase_history", [this]{ _handleSupabaseHistory(); });
   _server.on("/reboot",           [this]{ _handleReboot(); });
   _server.on("/set_mode",         [this]{ _handleSetMode(); });
   _server.begin();
@@ -1015,7 +1024,7 @@ void OBDWebServer::begin() {
     }
   });
 
-  Serial.println("[HTTP] Serveur démarré (10 routes) + WebSocket :81 actif");
+  Serial.println("[HTTP] Serveur démarré (11 routes) + WebSocket :81 actif");
 }
 
 void OBDWebServer::handle() {
@@ -1032,21 +1041,6 @@ void OBDWebServer::broadcastState(const OBDState& state) {
     String json = _buildJson();
     _ws.broadcastTXT(json);
   }
-}
-
-void OBDWebServer::_handleDeleteDiag() {
-  _sendCorsHeaders();
-  int id = _server.arg("id").toInt();
-  if (id > 0) {
-    _cloud.clearDiagnostic(id);
-  }
-  _server.send(200, "text/plain", "OK");
-}
-
-void OBDWebServer::_handleSupabaseHistory() {
-  _sendCorsHeaders();
-  String hist = _cloud.fetchHistory();
-  _server.send(200, "application/json", hist);
 }
 
 void OBDWebServer::_handleRoot() {
@@ -1095,11 +1089,11 @@ void OBDWebServer::_handleHistoryData() {
     out += "\"engine\":\""   + s->engine      + "\",";
     out += "\"protocol\":\"" + s->protocol    + "\",";
     out += "\"baud\":"       + String(s->baud)       + ",";
-    out += "\"rpm\":"        + String(s->rpm)        + ",";
-    out += "\"speed\":"      + String(s->speed)      + ",";
-    out += "\"temp\":"       + String(s->temp)       + ",";
-    out += "\"volt\":"       + String(s->battVolt,2) + ",";
-    out += "\"load\":"       + String(s->engineLoad) + ",";
+    out += "\"rpm\":"        + jsonNum(s->rpm)          + ",";
+    out += "\"speed\":"      + jsonNum(s->speed)        + ",";
+    out += "\"temp\":"       + jsonNum(s->temp)         + ",";
+    out += "\"volt\":"       + jsonNum(s->battVolt, 2)  + ",";
+    out += "\"load\":"       + jsonNum(s->engineLoad)   + ",";
     out += "\"dtc_count\":"  + String(s->dtcCount)   + ",";
     out += "\"cleared\":"    + String(s->cleared?"true":"false") + ",";
     // DTC enrichis avec descriptions
@@ -1119,6 +1113,7 @@ void OBDWebServer::_handleMfrCodes() {
 
 void OBDWebServer::_handleSetVehicle() {
   _sendCorsHeaders();
+  if (!_requireAdmin()) return;
   if (_server.method() != HTTP_POST) {
     _server.send(405, "text/plain", "Method Not Allowed");
     return;
@@ -1147,6 +1142,7 @@ void OBDWebServer::_handleSetVehicle() {
 
 void OBDWebServer::_handleClearDTC() {
   _sendCorsHeaders();
+  if (!_requireAdmin()) return;
   if (!_clearHandler) {
     _server.send(503, "text/plain", "Effacement indisponible");
     return;
@@ -1160,6 +1156,7 @@ void OBDWebServer::_handleClearDTC() {
 
 void OBDWebServer::_handleSetMode() {
   _sendCorsHeaders();
+  if (!_requireAdmin()) return;
   const int mode = ELM327::modeFromKey(_server.arg("mode"));
   if (mode < 0) {
     _server.send(400, "text/plain", "Mode inconnu (uart, bt ou auto)");
@@ -1171,11 +1168,13 @@ void OBDWebServer::_handleSetMode() {
 
 void OBDWebServer::_handleClearHistory() {
   _sendCorsHeaders();
+  if (!_requireAdmin()) return;
   _history.clearAll();
   _server.send(200, "text/plain", "OK");
 }
 
 void OBDWebServer::_handleReboot() {
+  if (!_requireAdmin()) return;
   _server.send(200, "text/plain", "Reboot...");
   delay(500);
   ESP.restart();
@@ -1248,26 +1247,27 @@ String OBDWebServer::_buildJson() {
   int mfrCount = getMfrDtcCount(v.make);
 
   String j = "{";
-  j += "\"rpm\":"       + String(l.rpm)             + ",";
-  j += "\"speed\":"     + String(l.speed)            + ",";
-  j += "\"temp\":"      + String(l.coolantTemp)      + ",";
-  j += "\"load\":"      + String(l.engineLoad)       + ",";
-  j += "\"map\":"       + String(l.mapKpa)           + ",";
-  j += "\"ign\":"       + String(l.ignTiming)        + ",";
-  j += "\"tps\":"       + String(l.throttle)         + ",";
-  j += "\"stft\":"      + String(l.stft, 1)          + ",";
-  j += "\"ltft\":"      + String(l.ltft, 1)          + ",";
-  j += "\"o2\":"        + String(l.o2Voltage, 3)     + ",";
-  j += "\"volt\":"      + String(l.battVolt, 2)      + ",";
-  j += "\"maf\":"       + String(l.mafGrams, 1)      + ",";
-  j += "\"fuel_level\":" + String(l.fuelLevel)       + ",";
-  j += "\"amb_temp\":"  + String(l.ambientTemp)      + ",";
-  j += "\"oil_temp\":"  + String(l.oilTemp)          + ",";
-  j += "\"frp\":"       + String(l.fuelRailPres / 100.0f, 1) + ",";   // kPa → bar
-  j += "\"ff_rpm\":"    + String(f.rpm)              + ",";
-  j += "\"ff_spd\":"    + String(f.speed)            + ",";
-  j += "\"ff_tmp\":"    + String(f.temp)             + ",";
-  j += "\"ff_load\":"   + String(f.load)             + ",";
+  // Valeur non lue = null (jamais 0 ni une ancienne valeur)
+  j += "\"rpm\":"       + jsonNum(l.rpm)             + ",";
+  j += "\"speed\":"     + jsonNum(l.speed)           + ",";
+  j += "\"temp\":"      + jsonNum(l.coolantTemp)     + ",";
+  j += "\"load\":"      + jsonNum(l.engineLoad)      + ",";
+  j += "\"map\":"       + jsonNum(l.mapKpa)          + ",";
+  j += "\"ign\":"       + jsonNum(l.ignTiming, 1)    + ",";
+  j += "\"tps\":"       + jsonNum(l.throttle)        + ",";
+  j += "\"stft\":"      + jsonNum(l.stft, 1)         + ",";
+  j += "\"ltft\":"      + jsonNum(l.ltft, 1)         + ",";
+  j += "\"o2\":"        + jsonNum(l.o2Voltage, 3)    + ",";
+  j += "\"volt\":"      + jsonNum(l.battVolt, 2)     + ",";
+  j += "\"maf\":"       + jsonNum(l.mafGrams, 1)     + ",";
+  j += "\"fuel_level\":" + jsonNum(l.fuelLevel)      + ",";
+  j += "\"amb_temp\":"  + jsonNum(l.ambientTemp)     + ",";
+  j += "\"oil_temp\":"  + jsonNum(l.oilTemp)         + ",";
+  j += "\"frp\":"       + jsonNum(l.fuelRailPres / 100.0f, 1) + ",";   // kPa → bar
+  j += "\"ff_rpm\":"    + jsonNum(f.rpm)             + ",";
+  j += "\"ff_spd\":"    + jsonNum(f.speed)           + ",";
+  j += "\"ff_tmp\":"    + jsonNum(f.temp)            + ",";
+  j += "\"ff_load\":"   + jsonNum(f.load)            + ",";
   j += "\"ff_dtc\":\""   + f.dtc + "\",";
   j += "\"mil\":"       + String(_state.milOn ? "true" : "false") + ",";
   j += "\"ecu_dtc_count\":" + String(_state.ecuDtcCount) + ",";
@@ -1281,6 +1281,7 @@ String OBDWebServer::_buildJson() {
   j += "\"sys_evap\":"  + String(s.evapOk    ?"true":"false") + ",";
   j += "\"sys_air\":"   + String(s.airOk     ?"true":"false") + ",";
   j += "\"obd_ready\":" + String(_state.obdReady?"true":"false") + ",";
+  j += "\"engine_running\":" + String(_state.engineRunning?"true":"false") + ",";
   j += "\"conn_mode\":\"" + _state.connMode + "\",";
   j += "\"obd_mode\":\"" + String(ELM327::modeKey(_state.connSetting)) + "\",";
   j += "\"bt_error\":\"" + _state.btError + "\",";

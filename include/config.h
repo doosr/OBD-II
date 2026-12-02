@@ -1,20 +1,36 @@
 #pragma once
+#include <stdint.h>
 
 // ═══════════════════════════════════════════════════════════════
 //  config.h — Paramètres globaux du projet OBD-II ESP32
 // ═══════════════════════════════════════════════════════════════
 
-// ── WiFi ──────────────────────────────────────────────────────
-#define WIFI_SSID       "OPPO"
-#define WIFI_PASSWORD   "INOVARIA"
+// ── Secrets (Wi-Fi, clé Supabase, secret du boîtier, mots de passe) ──
+// Dans include/secrets.h, jamais commité. Modèle : include/secrets.example.h
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#error "include/secrets.h manquant : copier include/secrets.example.h en include/secrets.h et le remplir"
+#endif
+static_assert(sizeof(AP_PASSWORD) - 1 >= 8, "secrets.h : AP_PASSWORD doit faire au moins 8 caractères");
+static_assert(sizeof(WEB_ADMIN_PASSWORD) - 1 >= 8, "secrets.h : WEB_ADMIN_PASSWORD doit faire au moins 8 caractères");
 
-// ── Supabase ──────────────────────────────────────────────────
+// ── Warsha (Supabase, rpc/push_obd_data) ──────────────────────
 #define SUPABASE_URL    "https://wyfgchvdywttajkyezxb.supabase.co"
-#define SUPABASE_ANON   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind5ZmdjaHZkeXd0dGFqa3llenhiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA0NjY1OTQsImV4cCI6MjA5NjA0MjU5NH0.72oEua5EOlraV09MkNQXdvzcfAhJ7ilft1US7ljmRyg"
-#define DEVICE_SECRET   "dd3694e3-458d-49ad-adba-989c8268cbd7"
-#define PUSH_INTERVAL_MS 30000UL
+// Un envoi après chaque lecture rapide (LIVE_REFRESH_MS), seulement moteur tournant.
+#define PUSH_HTTP_TIMEOUT_MS  1500   // connexion et réponse HTTP
+#define PUSH_TLS_HANDSHAKE_S  5      // poignée de main TLS (120 s par défaut dans le cœur ESP32)
+#define PUSH_LOG_EVERY_BODY   0      // 1 = afficher chaque corps envoyé ; 0 = le premier de chaque trajet
+#define NTP_SERVER      "pool.ntp.org"   // horloge pour le champ "ts" (ms Unix)
 
 // ── Backend Inovaria (obd-backend : Render ou PC) ─────────────
+// 0 (défaut) = pas d'envoi au backend Node : ni tâche ni connexion TLS, plus de RAM
+// pour le Bluetooth et un peu de flash. Warsha reste la seule cible des données.
+// 1 = envoi de l'état + commandes de l'application web (CLEAR_DTC, REBOOT…).
+// Peut aussi se régler dans platformio.ini : build_flags = -DENABLE_BACKEND_PUSH=1
+#ifndef ENABLE_BACKEND_PUSH
+#define ENABLE_BACKEND_PUSH   0
+#endif
 // URL de base du backend Node, sans "/" final. Exemples :
 //   "https://<votre-service>.onrender.com"   ou   "http://192.168.1.20:3001"
 // Laisser "" pour désactiver l'envoi direct (le pont PC esp32_bridge.js reste utilisable).
@@ -23,7 +39,7 @@
 #define BACKEND_IDLE_PUSH_MS  10000UL   // cadence quand la voiture n'est pas connectée
 
 // ── Lecture des défauts ───────────────────────────────────────
-#define DTC_RESCAN_MS   30000UL   // relecture complète des défauts
+#define DTC_RESCAN_MS   60000UL   // relecture complète des défauts (bloque l'UART jusqu'à 15 s)
 #define OBD_UDS_SCAN    1         // 1 = lire aussi les codes constructeur (UDS 0x19) sur CAN
 
 // ── Mode de connexion OBD (câble, Bluetooth ou auto) ──────────
@@ -93,4 +109,16 @@ static const char* const OBD_PROTO_NAMES[OBD_PROTO_COUNT] = {
 #define TEMP_MAX        130
 
 // ── Rafraîchissement données ──────────────────────────────────
-#define LIVE_REFRESH_MS 1500
+// Groupe rapide (rpm, vitesse, papillon, charge, débit d'air) : lu puis envoyé chaque seconde.
+#define LIVE_REFRESH_MS 1000
+// Groupe lent (température, batterie, MAP, avance, correcteurs, O2, carburant, huile,
+// air extérieur, rampe) : relu toutes les 10 s, par petites tranches après chaque
+// lecture rapide, tant que le cycle a duré moins de SLOW_BUDGET_MS.
+#define SLOW_REFRESH_MS 10000UL
+#define SLOW_BUDGET_MS  650
+// Moteur arrêté : régime non lu ou à 0 pendant ce nombre de cycles rapides consécutifs
+#define ENGINE_OFF_CYCLES 3
+// Contact mis, moteur arrêté : sondage du régime (010C) pour repartir dès le démarrage
+#define ENGINE_POLL_MS  2000UL
+// 1 = une ligne par cycle sur le port série (durée de lecture, écart entre envois)
+#define LOG_CYCLES      1

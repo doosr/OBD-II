@@ -1,22 +1,41 @@
 #pragma once
 #include <Arduino.h>
+#include <vector>
 #include "obd_data.h"
 #include "elm327.h"
 
 // ═══════════════════════════════════════════════════════════════
 //  obd_reader.h — Données live, moniteurs, freeze frame, VIN
 //  (la lecture des codes défaut est dans dtc_scanner.h)
+//
+//  Chaque valeur repasse à NAN juste avant sa lecture et y reste si la
+//  voiture ne répond pas : une lecture ratée n'envoie jamais 0 ni une
+//  ancienne valeur.
 // ═══════════════════════════════════════════════════════════════
 
 class OBDReader {
 public:
   explicit OBDReader(ELM327& elm);
 
-  // Interroge les PID supportés (0100 / 0120 / 0140) : les PID absents ne sont plus demandés
+  // Interroge les PID supportés (0100 / 0120 / 0140) : les PID absents ne sont plus demandés.
+  // À appeler après chaque connexion (remet aussi à zéro ce qui a été appris sur la voiture).
   void detectSupportedPids();
   bool isSupported(uint8_t pid) const;
 
-  void readLiveData(LiveData& out);
+  // Groupe rapide (chaque seconde) : régime, vitesse, papillon, charge, débit d'air.
+  // CAN : une seule requête 010C0D110410 quand la voiture la comprend.
+  void readFast(LiveData& d);
+
+  // Groupe lent (toutes les 10 s) : température, batterie (ATRV), MAP, avance, correcteurs,
+  // sonde O2, carburant, huile, air extérieur, rampe. Lu par petites tranches après
+  // chaque lecture rapide : startSlowSweep() lance un tour, readSlowNext() lit l'élément suivant.
+  void startSlowSweep() { _slowNext = 0; }
+  bool slowSweepPending() const;
+  void readSlowNext(LiveData& d);
+
+  // Régime seul (010C), pour attendre le démarrage du moteur. NAN si la voiture ne répond pas.
+  float readRpm();
+
   void readVIN(String& vinOut);
   void readFreezeFrame(FreezeFrame& out);
 
@@ -25,12 +44,23 @@ public:
   bool readReadiness(SystemStatus& out, bool& milOn, int& dtcCount);
 
   // Estimation des moniteurs à partir des codes (secours si PID 01 indisponible)
-  void readSystemStatus(SystemStatus& out, const String& dtcJson);
+  void readSystemStatus(SystemStatus& out, const std::vector<String>& codes);
 
 private:
+  enum MultiPid : int8_t { MULTI_UNKNOWN = -1, MULTI_OFF = 0, MULTI_ON = 1 };
+
   ELM327& _elm;
   uint8_t _supported[13] = {0};   // bitmap PID 0x01…0x60 (+ marge)
   bool    _pidsKnown = false;
+  uint8_t _misses[0x61] = {0};    // échecs consécutifs par PID (liste des PID supportés inconnue)
+  bool    _rpmOk = false;         // régime lu au dernier cycle rapide
+  int8_t  _multi = MULTI_UNKNOWN; // requête groupée du groupe rapide (CAN)
+  uint8_t _slowNext = 0xFF;       // prochain élément du groupe lent (fin de tour = aucun)
 
   bool _pid(uint8_t pid, uint8_t* out, int n, int timeout_ms = 700);
+  bool _wanted(uint8_t pid) const;
+  void _noteMiss(uint8_t pid);
+  int  _readFastSingle(LiveData& d);
+  int  _readFastMulti(LiveData& d);
+  bool _readSlowItem(uint8_t item, LiveData& d);
 };

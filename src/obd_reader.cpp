@@ -1,9 +1,54 @@
 #include "obd_reader.h"
 #include "config.h"
+#include <algorithm>
 
 // ═══════════════════════════════════════════════════════════════
 //  obd_reader.cpp — Données live, moniteurs, freeze frame, VIN
 // ═══════════════════════════════════════════════════════════════
+
+// Liste des PID supportés inconnue (ex. Renault KWP2000 qui annonce une liste vide) :
+// un PID qui ne répond pas MISS_LIMIT fois de suite, moteur tournant, n'est plus demandé
+// jusqu'à la prochaine connexion. Si la liste est connue, elle seule décide.
+static const uint8_t MISS_LIMIT = 3;
+
+// ─── Groupe rapide ───────────────────────────────────────────
+static const uint8_t kFast[] = {0x0C, 0x0D, 0x11, 0x04, 0x10};
+
+static int fastLen(uint8_t pid) {
+  switch (pid) {
+    case 0x0C: case 0x10: return 2;
+    case 0x0D: case 0x11: case 0x04: return 1;
+    default: return 0;
+  }
+}
+
+static float* fastField(LiveData& d, uint8_t pid) {
+  switch (pid) {
+    case 0x0C: return &d.rpm;
+    case 0x0D: return &d.speed;
+    case 0x11: return &d.throttle;
+    case 0x04: return &d.engineLoad;
+    case 0x10: return &d.mafGrams;
+    default: return nullptr;
+  }
+}
+
+static void decodeFast(uint8_t pid, const uint8_t* b, LiveData& d) {
+  switch (pid) {
+    case 0x0C: d.rpm        = ((b[0] * 256) + b[1]) / 4.0f;   break;
+    case 0x0D: d.speed      = b[0];                           break;
+    case 0x11: d.throttle   = b[0] * 100.0f / 255.0f;         break;
+    case 0x04: d.engineLoad = b[0] * 100.0f / 255.0f;         break;
+    case 0x10: d.mafGrams   = ((b[0] * 256) + b[1]) / 100.0f; break;
+  }
+}
+
+// ─── Groupe lent ─────────────────────────────────────────────
+// Éléments qui ne sont pas un PID unique
+static const uint8_t SLOW_VOLT = 0xF0;   // ATRV
+static const uint8_t SLOW_RAIL = 0xF1;   // PID 23, sinon 22
+static const uint8_t kSlow[] = {0x05, SLOW_VOLT, 0x0B, 0x0E, 0x06, 0x07, 0x14, 0x2F, 0x5C, 0x46, SLOW_RAIL};
+static const uint8_t kSlowCount = sizeof(kSlow);
 
 OBDReader::OBDReader(ELM327& elm) : _elm(elm) {}
 
@@ -17,6 +62,10 @@ bool OBDReader::isSupported(uint8_t pid) const {
 void OBDReader::detectSupportedPids() {
   memset(_supported, 0, sizeof(_supported));
   _pidsKnown = false;
+  memset(_misses, 0, sizeof(_misses));
+  _multi = MULTI_UNKNOWN;
+  _rpmOk = false;
+  _slowNext = kSlowCount;
 
   // Chaque réponse 41 XX A B C D indique les 32 PID suivants ; on fusionne tous les calculateurs
   for (uint8_t base = 0x00; base <= 0x40; base += 0x20) {
@@ -53,6 +102,13 @@ void OBDReader::detectSupportedPids() {
     Serial.print("[PID] Supportés :");
     for (int p = 1; p <= 0x60; p++) if (isSupported(p)) Serial.printf(" %02X", p);
     Serial.println();
+    // PID que le boîtier lit et que la voiture n'annonce pas : envoyés à null, jamais demandés
+    static const uint8_t kUsed[] = {0x0C, 0x0D, 0x11, 0x04, 0x10, 0x05, 0x0B, 0x0E, 0x06, 0x07,
+                                    0x14, 0x2F, 0x5C, 0x46, 0x23, 0x22};
+    Serial.print("[PID] Non supportés parmi ceux du boîtier :");
+    int missing = 0;
+    for (uint8_t p : kUsed) if (!isSupported(p)) { Serial.printf(" %02X", p); missing++; }
+    Serial.println(missing ? "  (rampe : 22 ou 23 suffit)" : " aucun");
   } else {
     Serial.println("[PID] Liste des PID supportés indisponible — interrogation de tous les PID");
   }
@@ -66,36 +122,190 @@ bool OBDReader::_pid(uint8_t pid, uint8_t* out, int n, int timeout_ms) {
   return _elm.pidBytes(r, 0x41, pid, out, n);
 }
 
-// ─── Données live ────────────────────────────────────────────
-void OBDReader::readLiveData(LiveData& d) {
-  uint8_t b[4];
+bool OBDReader::_wanted(uint8_t pid) const {
+  if (!isSupported(pid)) return false;
+  return _pidsKnown || pid > 0x60 || _misses[pid] < MISS_LIMIT;
+}
 
-  if (_pid(0x0C, b, 2)) d.rpm         = ((b[0] * 256) + b[1]) / 4;
-  if (_pid(0x0D, b, 1)) d.speed       = b[0];
-  if (_pid(0x05, b, 1)) d.coolantTemp = b[0] - 40;
-  if (_pid(0x04, b, 1)) d.engineLoad  = (b[0] * 100) / 255;
-  if (_pid(0x11, b, 1)) d.throttle    = (b[0] * 100) / 255;
-  if (_pid(0x0B, b, 1)) d.mapKpa      = b[0];
-  if (_pid(0x0E, b, 1)) d.ignTiming   = (b[0] / 2) - 64;
-  if (_pid(0x06, b, 1)) d.stft        = ((b[0] - 128) * 100.0f) / 128.0f;
-  if (_pid(0x07, b, 1)) d.ltft        = ((b[0] - 128) * 100.0f) / 128.0f;
-  if (_pid(0x14, b, 2)) d.o2Voltage   = b[0] * 0.005f;
-  if (_pid(0x10, b, 2)) d.mafGrams    = ((b[0] * 256) + b[1]) / 100.0f;
-  if (_pid(0x2F, b, 1)) d.fuelLevel   = (b[0] * 100) / 255;
-  if (_pid(0x46, b, 1)) d.ambientTemp = b[0] - 40;
-  if (_pid(0x5C, b, 1)) d.oilTemp     = b[0] - 40;
+// À n'appeler que moteur tournant (régime lu) : une voiture qui ne répond plus
+// du tout ne doit pas faire oublier ses PID.
+void OBDReader::_noteMiss(uint8_t pid) {
+  if (_pidsKnown || pid > 0x60 || _misses[pid] >= MISS_LIMIT) return;
+  if (++_misses[pid] == MISS_LIMIT) {
+    Serial.printf("[PID] %02X ne répond pas — plus demandé jusqu'à la prochaine connexion\n", pid);
+  }
+}
 
-  // Pression rail : PID 23 (diesel / injection directe, ×10 kPa) sinon PID 22 (×0,079 kPa)
-  if (_pid(0x23, b, 2))      d.fuelRailPres = ((b[0] * 256) + b[1]) * 10;
-  else if (_pid(0x22, b, 2)) d.fuelRailPres = (int)(((b[0] * 256) + b[1]) * 0.079f);
+// ─── Groupe rapide ───────────────────────────────────────────
+void OBDReader::readFast(LiveData& d) {
+  d.rpm = d.speed = d.throttle = d.engineLoad = d.mafGrams = NAN;
 
-  // Batterie : ATRV (mesure de l'adaptateur), sinon PID 42 (tension module de commande)
-  float v = _elm.readVoltage();
-  if (v > 2.0f) d.battVolt = v;
-  else if (_pid(0x42, b, 2)) d.battVolt = ((b[0] * 256) + b[1]) / 1000.0f;
+  if (_elm.isCan() && _multi != MULTI_OFF) {
+    const int got = _readFastMulti(d);   // -1 = requête groupée inutile (moins de 2 PID)
+    if (_multi == MULTI_ON && got > 0) {
+      _rpmOk = !isnan(d.rpm);
+      return;
+    }
+    if (_multi == MULTI_UNKNOWN && got >= 0) {
+      // Premier essai : on compare avec une requête par PID. Certains adaptateurs
+      // ne renvoient que le premier PID d'une requête groupée.
+      LiveData single;
+      const int gotSingle = _readFastSingle(single);
+      if (gotSingle > got) {
+        _multi = MULTI_OFF;
+        for (uint8_t pid : kFast) *fastField(d, pid) = *fastField(single, pid);
+        Serial.printf("[PID] Requête groupée incomplète (%d/%d) — une requête par PID\n", got, gotSingle);
+      } else if (got > 0) {
+        _multi = MULTI_ON;
+        Serial.printf("[PID] ✓ Groupe rapide en une seule requête CAN (%d PID)\n", got);
+      }
+      _rpmOk = !isnan(d.rpm);
+      return;
+    }
+    // Requête groupée sans réponse : requêtes simples pour ce cycle
+  }
+  _readFastSingle(d);
+  _rpmOk = !isnan(d.rpm);
+}
 
-  Serial.printf("[LIVE] RPM=%d SPD=%d TMP=%d°C BAT=%.2fV LOAD=%d%% MAP=%d STFT=%.1f LTFT=%.1f\n",
-    d.rpm, d.speed, d.coolantTemp, d.battVolt, d.engineLoad, d.mapKpa, d.stft, d.ltft);
+int OBDReader::_readFastSingle(LiveData& d) {
+  int got = 0;
+  uint8_t b[2];
+  for (uint8_t pid : kFast) {                     // 0C en premier : sert de témoin pour les autres
+    if (!_wanted(pid)) continue;
+    if (_pid(pid, b, fastLen(pid))) {
+      decodeFast(pid, b, d);
+      _misses[pid] = 0;
+      got++;
+    } else if (pid == 0x0C) {
+      // Pas de régime : la voiture ne répond sans doute plus (contact coupé). On n'attend pas
+      // un délai de plus par PID ; les autres valeurs restent null pour ce cycle.
+      break;
+    } else {
+      _noteMiss(pid);
+    }
+  }
+  return got;
+}
+
+// CAN : "010C0D110410" → une réponse par calculateur "41 0C A B 0D A 11 A 04 A 10 A B"
+// (ISO-TP multi-trames, réassemblé par query()). Un PID non supporté est simplement absent.
+int OBDReader::_readFastMulti(LiveData& d) {
+  char cmd[16] = "01";
+  int requested = 0;
+  for (uint8_t pid : kFast) {
+    if (!_wanted(pid)) continue;
+    snprintf(cmd + 2 + requested * 2, sizeof(cmd) - 2 - requested * 2, "%02X", pid);
+    requested++;
+  }
+  if (requested < 2) return -1;
+
+  auto msgs = _elm.query(cmd, 1000);
+  // Calculateur moteur d'abord (7E8 / 18DAF110 = plus petite adresse)
+  std::sort(msgs.begin(), msgs.end(),
+            [](const obd::EcuMessage& a, const obd::EcuMessage& b) { return a.ecu < b.ecu; });
+
+  int got = 0;
+  for (const auto& m : msgs) {
+    if (m.data.size() < 3 || m.data[0] != 0x41) continue;
+    size_t i = 1;
+    while (i < m.data.size()) {
+      const uint8_t pid = m.data[i];
+      const int n = fastLen(pid);
+      if (n == 0 || i + 1 + n > m.data.size()) break;
+      if (isnan(*fastField(d, pid))) {
+        decodeFast(pid, &m.data[i + 1], d);
+        got++;
+      }
+      i += 1 + n;
+    }
+  }
+  return got;
+}
+
+float OBDReader::readRpm() {
+  uint8_t b[2];
+  if (_pid(0x0C, b, 2)) return ((b[0] * 256) + b[1]) / 4.0f;
+  return NAN;
+}
+
+// ─── Groupe lent ─────────────────────────────────────────────
+bool OBDReader::slowSweepPending() const {
+  return _slowNext < kSlowCount;
+}
+
+void OBDReader::readSlowNext(LiveData& d) {
+  while (_slowNext < kSlowCount) {
+    if (_readSlowItem(kSlow[_slowNext++], d)) return;   // une requête est partie : on rend la main
+  }
+}
+
+// Renvoie true si une requête a été envoyée à la voiture (false = élément sauté)
+bool OBDReader::_readSlowItem(uint8_t item, LiveData& d) {
+  uint8_t b[2];
+
+  if (item == SLOW_VOLT) {
+    // Batterie : ATRV (mesure de l'adaptateur sur la broche 16). < 6 V = non lue.
+    d.battVolt = voltOrNan(_elm.readVoltage());
+    return true;
+  }
+
+  if (item == SLOW_RAIL) {
+    // Pression rail : PID 23 (diesel / injection directe, ×10 kPa) sinon PID 22 (×0,079 kPa)
+    d.fuelRailPres = NAN;
+    bool asked = false;
+    if (_wanted(0x23)) {
+      asked = true;
+      if (_pid(0x23, b, 2)) {
+        d.fuelRailPres = ((b[0] * 256) + b[1]) * 10.0f;
+        _misses[0x23] = 0;
+        return true;
+      }
+      if (_rpmOk) _noteMiss(0x23);
+    }
+    if (_wanted(0x22)) {
+      asked = true;
+      if (_pid(0x22, b, 2)) {
+        d.fuelRailPres = ((b[0] * 256) + b[1]) * 0.079f;
+        _misses[0x22] = 0;
+        return true;
+      }
+      if (_rpmOk) _noteMiss(0x22);
+    }
+    return asked;
+  }
+
+  float* f = nullptr;
+  int n = 1;
+  switch (item) {
+    case 0x05: f = &d.coolantTemp; break;
+    case 0x0B: f = &d.mapKpa;      break;
+    case 0x0E: f = &d.ignTiming;   break;
+    case 0x06: f = &d.stft;        break;
+    case 0x07: f = &d.ltft;        break;
+    case 0x14: f = &d.o2Voltage; n = 2; break;
+    case 0x2F: f = &d.fuelLevel;   break;
+    case 0x5C: f = &d.oilTemp;     break;
+    case 0x46: f = &d.ambientTemp; break;
+    default: return false;
+  }
+  *f = NAN;
+  if (!_wanted(item)) return false;
+  if (!_pid(item, b, n)) {
+    if (_rpmOk) _noteMiss(item);
+    return true;
+  }
+  _misses[item] = 0;
+  const float A = b[0];
+  switch (item) {
+    case 0x05: case 0x5C: case 0x46: *f = A - 40.0f;                   break;
+    case 0x0B:                       *f = A;                           break;
+    case 0x0E:                       *f = A / 2.0f - 64.0f;            break;
+    case 0x06: case 0x07:            *f = (A - 128.0f) * 100.0f / 128.0f; break;
+    case 0x14:                       *f = A * 0.005f;                  break;
+    case 0x2F:                       *f = A * 100.0f / 255.0f;         break;
+  }
+  return true;
 }
 
 // ─── Moniteurs de préparation (mode 01 PID 01) ───────────────
@@ -148,16 +358,17 @@ void OBDReader::readFreezeFrame(FreezeFrame& out) {
   out.dtc = code;
   out.valid = true;
 
+  // Valeur non lue = NAN (FreezeFrame() ci-dessus)
   r = _elm.readPID("020C00", 1000);
-  if (_elm.pidBytes(r, 0x42, 0x0C, b, 2, 1)) out.rpm = ((b[0] * 256) + b[1]) / 4;
+  if (_elm.pidBytes(r, 0x42, 0x0C, b, 2, 1)) out.rpm = ((b[0] * 256) + b[1]) / 4.0f;
   r = _elm.readPID("020D00", 1000);
   if (_elm.pidBytes(r, 0x42, 0x0D, b, 1, 1)) out.speed = b[0];
   r = _elm.readPID("020500", 1000);
-  if (_elm.pidBytes(r, 0x42, 0x05, b, 1, 1)) out.temp = b[0] - 40;
+  if (_elm.pidBytes(r, 0x42, 0x05, b, 1, 1)) out.temp = b[0] - 40.0f;
   r = _elm.readPID("020400", 1000);
-  if (_elm.pidBytes(r, 0x42, 0x04, b, 1, 1)) out.load = (b[0] * 100) / 255;
+  if (_elm.pidBytes(r, 0x42, 0x04, b, 1, 1)) out.load = b[0] * 100.0f / 255.0f;
 
-  Serial.printf("[FF] %s → RPM=%d SPD=%d TMP=%d LOAD=%d\n",
+  Serial.printf("[FF] %s → RPM=%.0f SPD=%.0f TMP=%.0f LOAD=%.0f\n",
     out.dtc.c_str(), out.rpm, out.speed, out.temp, out.load);
 }
 
@@ -190,13 +401,15 @@ void OBDReader::readVIN(String& vinOut) {
 }
 
 // ─── Estimation des moniteurs par les codes (secours) ────────
-void OBDReader::readSystemStatus(SystemStatus& out, const String& dtcJson) {
+void OBDReader::readSystemStatus(SystemStatus& out, const std::vector<String>& codes) {
   out = SystemStatus();
-  if (dtcJson.indexOf("P030") >= 0) out.misfireOk  = false;
-  if (dtcJson.indexOf("P042") >= 0 || dtcJson.indexOf("P043") >= 0) out.catalystOk = false;
-  if (dtcJson.indexOf("P013") >= 0 || dtcJson.indexOf("P014") >= 0 ||
-      dtcJson.indexOf("P015") >= 0 || dtcJson.indexOf("P016") >= 0) out.o2Ok = false;
-  if (dtcJson.indexOf("P040") >= 0 || dtcJson.indexOf("P041") >= 0) out.egrOk  = false;
-  if (dtcJson.indexOf("P044") >= 0 || dtcJson.indexOf("P045") >= 0) out.evapOk = false;
-  if (dtcJson.indexOf("P010") >= 0 || dtcJson.indexOf("P011") >= 0) out.airOk  = false;
+  for (const auto& c : codes) {
+    if (c.startsWith("P030")) out.misfireOk  = false;
+    if (c.startsWith("P042") || c.startsWith("P043")) out.catalystOk = false;
+    if (c.startsWith("P013") || c.startsWith("P014") ||
+        c.startsWith("P015") || c.startsWith("P016")) out.o2Ok = false;
+    if (c.startsWith("P040") || c.startsWith("P041")) out.egrOk  = false;
+    if (c.startsWith("P044") || c.startsWith("P045")) out.evapOk = false;
+    if (c.startsWith("P010") || c.startsWith("P011")) out.airOk  = false;
+  }
 }

@@ -3,6 +3,7 @@ import { RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { apiFetch, getAdminToken, setAdminToken } from '../api';
 import ClearDtcDialog from './ClearDtcDialog';
 import ConnectionModeCard from './ConnectionModeCard';
+import WarshaSimCard from './WarshaSimCard';
 
 export default function ControlsSection({ liveData, simState, bridgeState, stats, dtcCount, onSendCommand, notify }) {
   const [confirmClear, setConfirmClear] = useState(false);
@@ -197,6 +198,8 @@ export default function ControlsSection({ liveData, simState, bridgeState, stats
           </div>
         </div>
       </div>
+      <WarshaSimCard notify={notify} />
+
       <ClearDtcDialog
         open={confirmClear}
         count={dtcCount}

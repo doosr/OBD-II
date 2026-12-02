@@ -14,6 +14,7 @@ const { WebSocketServer } = require('ws');
 const { loadStore, saveStore } = require('./storage');
 const catalog = require('./catalog_service');
 const supabaseService = require('./supabase_service');
+const warshaSim = require('./warsha_simulator');
 
 const PORT = process.env.PORT || 3001;
 const app = express();
@@ -474,6 +475,7 @@ app.get('/api/info', (req, res) => {
       commands: 'POST /api/obd/commands | GET /api/obd/commands/pending',
       bridge: 'POST /api/obd/bridge/start | POST /api/obd/bridge/stop',
       simulator: 'POST /api/obd/simulator',
+      warshaSimulator: 'GET /api/warsha-sim | POST /api/warsha-sim',
       brands: 'GET /api/vehicles/brands | GET /api/vehicles/brands/:id',
       vin: 'GET /api/vin/:vin',
       dtc: 'GET /api/dtc/:code',
@@ -737,6 +739,32 @@ app.post('/api/obd/simulator', requireAdmin, (req, res) => {
   if (enabled) startSimulator(scenario);
   else stopSimulator();
   res.json({ success: true, simulator: { active: simState.active, scenario: simState.scenario } });
+});
+
+// Simulateur dédié à Warsha (warsha_simulator.js) : envoie le format du boîtier ESP32
+// à Supabase rpc/push_obd_data, une lecture par seconde, avec WARSHA_DEVICE_SECRET.
+// Indépendant du simulateur ci-dessus (qui n'alimente que l'application).
+// ⚠ Même secret que le boîtier de la voiture de test : ne pas les faire tourner ensemble.
+app.get('/api/warsha-sim', (req, res) => {
+  res.json({ success: true, simulator: warshaSim.status() });
+});
+
+app.post('/api/warsha-sim', requireAdmin, (req, res) => {
+  const enabled = req.body?.enabled !== false;
+  try {
+    const simulator = enabled
+      ? warshaSim.start({
+          scenario: req.body?.scenario,
+          fuel: req.body?.fuel,
+          loop: req.body?.loop,
+          minutes: req.body?.minutes,
+          once: req.body?.once        // une seule lecture (test du secret)
+        })
+      : warshaSim.stop('arrêt demandé depuis l\'application', true);
+    res.json({ success: true, simulator });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message, simulator: warshaSim.status() });
+  }
 });
 
 // 7. Catalogue 98 Marques, VIN & DTC côté Backend

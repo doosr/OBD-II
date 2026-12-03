@@ -373,31 +373,71 @@ void OBDReader::readFreezeFrame(FreezeFrame& out) {
 }
 
 // ─── VIN (mode 09 PID 02) ────────────────────────────────────
-void OBDReader::readVIN(String& vinOut) {
+// Caractères VIN valides : 0-9 et A-Z sauf I, O, Q
+static bool isVinChar(uint8_t c) {
+  return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z' && c != 'I' && c != 'O' && c != 'Q');
+}
+
+// Garde les caractères VIN (le bourrage 00 est écarté) ; les 17 derniers, ou "" si moins
+static String vinFromBytes(const std::vector<uint8_t>& bytes) {
+  String s;
+  for (uint8_t c : bytes) if (isVinChar(c)) s += (char)c;
+  return s.length() >= 17 ? s.substring(s.length() - 17) : String();
+}
+
+bool OBDReader::readVIN(String& vinOut) {
   Serial.println("[VIN] Lecture du numéro de châssis (09 02)…");
-  String raw = _elm.readPID("0902", 3000);
+  vinOut = "";
+  const int timeout = _elm.isCan() ? 3000 : 5000;   // K-Line : 5 trames, plus lent
 
-  // CAN : "014 / 0: 49 02 01 xx xx xx / 1: …" — K-Line : 5 trames "49 02 0n xx xx xx xx"
-  String vinChars = "";
-  int i = 0;
-  const int len = raw.length();
-  while (i < len) {
-    while (i < len && (raw[i] == ' ' || raw[i] == '\n')) i++;
-    int st = i;
-    while (i < len && raw[i] != ' ' && raw[i] != '\n') i++;
-    if (i - st != 2 || !isxdigit(raw[st]) || !isxdigit(raw[st + 1])) continue;  // "0:", "014"…
-    char c = (char)strtol(raw.substring(st, i).c_str(), nullptr, 16);
-    // Caractères VIN valides : 0-9 et A-Z sauf I, O, Q
-    if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z' && c != 'I' && c != 'O' && c != 'Q')) vinChars += c;
+  // 1. En-têtes ON : une réponse par calculateur (CAN : trames ISO-TP réassemblées ;
+  //    K-Line : 5 trames "49 02 0n" de 4 octets). Moteur et boîte répondent souvent tous
+  //    les deux : sans séparation, leurs VIN se mélangent. Le moteur (plus petite adresse) d'abord.
+  auto msgs = _elm.query("0902", timeout);
+  std::stable_sort(msgs.begin(), msgs.end(),
+                   [](const obd::EcuMessage& a, const obd::EcuMessage& b) { return a.ecu < b.ecu; });
+  size_t i = 0;
+  while (i < msgs.size() && vinOut.isEmpty()) {
+    const uint32_t ecu = msgs[i].ecu;
+    std::vector<const obd::EcuMessage*> parts;
+    for (; i < msgs.size() && msgs[i].ecu == ecu; i++) {
+      const auto& d = msgs[i].data;
+      if (d.size() > 3 && d[0] == 0x49 && d[1] == 0x02) parts.push_back(&msgs[i]);
+    }
+    // K-Line : trames dans l'ordre de leur numéro (1 à 5) ; CAN : une seule (compteur 01)
+    std::stable_sort(parts.begin(), parts.end(),
+                     [](const obd::EcuMessage* a, const obd::EcuMessage* b) { return a->data[2] < b->data[2]; });
+    std::vector<uint8_t> bytes;
+    for (const auto* p : parts) bytes.insert(bytes.end(), p->data.begin() + 3, p->data.end());
+    vinOut = vinFromBytes(bytes);
   }
 
-  if (vinChars.length() >= 17) {
-    vinOut = vinChars.substring(vinChars.length() - 17);
+  // 2. Secours, en-têtes OFF : tous les octets de la réponse (adaptateurs au format inhabituel)
+  String raw;
+  if (vinOut.isEmpty()) {
+    raw = _elm.readPID("0902", timeout);
+    std::vector<uint8_t> bytes;
+    int k = 0;
+    const int len = raw.length();
+    while (k < len) {
+      while (k < len && (raw[k] == ' ' || raw[k] == '\n')) k++;
+      const int st = k;
+      while (k < len && raw[k] != ' ' && raw[k] != '\n') k++;
+      if (k - st == 2 && isxdigit(raw[st]) && isxdigit(raw[st + 1])) {   // "0:", "014"… ignorés
+        bytes.push_back((uint8_t)strtol(raw.substring(st, k).c_str(), nullptr, 16));
+      }
+    }
+    vinOut = vinFromBytes(bytes);
+  }
+
+  if (vinOut.length() == 17) {
     Serial.printf("[VIN] ✓ %s\n", vinOut.c_str());
-  } else {
-    vinOut = "";
-    Serial.println("[VIN] Non disponible via l'ECU (saisie manuelle possible)");
+    return true;
   }
+  // Réponse brute affichée : utile pour comprendre pourquoi le VIN n'est pas reconnu
+  raw.replace("\n", " | ");
+  Serial.printf("[VIN] ✗ Non lu (réponse : %s)\n", raw.length() ? raw.substring(0, 160).c_str() : "aucune");
+  return false;
 }
 
 // ─── Estimation des moniteurs par les codes (secours) ────────

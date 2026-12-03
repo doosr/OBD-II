@@ -41,6 +41,12 @@ static_assert(sizeof(WEB_ADMIN_PASSWORD) - 1 >= 8, "secrets.h : WEB_ADMIN_PASSWO
 #define BACKEND_PUSH_MS       2000UL    // cadence d'envoi quand la voiture est connectée
 #define BACKEND_IDLE_PUSH_MS  10000UL   // cadence quand la voiture n'est pas connectée
 
+// ── VIN (numéro de châssis, mode 09 02) ───────────────────────
+// Lu à chaque connexion à la voiture. S'il n'est pas lu, nouvel essai contact mis moteur
+// arrêté toutes les VIN_RETRY_MS, jusqu'à VIN_TRIES lectures au total.
+#define VIN_TRIES       4
+#define VIN_RETRY_MS    10000UL
+
 // ── Lecture des défauts ───────────────────────────────────────
 #define DTC_RESCAN_MS   60000UL   // relecture complète des défauts (bloque l'UART jusqu'à 15 s)
 #define OBD_UDS_SCAN    1         // 1 = lire aussi les codes constructeur (UDS 0x19) sur CAN

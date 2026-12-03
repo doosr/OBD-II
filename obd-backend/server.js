@@ -167,6 +167,7 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     sys_evap: payload.sys_evap !== false,
     sys_air: payload.sys_air !== false,
     vin: payload.vin || store.activeVehicle.vin || '',
+    ecu_vin: VIN_RE.test(String(payload.ecu_vin || '')) ? String(payload.ecu_vin) : '',   // lu dans la voiture
     make: vehicleMake,
     model: vehicleModel,
     year: vehicleYear,
@@ -226,13 +227,30 @@ function recordDiagnosticSession(frame, manual = false, notes = '') {
   return entry;
 }
 
-// ─── Détection automatique du véhicule au branchement ──────────────────────────
-// Le boîtier lit le VIN (mode 09 02) à chaque connexion à la voiture. Un VIN différent
-// du véhicule actif = une autre voiture : décodage (WMI local + NHTSA + tables PSA),
-// véhicule actif remplacé, application prévenue, et le boîtier reçoit marque / modèle /
-// année (SET_VEHICLE) pour sa page locale et ses envois Warsha.
-// Sans VIN lu (voitures anciennes, certaines K-Line) : saisie manuelle, comme avant.
-const autoVehicle = { decoding: '', failedVin: '', failedAt: 0, syncedAt: 0 };
+// ─── Véhicule : VIN détecté par le boîtier ou saisi dans l'application ─────────
+// Mode choisi dans l'application (store.vinMode) :
+//  - 'auto' (défaut) : le boîtier lit le VIN (mode 09 02) à chaque connexion à la voiture.
+//    Un VIN différent du véhicule actif = une autre voiture : décodage (WMI local + NHTSA +
+//    tables PSA) et véhicule actif remplacé.
+//  - 'manual' : le VIN est saisi dans l'application ; celui lu par le boîtier ne remplace
+//    jamais le véhicule choisi (voiture sans VIN lisible, VIN de calculateur erroné…).
+// Dans les deux cas le boîtier reçoit marque / modèle / année (SET_VEHICLE) pour sa page
+// locale et ses envois Warsha. Warsha ne reçoit comme VIN que celui lu dans la voiture.
+const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
+const autoVehicle = { decoding: '', failedVin: '', failedAt: 0, syncedAt: 0, lastBoxVin: '' };
+
+function vinMode() {
+  return store.vinMode === 'manual' ? 'manual' : 'auto';
+}
+
+// Véhicule actif tel qu'envoyé à l'application, avec le mode du VIN
+function vehicleView() {
+  return { ...store.activeVehicle, vinMode: vinMode() };
+}
+
+function knownValue(x) {
+  return Boolean(x) && x !== 'Inconnu' && x !== '—';
+}
 
 function fuelKey(decodedFuel, dieselFromCar) {
   if (dieselFromCar) return 'diesel';   // moniteurs OBD « allumage par compression »
@@ -255,53 +273,43 @@ function queueVehicleForBox() {
   });
 }
 
-async function autoDetectVehicle(rawBody, frame) {
-  const p = (rawBody && rawBody.p_data && typeof rawBody.p_data === 'object') ? rawBody.p_data : (rawBody || {});
-  const vin = String(p.vin || '').toUpperCase().trim();
-  if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return;
-  const now = Date.now();
+// Nouveau véhicule actif : enregistré, envoyé au boîtier et à l'application
+function setActiveVehicle(vehicle) {
+  store.activeVehicle = vehicle;
+  autoVehicle.syncedAt = Date.now();
+  queueVehicleForBox();
+  saveStore(store);
+  broadcastWs({ type: 'vehicle_updated', vehicle: vehicleView() });
+}
 
-  if (vin === String(store.activeVehicle.vin || '').toUpperCase()) {
-    // Même voiture, boîtier redémarré : il ne connaît plus marque / modèle, on les lui renvoie
-    const boxMake = String(p.make || '');
-    if ((!boxMake || boxMake === 'Inconnu') && store.activeVehicle.make && now - autoVehicle.syncedAt > 60000) {
-      autoVehicle.syncedAt = now;
-      queueVehicleForBox();
-      saveStore(store);
-    }
-    return;
-  }
+// VIN → véhicule. null si le VIN ne se décode pas.
+// frame : trame de la voiture branchée (carburant diesel lu par OBD), {} pour un VIN saisi.
+async function vehicleFromVin(vin, frame = {}) {
+  const decoded = await decodeVinFull(vin);
+  const v = decoded?.vehicle;
+  if (!v) return null;
+  // Le décodage local devine modèle, moteur et carburant à partir de la seule marque
+  // (« Volkswagen Standard », liste de protocoles en guise de moteur…). Ici, seules les
+  // valeurs venues de NHTSA ou des tables PSA sont gardées ; le reste reste « Inconnu ».
+  const local = catalog.decodeVinServer(vin) || {};
+  const notGuess = (val, guess) => (val && val !== guess ? val : '');
+  const vModel = notGuess(v.model, local.model);
+  const vEngine = notGuess(v.engineDesc, local.engine) || v.displacement || '';
+  const vMake = v.make && v.make !== 'Autre' ? v.make : '';
+  // Carburant : la voiture dit elle-même si elle est diesel (moniteurs OBD) ; sinon NHTSA / PSA
+  const vFuel = frame.readiness_known && frame.diesel
+    ? 'diesel'
+    : fuelKey(notGuess(v.fuelType, local.fuel), false);
 
-  // Un seul décodage à la fois ; après un échec, nouvel essai pour ce VIN une minute plus tard
-  if (autoVehicle.decoding === vin) return;
-  if (autoVehicle.failedVin === vin && now - autoVehicle.failedAt < 60000) return;
-  autoVehicle.decoding = vin;
-  const fail = () => { autoVehicle.failedVin = vin; autoVehicle.failedAt = Date.now(); };
-  try {
-    const decoded = await decodeVinFull(vin);
-    const v = decoded?.vehicle;
-    if (!v) return fail();
-    // Le décodage local devine modèle, moteur et carburant à partir de la seule marque
-    // (« Volkswagen Standard », liste de protocoles en guise de moteur…). Ici, seules les
-    // valeurs venues de NHTSA ou des tables PSA sont gardées ; le reste reste « Inconnu ».
-    const local = catalog.decodeVinServer(vin) || {};
-    const notGuess = (val, guess) => (val && val !== guess ? val : '');
-    const vModel = notGuess(v.model, local.model);
-    const vEngine = notGuess(v.engineDesc, local.engine) || v.displacement || '';
-    const vMake = v.make && v.make !== 'Autre' ? v.make : '';
-    // Carburant : la voiture dit elle-même si elle est diesel (moniteurs OBD) ; sinon NHTSA / PSA
-    const vFuel = frame.readiness_known
-      ? (frame.diesel ? 'diesel' : fuelKey(notGuess(v.fuelType, local.fuel), false))
-      : fuelKey(notGuess(v.fuelType, local.fuel), false);
-
-    const prev = store.activeVehicle;
-    const known = (x) => x && x !== 'Inconnu' && x !== '—';
-    const brand = (x) => String(x || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)[0] || '';
-    // Véhicule saisi à la main, sans VIN, de la même marque : c'est sans doute cette voiture.
-    // On garde la saisie (souvent plus précise que le décodage) et on ajoute le VIN.
-    const keepManual = !prev.vin && known(prev.make) && brand(prev.make) === brand(vMake);
-    const pick = (manual, fromVin, unknown) => (keepManual && known(manual) ? manual : (fromVin || unknown));
-    store.activeVehicle = {
+  const prev = store.activeVehicle;
+  const brand = (x) => String(x || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)[0] || '';
+  // Véhicule choisi à la main, sans VIN, de la même marque : c'est sans doute cette voiture.
+  // On garde la saisie (souvent plus précise que le décodage) et on ajoute le VIN.
+  const keepManual = !prev.vin && knownValue(prev.make) && brand(prev.make) === brand(vMake);
+  const pick = (manual, fromVin, unknown) => (keepManual && knownValue(manual) ? manual : (fromVin || unknown));
+  return {
+    source: decoded.source,
+    vehicle: {
       make: pick(prev.make, vMake, 'Inconnu'),
       model: pick(prev.model, vModel, 'Inconnu'),
       year: pick(prev.year, v.year ? String(v.year) : '', '—'),
@@ -309,17 +317,53 @@ async function autoDetectVehicle(rawBody, frame) {
       fuel: keepManual && prev.fuel ? prev.fuel : vFuel,
       cyl: keepManual && prev.cyl ? Number(prev.cyl) : (Number(notGuess(v.cylinders, '4')) || 4),
       vin
-    };
-    autoVehicle.syncedAt = Date.now();
+    }
+  };
+}
+
+// VIN lu dans la voiture : champ "ecu_vin" du boîtier (ancien firmware : "vin")
+function boxVinOf(p) {
+  const vin = String((p.ecu_vin !== undefined ? p.ecu_vin : p.vin) || '').toUpperCase().trim();
+  return VIN_RE.test(vin) ? vin : '';
+}
+
+async function syncVehicleWithBox(rawBody, frame) {
+  const p = (rawBody && rawBody.p_data && typeof rawBody.p_data === 'object') ? rawBody.p_data : (rawBody || {});
+  const vin = boxVinOf(p);
+  if (vin) autoVehicle.lastBoxVin = vin;
+  const activeVin = String(store.activeVehicle.vin || '').toUpperCase();
+  const now = Date.now();
+
+  // Mode automatique, VIN différent du véhicule actif : une autre voiture est branchée
+  if (vinMode() === 'auto' && vin && vin !== activeVin) {
+    // Un seul décodage à la fois ; après un échec, nouvel essai pour ce VIN une minute plus tard
+    if (autoVehicle.decoding === vin) return;
+    if (autoVehicle.failedVin === vin && now - autoVehicle.failedAt < 60000) return;
+    autoVehicle.decoding = vin;
+    const fail = () => { autoVehicle.failedVin = vin; autoVehicle.failedAt = Date.now(); };
+    try {
+      const result = await vehicleFromVin(vin, frame);
+      if (!result) return fail();
+      setActiveVehicle(result.vehicle);
+      const a = store.activeVehicle;
+      console.log(`[VIN] Véhicule détecté : ${vin} → ${a.make} ${a.model} ${a.year} (${result.source})`);
+    } catch (err) {
+      fail();
+      console.warn('[VIN] Décodage automatique impossible :', err.message);
+    } finally {
+      autoVehicle.decoding = '';
+    }
+    return;
+  }
+
+  // Boîtier redémarré : il ne connaît plus marque / modèle, on les lui renvoie (au plus une
+  // fois par minute). En automatique, seulement si c'est bien la même voiture (même VIN).
+  const boxMake = String(p.make || '');
+  const sameCar = vinMode() === 'manual' || (vin && vin === activeVin);
+  if (sameCar && !knownValue(boxMake) && knownValue(store.activeVehicle.make) && now - autoVehicle.syncedAt > 60000) {
+    autoVehicle.syncedAt = now;
     queueVehicleForBox();
     saveStore(store);
-    broadcastWs({ type: 'vehicle_updated', vehicle: store.activeVehicle });
-    console.log(`[VIN] Véhicule détecté : ${vin} → ${store.activeVehicle.make} ${store.activeVehicle.model} ${store.activeVehicle.year} (${decoded.source})`);
-  } catch (err) {
-    fail();
-    console.warn('[VIN] Décodage automatique impossible :', err.message);
-  } finally {
-    autoVehicle.decoding = '';
   }
 }
 
@@ -363,7 +407,7 @@ function processIncomingFrame(rawBody, source = 'esp32') {
   if (source === 'simulator') {
     supabaseService.pushLiveTelemetry(frame).catch(() => {});
   } else {
-    autoDetectVehicle(rawBody, frame).catch(() => {});
+    syncVehicleWithBox(rawBody, frame).catch(() => {});
   }
 
   // Enregistrement auto si nouveaux DTC détectés (hors doublons consécutifs)
@@ -400,7 +444,7 @@ wss.on('connection', (ws, req) => {
     type: 'init',
     live: latestTelemetry,
     stream: telemetryStream,
-    vehicle: store.activeVehicle,
+    vehicle: vehicleView(),
     diagnostics: store.diagnostics.slice(0, 50),
     bridge: { active: bridgeState.active, espUrl: bridgeState.espUrl, lastError: bridgeState.lastError },
     simulator: { active: simState.active, scenario: simState.scenario },
@@ -679,7 +723,7 @@ app.get('/api/obd/live', (req, res) => {
     online: isDeviceOnline(),
     bridge: { active: bridgeState.active, espUrl: bridgeState.espUrl, lastError: bridgeState.lastError },
     simulator: { active: simState.active, scenario: simState.scenario },
-    vehicle: store.activeVehicle,
+    vehicle: vehicleView(),
     live: latestTelemetry,
     stream: telemetryStream
   });
@@ -755,7 +799,7 @@ app.get('/api/supabase/diagnostics', async (req, res) => {
 
 // 4. Véhicule actif
 app.get('/api/obd/vehicle', (req, res) => {
-  res.json({ success: true, data: store.activeVehicle });
+  res.json({ success: true, data: vehicleView() });
 });
 
 app.post('/api/obd/vehicle', requireAdmin, async (req, res) => {
@@ -769,7 +813,8 @@ app.post('/api/obd/vehicle', requireAdmin, async (req, res) => {
     cyl: Number(b.cyl || store.activeVehicle.cyl || 4),
     vin: b.vin !== undefined ? String(b.vin).toUpperCase() : store.activeVehicle.vin
   };
-  store.pendingCommands.push({ id: Date.now(), action: 'SET_VEHICLE', payload: store.activeVehicle });
+  autoVehicle.syncedAt = Date.now();
+  queueVehicleForBox();
   saveStore(store);
 
   // Relayer vers l'ESP32 si le pont HTTP local est actif
@@ -784,8 +829,42 @@ app.post('/api/obd/vehicle', requireAdmin, async (req, res) => {
     } catch (e) {}
   }
 
-  broadcastWs({ type: 'vehicle_updated', vehicle: store.activeVehicle });
-  res.json({ success: true, data: store.activeVehicle });
+  broadcastWs({ type: 'vehicle_updated', vehicle: vehicleView() });
+  res.json({ success: true, data: vehicleView() });
+});
+
+// Mode du VIN : 'auto' (lu par le boîtier au branchement) ou 'manual' (saisi dans l'application)
+app.post('/api/obd/vehicle/vin-mode', requireAdmin, (req, res) => {
+  const mode = req.body?.mode;
+  if (mode !== 'auto' && mode !== 'manual') {
+    return res.status(400).json({ success: false, error: "Mode attendu : 'auto' ou 'manual'." });
+  }
+  store.vinMode = mode;
+  saveStore(store);
+  broadcastWs({ type: 'vehicle_updated', vehicle: vehicleView() });
+  // Retour en automatique, boîtier branché : son VIN s'applique tout de suite
+  const boxVin = autoVehicle.lastBoxVin;
+  if (mode === 'auto' && isDeviceOnline() && boxVin && boxVin !== String(store.activeVehicle.vin || '').toUpperCase()) {
+    syncVehicleWithBox({ ecu_vin: boxVin }, latestTelemetry || {}).catch(() => {});
+  }
+  res.json({ success: true, data: vehicleView() });
+});
+
+// VIN saisi dans l'application : décodé, appliqué au véhicule actif ; passe en mode manuel
+// pour que le VIN lu par le boîtier ne le remplace pas.
+app.post('/api/obd/vehicle/vin', requireAdmin, async (req, res) => {
+  const vin = String(req.body?.vin || '').toUpperCase().replace(/[\s-]/g, '');
+  if (!VIN_RE.test(vin)) {
+    return res.status(400).json({ success: false, error: 'VIN invalide : 17 caractères, chiffres et lettres sauf I, O et Q.' });
+  }
+  let result = null;
+  try {
+    result = await vehicleFromVin(vin);
+  } catch (e) { /* décodage impossible : le VIN est quand même enregistré */ }
+  store.vinMode = 'manual';
+  setActiveVehicle(result ? result.vehicle : { ...store.activeVehicle, vin });
+  console.log(`[VIN] Saisi dans l'application : ${vin} → ${store.activeVehicle.make} ${store.activeVehicle.model} ${store.activeVehicle.year}`);
+  res.json({ success: true, decoded: Boolean(result), data: vehicleView() });
 });
 
 // 5. Commandes ESP32 (CLEAR_DTC, RESCAN_DTC, REBOOT)

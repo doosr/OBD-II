@@ -36,7 +36,8 @@ public:
   // Régime seul (010C), pour attendre le démarrage du moteur. NAN si la voiture ne répond pas.
   float readRpm();
 
-  void readVIN(String& vinOut);
+  // VIN du calculateur moteur (mode 09 02). Faux = non lu (vinOut vide).
+  bool readVIN(String& vinOut);
   void readFreezeFrame(FreezeFrame& out);
 
   // Moniteurs de préparation + voyant moteur (mode 01 PID 01).

@@ -1,10 +1,27 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FileText, Save } from 'lucide-react';
+import { Check, FileText, Save } from 'lucide-react';
 import { apiFetch } from '../api';
+
+const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
+
+function optionStyle(selected) {
+  return {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    background: 'var(--bg3)',
+    padding: '10px 14px',
+    borderRadius: 10,
+    border: `1px solid ${selected ? 'var(--cyan)' : 'var(--border)'}`,
+    cursor: 'pointer',
+    fontSize: '0.84rem'
+  };
+}
 
 export default function VehicleSection({
   brands,
   activeVehicle,
+  liveData,
   onVehicleSaved,
   onOpenReport,
   notify
@@ -14,6 +31,8 @@ export default function VehicleSection({
   const [year, setYear] = useState('');
   const [engine, setEngine] = useState('');
   const [fuel, setFuel] = useState('gasoline');
+  const [vinInput, setVinInput] = useState('');
+  const [vinBusy, setVinBusy] = useState(false);
 
   useEffect(() => {
     if (!activeVehicle) return;
@@ -23,6 +42,52 @@ export default function VehicleSection({
     if (activeVehicle.engine) setEngine(activeVehicle.engine);
     if (activeVehicle.fuel) setFuel(activeVehicle.fuel);
   }, [activeVehicle]);
+
+  // VIN : détecté par le boîtier au branchement, ou saisi ici (choix gardé par le backend)
+  const vinMode = activeVehicle?.vinMode === 'manual' ? 'manual' : 'auto';
+  const ecuVin = liveData?.ecu_vin || '';   // VIN lu dans la voiture par le boîtier
+  const activeVin = activeVehicle?.vin || '';
+
+  useEffect(() => {
+    if (activeVin) setVinInput(activeVin);
+  }, [activeVin]);
+
+  async function changeVinMode(mode) {
+    setVinBusy(true);
+    try {
+      const json = await apiFetch('/api/obd/vehicle/vin-mode', { method: 'POST', body: JSON.stringify({ mode }) });
+      onVehicleSaved(json.data);
+      notify(mode === 'auto' ? 'VIN : détection automatique par le boîtier' : 'VIN : saisie dans l’application', 'ok');
+    } catch (e) {
+      notify(e.message || 'Erreur changement de mode VIN', 'error');
+    } finally {
+      setVinBusy(false);
+    }
+  }
+
+  async function applyVin() {
+    const vin = vinInput.toUpperCase().replace(/[\s-]/g, '');
+    if (!VIN_RE.test(vin)) {
+      notify('VIN invalide : 17 caractères, chiffres et lettres sauf I, O et Q', 'error');
+      return;
+    }
+    setVinBusy(true);
+    try {
+      const json = await apiFetch('/api/obd/vehicle/vin', { method: 'POST', body: JSON.stringify({ vin }) });
+      onVehicleSaved(json.data);
+      const v = json.data || {};
+      notify(
+        json.decoded
+          ? `VIN appliqué : ${[v.make, v.model, v.year].filter((x) => x && x !== 'Inconnu' && x !== '—').join(' ')}`
+          : 'VIN enregistré (décodage impossible : compléter marque et modèle)',
+        'ok'
+      );
+    } catch (e) {
+      notify(e.message || 'Erreur enregistrement du VIN', 'error');
+    } finally {
+      setVinBusy(false);
+    }
+  }
 
   const currentBrand = useMemo(
     () => brands.find((b) => b.name === make || b.id === make || b.name.toLowerCase().includes((make || '').toLowerCase())),
@@ -58,6 +123,68 @@ export default function VehicleSection({
       <div className="card-header">
         <div className="card-title">🚗 Sélection du Véhicule</div>
       </div>
+
+      <div style={{ marginBottom: 16 }}>
+        <label className="field-label">Numéro de châssis (VIN)</label>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+          <label style={optionStyle(vinMode === 'auto')}>
+            <input
+              type="radio"
+              name="vinMode"
+              checked={vinMode === 'auto'}
+              disabled={vinBusy}
+              onChange={() => changeVinMode('auto')}
+            />
+            <span>Détection automatique (lu par le boîtier au branchement)</span>
+          </label>
+          <label style={optionStyle(vinMode === 'manual')}>
+            <input
+              type="radio"
+              name="vinMode"
+              checked={vinMode === 'manual'}
+              disabled={vinBusy}
+              onChange={() => changeVinMode('manual')}
+            />
+            <span>Saisie dans l&apos;application</span>
+          </label>
+        </div>
+
+        {vinMode === 'auto' ? (
+          <div style={{ fontSize: '0.82rem', color: 'var(--text2)' }}>
+            {ecuVin ? (
+              <>
+                VIN lu dans la voiture : <strong className="mono">{ecuVin}</strong>
+                {activeVin === ecuVin ? ' — véhicule détecté ✓' : ' — décodage en cours…'}
+              </>
+            ) : (
+              <>
+                En attente du boîtier : brancher le câble et mettre le contact.
+                {activeVin ? <> Dernier VIN : <span className="mono">{activeVin}</span></> : null}
+              </>
+            )}
+          </div>
+        ) : (
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              className="field-control mono"
+              style={{ maxWidth: 260 }}
+              maxLength={17}
+              value={vinInput}
+              onChange={(e) => setVinInput(e.target.value.toUpperCase())}
+              onKeyDown={(e) => e.key === 'Enter' && applyVin()}
+              placeholder="17 caractères (ex. VF3…)"
+            />
+            <button className="action-btn" disabled={vinBusy} onClick={applyVin}>
+              <Check size={15} /> Appliquer le VIN
+            </button>
+            <span style={{ fontSize: '0.78rem', color: 'var(--text3)' }}>
+              {vinInput.replace(/[\s-]/g, '').length}/17
+              {ecuVin && ecuVin !== activeVin ? <> · lu par le boîtier : <span className="mono">{ecuVin}</span> (ignoré)</> : null}
+            </span>
+          </div>
+        )}
+      </div>
+
       <div className="vehicle-grid">
         <div>
           <label className="field-label">Marque</label>

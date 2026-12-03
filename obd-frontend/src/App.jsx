@@ -175,6 +175,7 @@ export default function App() {
             <VehicleSection
               brands={brands}
               activeVehicle={activeVehicle}
+              liveData={liveData}
               onVehicleSaved={(v) => setActiveVehicle(v)}
               onOpenReport={openReport}
               notify={notify}

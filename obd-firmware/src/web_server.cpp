@@ -1291,6 +1291,7 @@ String OBDWebServer::_buildJson() {
   j += "\"proto\":\""   + _state.protocol  + "\","   ;
   j += "\"elm\":\""     + _state.elmVersion + "\",";
   j += "\"vin\":\""     + v.vin      + "\",";
+  j += "\"ecu_vin\":\"" + _state.ecuVin + "\",";   // lu dans la voiture (vin peut venir de l'application)
   j += "\"country\":\"" + v.country  + "\",";
   j += "\"plant\":\""   + v.plant    + "\",";
   j += "\"make\":\""    + v.make     + "\",";

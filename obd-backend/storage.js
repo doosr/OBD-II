@@ -15,6 +15,8 @@ const DEFAULT_STORE = {
     cyl: 4,
     vin: ''
   },
+  // 'auto' = VIN lu par le boîtier au branchement ; 'manual' = VIN saisi dans l'application
+  vinMode: 'auto',
   diagnostics: [],
   pendingCommands: [],
   telemetryLogsCount: 0

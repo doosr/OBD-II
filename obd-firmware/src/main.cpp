@@ -58,6 +58,8 @@ unsigned long lastWifiTry   = 0;
 unsigned long obdRetryDelay = 5000;   // pause entre deux tentatives de connexion à la voiture
 uint8_t       rpmMissing    = 0;      // cycles rapides consécutifs sans régime (non lu ou 0)
 uint8_t       idleMisses    = 0;      // moteur arrêté : sondages du régime restés sans réponse
+uint8_t       vinTries      = 0;      // lectures du VIN depuis la connexion à la voiture
+unsigned long lastVinTry    = 0;
 bool          bodyLogged    = false;  // premier corps du trajet affiché sur le port série
 bool          ntpStarted    = false;
 bool          dtcChanged    = false;  // force un envoi immédiat au backend
@@ -206,6 +208,22 @@ static void runDiagnosticScan(const char* reason, bool forceChanged = false) {
   webServer.broadcastState(state);
 }
 
+// ─── VIN lu dans la voiture ──────────────────────────────────
+// Autre voiture que la précédente : on oublie sa marque et son modèle. Le backend
+// renvoie ceux du nouveau VIN (SET_VEHICLE) après l'avoir décodé.
+static void applyEcuVin() {
+  if (state.ecuVin.length() != 17) return;
+  if (state.vehicle.vin.length() == 17 && state.vehicle.vin != state.ecuVin) {
+    state.vehicle.make   = "Inconnu";
+    state.vehicle.model  = "Inconnu";
+    state.vehicle.year   = "—";
+    state.vehicle.engine = "—";
+    Serial.println("[VIN] Autre véhicule — marque et modèle demandés au backend");
+  }
+  state.vehicle.vin = state.ecuVin;
+  dtcChanged = true;   // envoi immédiat au backend, qui décode le VIN
+}
+
 // ─── Première connexion à la voiture ─────────────────────────
 static void onObdConnected() {
   state.protocol   = elm.status().protocol;
@@ -219,19 +237,9 @@ static void onObdConnected() {
 
   state.ecuCount = scanner.discoverEcus();
   reader.detectSupportedPids();
-  reader.readVIN(state.ecuVin);
-  if (state.ecuVin.length() == 17) {
-    if (state.vehicle.vin.length() == 17 && state.vehicle.vin != state.ecuVin) {
-      // Autre voiture que la précédente : on oublie sa marque et son modèle. Le backend
-      // renvoie ceux du nouveau VIN (SET_VEHICLE) après l'avoir décodé.
-      state.vehicle.make   = "Inconnu";
-      state.vehicle.model  = "Inconnu";
-      state.vehicle.year   = "—";
-      state.vehicle.engine = "—";
-      Serial.println("[VIN] Autre véhicule — marque et modèle demandés au backend");
-    }
-    state.vehicle.vin = state.ecuVin;
-  }
+  vinTries = 1;
+  lastVinTry = millis();
+  if (reader.readVIN(state.ecuVin)) applyEcuVin();
   runDiagnosticScan("Connexion", true);
   if (!state.obdReady) return;
   lastDtcScan = millis();
@@ -407,6 +415,14 @@ static void runIdleRead() {
     }
     while (reader.slowSweepPending() && millis() - start < SLOW_BUDGET_MS) {
       reader.readSlowNext(state.live);
+    }
+    // VIN non lu au branchement (calculateur pas encore prêt…) : nouvel essai moteur
+    // arrêté, jamais moteur tournant (pas de trou dans les envois Warsha)
+    if (state.ecuVin.length() != 17 && vinTries < VIN_TRIES && millis() - lastVinTry >= VIN_RETRY_MS) {
+      vinTries++;
+      lastVinTry = millis();
+      Serial.printf("[VIN] Nouvel essai %u/%u\n", (unsigned)vinTries, (unsigned)VIN_TRIES);
+      if (reader.readVIN(state.ecuVin)) applyEcuVin();
     }
     logAllValues("contact");
   }

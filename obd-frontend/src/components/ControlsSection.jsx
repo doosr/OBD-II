@@ -42,7 +42,7 @@ export default function ControlsSection({ liveData, simState, bridgeState, stats
       if (enabled) {
         await apiFetch('/api/obd/bridge/start', {
           method: 'POST',
-          body: JSON.stringify({ espUrl })
+          body: JSON.stringify({ espUrl: espUrl.trim() })
         });
       } else {
         await apiFetch('/api/obd/bridge/stop', { method: 'POST' });
@@ -50,6 +50,11 @@ export default function ControlsSection({ liveData, simState, bridgeState, stats
     } catch (e) {
       notify(e.message, 'error');
     }
+  }
+
+  // Pont actif, adresse modifiée : on le relance sur la nouvelle adresse
+  function applyBridgeUrl() {
+    if (bridgeState?.active && espUrl.trim() && espUrl.trim() !== bridgeState.espUrl) toggleBridge(true);
   }
 
   return (
@@ -127,13 +132,24 @@ export default function ControlsSection({ liveData, simState, bridgeState, stats
             </span>
           </label>
 
-          <input
-            className="field-control"
-            style={{ width: 240 }}
-            value={espUrl}
-            onChange={(e) => setEspUrl(e.target.value)}
-            placeholder="http://192.168.4.1"
-          />
+          {/* Adresse de l'ESP32 : seulement pour le pont (backend sur un PC du même réseau).
+              Avec Render, le boîtier envoie lui-même ses données : rien à régler. */}
+          {bridgeState?.active ? (
+            <input
+              className="field-control"
+              style={{ width: 240 }}
+              value={espUrl}
+              onChange={(e) => setEspUrl(e.target.value)}
+              onBlur={applyBridgeUrl}
+              onKeyDown={(e) => e.key === 'Enter' && applyBridgeUrl()}
+              placeholder="http://192.168.4.1"
+              title="Adresse de l'ESP32 sur le réseau de ce PC (appliquée en quittant le champ ou avec Entrée)"
+            />
+          ) : (
+            <span style={{ fontSize: '0.78rem', color: 'var(--text3)' }}>
+              Désactivé : le boîtier envoie lui-même ses données à ce serveur, aucune adresse IP à régler.
+            </span>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>

@@ -3,6 +3,7 @@
 #include "vehicle_dtc.h"
 #include "elm327.h"
 #include "config.h"
+#include "eco_drive.h"
 #include <ArduinoJson.h>
 
 // ═══════════════════════════════════════════════════════════════
@@ -554,6 +555,7 @@ body{font-family:system-ui,sans-serif;background:#f5f5f0;color:#1a1a1a;padding:1
     <div class="gv" id="v-tmp">—</div><div class="gu">°C</div>
   </div>
 </div>
+<div class="card" id="eco" style="display:none;text-align:center;font-size:22px;font-weight:700"></div>
 
 <div class="g3b">
   <div class="card">
@@ -877,6 +879,10 @@ async function fetchData() {
     // null = valeur non lue → "—"
     set('v-rpm',N(d.rpm,0)); set('v-spd',N(d.speed,0)); set('v-tmp',N(d.temp,0,'°'));
     arc('a-rpm',(d.rpm||0)/8000); arc('a-spd',(d.speed||0)/260); arc('a-tmp',(d.temp||0)/130);
+    // Éco-conduite : conseil de passage de rapport calculé par le boîtier
+    const E={up:['🍃 ▲ Passez la vitesse supérieure','#1D9E75'],down:['🍃 ▼ Rétrogradez','#EF9F27'],softer:['🍃 Accélérez plus doucement','#EF9F27'],ok:['🍃 ✓ '+(d.gearbox==='auto'?'Conduite':'Régime')+' économique','#3B8BD4']}[d.eco_shift];
+    const eb=document.getElementById('eco');
+    if(eb){eb.style.display=E?'':'none';if(E){eb.textContent=E[0]+(d.eco_gear?' — '+(d.eco_gear==1?'1re':d.eco_gear+'e')+' ou plus à '+N(d.speed,0,' km/h'):'');eb.style.color=E[1];}}
     set('v-load',N(d.load,0,' %')); set('v-map',N(d.map,0,' kPa')); set('v-ign',N(d.ign,1,' °'));
     set('v-maf',N(d.maf,1,' g/s')); set('v-o2',N(d.o2,3,' V'));
     set('v-frp',N(d.frp,1,' bar')); set('v-stft',SG(d.stft,1,' %'));
@@ -1130,6 +1136,8 @@ void OBDWebServer::_handleSetVehicle() {
   _state.vehicle.fuelType      = doc["fuel"].as<String>();
   _state.vehicle.engine        = doc["engine"].as<String>();
   _state.vehicle.cylinderCount = doc["cyl"] | 4;
+  if (doc["gearbox"].is<const char*>()) _state.vehicle.automatic = doc["gearbox"] == "auto";
+  if (doc["gears"].is<int>())           _state.vehicle.gears = constrain(doc["gears"].as<int>(), 0, 7);
   if (doc["vin"].is<String>())     _state.vehicle.vin     = doc["vin"].as<String>();
   if (doc["country"].is<String>()) _state.vehicle.country = doc["country"].as<String>();
   if (doc["plant"].is<String>())   _state.vehicle.plant   = doc["plant"].as<String>();
@@ -1282,6 +1290,10 @@ String OBDWebServer::_buildJson() {
   j += "\"sys_air\":"   + String(s.airOk     ?"true":"false") + ",";
   j += "\"obd_ready\":" + String(_state.obdReady?"true":"false") + ",";
   j += "\"engine_running\":" + String(_state.engineRunning?"true":"false") + ",";
+  j += "\"eco_shift\":\"" + String(EcoDrive::key((ShiftAdvice)_state.ecoShift)) + "\",";   // up | down | ok | ""
+  j += "\"eco_gear\":"    + String(_state.ecoGear) + ",";   // rapport le plus bas conseillé à cette vitesse, 0 = aucun
+  j += "\"gearbox\":\""   + String(v.automatic ? "auto" : "manual") + "\",";
+  j += "\"gears\":"       + String(v.gears) + ",";   // nombre de rapports, 0 = non renseigné
   j += "\"conn_mode\":\"" + _state.connMode + "\",";
   j += "\"obd_mode\":\"" + String(ELM327::modeKey(_state.connSetting)) + "\",";
   j += "\"bt_error\":\"" + _state.btError + "\",";

@@ -23,6 +23,7 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
 const store = loadStore();
+fillGearbox(store.activeVehicle);   // store sans type de boîte : déduit du moteur (« 7DCT »…)
 
 // ─── Middleware ────────────────────────────────────────────────────────────────
 app.use(helmet({
@@ -135,6 +136,9 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     proto: payload.proto || payload.protocol || 'ISO 15765-4 CAN 11b/500k',
     elm: payload.elm || 'ELM327 v1.5',
     engine_running: payload.engine_running !== undefined ? Boolean(payload.engine_running) : null,
+    // Éco-conduite, calculée par le boîtier : conseil de rapport et rapport minimum à cette vitesse
+    eco_shift: ['up', 'down', 'ok'].includes(payload.eco_shift) ? payload.eco_shift : '',
+    eco_gear: Number.isInteger(payload.eco_gear) && payload.eco_gear > 0 && payload.eco_gear <= 8 ? payload.eco_gear : 0,
     rpm: numOrNull(payload.rpm),
     speed: numOrNull(payload.speed),
     temp: numOrNull(payload.temp, payload.coolantTemp),
@@ -174,6 +178,9 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     engine: vehicleEngine,
     fuel: payload.fuel || store.activeVehicle.fuel || 'gasoline',
     cyl: Number(payload.cyl || store.activeVehicle.cyl || 4),
+    // Boîte utilisée par le boîtier pour son conseil éco ; sinon celle du véhicule actif
+    gearbox: ['auto', 'manual'].includes(payload.gearbox) ? payload.gearbox : (store.activeVehicle.gearbox || 'manual'),
+    gears: payload.gears !== undefined ? validGears(payload.gears) : validGears(store.activeVehicle.gears),
     dtc: enrichedDtcs
   };
 
@@ -252,6 +259,38 @@ function knownValue(x) {
   return Boolean(x) && x !== 'Inconnu' && x !== '—';
 }
 
+// Type de boîte d'après un texte (transmission NHTSA, moteur « 1.5T 7DCT », « BVM5 »…) :
+// 'auto', 'manual' ou '' (inconnu). AMT / robotisée = automatique pour le conducteur (pas de pédale).
+function gearboxFrom(text) {
+  const t = String(text || '');
+  if (/automati|tiptronic|steptronic|(?<![a-z])(?:e-?cvt|cvt|dct|dsg|bva|eat|edc|amt|at)(?![a-z])/i.test(t)) return 'auto';
+  if (/manual|manuelle|(?<![a-z])(?:bvm|mt)(?![a-z])/i.test(t)) return 'manual';
+  return '';
+}
+
+// Nombre de rapports : 4 à 10, 0 = non renseigné
+function validGears(n) {
+  const g = parseInt(n, 10);
+  return g >= 4 && g <= 10 ? g : 0;
+}
+
+// Nombre de rapports d'après un texte (« 7DCT », « 6MT », « BVM5 », « EAT8 », « 6-speed »,
+// « 5 vitesses »…) : 0 si absent. Pas de « 1.6 MT » (cylindrée) : chiffre précédé d'un point exclu.
+function gearsFrom(text) {
+  const t = String(text || '');
+  const m = t.match(/(?<![\d.,])(\d{1,2})\s*-?\s*(?:speed|vitesses?|rapports?|dct|dsg|edc|amt|mt|at)(?![a-z])/i)
+         || t.match(/(?<![a-z])(?:bvm|bva|eat|dsg|edc|dct|amt|mt|at)\s*-?\s*(\d{1,2})(?!\d)/i);
+  return validGears(m && m[1]);
+}
+
+// Store d'avant le choix de la boîte (ou véhicule sans boîte connue) : déduite du moteur / modèle
+function fillGearbox(v) {
+  const text = `${v.engine || ''} ${v.model || ''}`;
+  if (!['auto', 'manual'].includes(v.gearbox)) v.gearbox = gearboxFrom(text) || 'manual';
+  v.gears = validGears(v.gears) || gearsFrom(text);
+  return v;
+}
+
 function fuelKey(decodedFuel, dieselFromCar) {
   if (dieselFromCar) return 'diesel';   // moniteurs OBD « allumage par compression »
   const f = String(decodedFuel || '').toLowerCase();
@@ -316,6 +355,12 @@ async function vehicleFromVin(vin, frame = {}) {
       engine: pick(prev.engine, vEngine, '—'),
       fuel: keepManual && prev.fuel ? prev.fuel : vFuel,
       cyl: keepManual && prev.cyl ? Number(prev.cyl) : (Number(notGuess(v.cylinders, '4')) || 4),
+      // Boîte : saisie gardée, sinon NHTSA (« Automatic », « CVT », nombre de rapports) ou
+      // moteur (« 7DCT », « BVM5 »…), sinon manuelle / nombre de rapports non renseigné
+      gearbox: keepManual && prev.gearbox ? prev.gearbox : (gearboxFrom(`${v.transmission || ''} ${vEngine}`) || 'manual'),
+      gears: keepManual && validGears(prev.gears)
+        ? validGears(prev.gears)
+        : (validGears(v.transmissionSpeeds) || gearsFrom(`${v.transmission || ''} ${vEngine}`)),
       vin
     }
   };
@@ -360,7 +405,10 @@ async function syncVehicleWithBox(rawBody, frame) {
   // fois par minute). En automatique, seulement si c'est bien la même voiture (même VIN).
   const boxMake = String(p.make || '');
   const sameCar = vinMode() === 'manual' || (vin && vin === activeVin);
-  if (sameCar && !knownValue(boxMake) && knownValue(store.activeVehicle.make) && now - autoVehicle.syncedAt > 60000) {
+  // Boîte ou nombre de rapports différents (boîtier redémarré, ancien firmware) : conseil éco faux
+  const gearboxDiffers = (['auto', 'manual'].includes(p.gearbox) && p.gearbox !== store.activeVehicle.gearbox)
+    || (p.gears !== undefined && validGears(p.gears) !== validGears(store.activeVehicle.gears));
+  if (sameCar && (!knownValue(boxMake) || gearboxDiffers) && knownValue(store.activeVehicle.make) && now - autoVehicle.syncedAt > 60000) {
     autoVehicle.syncedAt = now;
     queueVehicleForBox();
     saveStore(store);
@@ -811,6 +859,9 @@ app.post('/api/obd/vehicle', requireAdmin, async (req, res) => {
     engine: b.engine || store.activeVehicle.engine,
     fuel: b.fuel || store.activeVehicle.fuel || 'gasoline',
     cyl: Number(b.cyl || store.activeVehicle.cyl || 4),
+    gearbox: ['auto', 'manual'].includes(b.gearbox) ? b.gearbox : (store.activeVehicle.gearbox || 'manual'),
+    // '' ou 0 = non renseigné (le boîtier suppose alors 5 rapports)
+    gears: b.gears !== undefined ? validGears(b.gears) : validGears(store.activeVehicle.gears),
     vin: b.vin !== undefined ? String(b.vin).toUpperCase() : store.activeVehicle.vin
   };
   autoVehicle.syncedAt = Date.now();
@@ -1307,6 +1358,7 @@ async function decodeVinFull(vinInput) {
     cylinders: psaEngineInfo?.cyl || nh['Engine Number of Cylinders'] || '4',
     driveType: nh['Drive Type'] || (isPsa ? 'Traction (FWD)' : ''),
     transmission: nh['Transmission Style'] || (isPsa ? 'Manuelle' : ''),
+    transmissionSpeeds: nh['Transmission Speeds'] || '',
     engineDesc: psaEngineInfo?.desc || nh['Engine Model'] || local.engine || '',
     engineConfig: nh['Engine Configuration'] || (psaEngineInfo?.cyl === '4' ? '4 cylindres en ligne' : psaEngineInfo?.cyl === '3' ? '3 cylindres en ligne' : ''),
     steeringLocation: nh['Steering Location'] || 'Conduite à gauche (LHD)',

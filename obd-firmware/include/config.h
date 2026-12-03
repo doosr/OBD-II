@@ -47,6 +47,34 @@ static_assert(sizeof(WEB_ADMIN_PASSWORD) - 1 >= 8, "secrets.h : WEB_ADMIN_PASSWO
 #define VIN_TRIES       4
 #define VIN_RETRY_MS    10000UL
 
+// ── Éco-conduite : conseil de passage de rapport ──────────────
+// 1 = moteur tournant, le boîtier conseille de monter ou de descendre un rapport d'après
+// le régime, la charge moteur, le papillon (essence), la vitesse et le carburant.
+// Affiché sur la page locale, dans l'application ("eco_shift") et sur le port série
+// ([ÉCO], à chaque changement). Jamais envoyé à Warsha.
+#define ECO_MODE              1
+#define ECO_MIN_SPEED         5      // km/h : en dessous, pas de conseil (arrêt, manœuvre)
+#define ECO_UP_PETROL         2500   // tr/min : monter un rapport (essence)
+#define ECO_UP_DIESEL         2000   // tr/min : monter un rapport (diesel)
+#define ECO_UP_STRONG_PETROL  3500   // forte accélération (charge ≥ 85 % ou papillon ≥ 50 %)
+#define ECO_UP_STRONG_DIESEL  2800
+#define ECO_DOWN_PETROL       1300   // tr/min : en dessous avec charge ≥ 60 % → rétrograder
+#define ECO_DOWN_DIESEL       1100
+// Boîte automatique (choisie dans l'application) : pas de conseil de rapport, la boîte
+// choisit. Au-dessus de ce régime avec forte charge → « Accélérez plus doucement ».
+#define ECO_AUTO_RPM_PETROL   3000
+#define ECO_AUTO_RPM_DIESEL   2500
+// Boîte manuelle — rapport conseillé d'après la vitesse : le plus haut possible (« 4e ou plus à 50 km/h »).
+// Le nombre de rapports (4 à 7) se choisit dans l'application avec le véhicule (il ne se lit
+// pas par OBD). Non renseigné : ECO_GEARS_DEFAULT. 5 par défaut : « 5e ou plus » reste vrai
+// sur une 6 vitesses, alors que « 6e » n'existe pas sur une 5 vitesses.
+#define ECO_GEARS_DEFAULT     5
+// km/h à partir desquels 2e, 3e, 4e… selon le nombre de rapports
+#define ECO_GEAR_SPEEDS_4     {20, 35, 55}
+#define ECO_GEAR_SPEEDS_5     {15, 30, 45, 60}
+#define ECO_GEAR_SPEEDS_6     {15, 30, 45, 60, 75}
+#define ECO_GEAR_SPEEDS_7     {15, 30, 45, 60, 75, 90}
+
 // ── Lecture des défauts ───────────────────────────────────────
 #define DTC_RESCAN_MS   60000UL   // relecture complète des défauts (bloque l'UART jusqu'à 15 s)
 #define OBD_UDS_SCAN    1         // 1 = lire aussi les codes constructeur (UDS 0x19) sur CAN

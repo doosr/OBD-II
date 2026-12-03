@@ -31,6 +31,9 @@ export default function VehicleSection({
   const [year, setYear] = useState('');
   const [engine, setEngine] = useState('');
   const [fuel, setFuel] = useState('gasoline');
+  // Conseil éco du boîtier : type de boîte et nombre de rapports ('' = non renseigné → 5)
+  const [gearbox, setGearbox] = useState('manual');
+  const [gears, setGears] = useState('');
   const [vinInput, setVinInput] = useState('');
   const [vinBusy, setVinBusy] = useState(false);
 
@@ -41,6 +44,8 @@ export default function VehicleSection({
     if (activeVehicle.year) setYear(String(activeVehicle.year));
     if (activeVehicle.engine) setEngine(activeVehicle.engine);
     if (activeVehicle.fuel) setFuel(activeVehicle.fuel);
+    setGearbox(activeVehicle.gearbox === 'auto' ? 'auto' : 'manual');
+    setGears(Number(activeVehicle.gears) >= 4 ? String(activeVehicle.gears) : '');
   }, [activeVehicle]);
 
   // VIN : détecté par le boîtier au branchement, ou saisi ici (choix gardé par le backend)
@@ -109,7 +114,7 @@ export default function VehicleSection({
     try {
       const json = await apiFetch('/api/obd/vehicle', {
         method: 'POST',
-        body: JSON.stringify({ make, model, year, engine, fuel })
+        body: JSON.stringify({ make, model, year, engine, fuel, gearbox, gears: gears ? Number(gears) : 0 })
       });
       onVehicleSaved(json.data);
       notify('Véhicule enregistré ✓', 'ok');
@@ -245,6 +250,31 @@ export default function VehicleSection({
             onChange={(e) => setEngine(e.target.value)}
             placeholder="1.5T / 2.0 HDi…"
           />
+        </div>
+
+        <div>
+          <label className="field-label">Boîte de vitesses (mode économique)</label>
+          <select className="field-control" value={gearbox} onChange={(e) => setGearbox(e.target.value)}>
+            <option value="manual">Manuelle</option>
+            <option value="auto">Automatique (BVA, CVT, DCT, EDC, EAT…)</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="field-label">Nombre de rapports</label>
+          <select
+            className="field-control"
+            value={gears}
+            onChange={(e) => setGears(e.target.value)}
+            disabled={gearbox === 'auto'}
+            title={gearbox === 'auto' ? 'Boîte automatique : elle choisit le rapport' : ''}
+          >
+            <option value="">Non renseigné (5 par défaut)</option>
+            <option value="4">4 vitesses</option>
+            <option value="5">5 vitesses</option>
+            <option value="6">6 vitesses</option>
+            <option value="7">7 vitesses</option>
+          </select>
         </div>
       </div>
 

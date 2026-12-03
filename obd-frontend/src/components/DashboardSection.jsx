@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { LineChart } from 'lucide-react';
 import HealthScoreCard from './HealthScoreCard';
+import EcoDriveCard from './EcoDriveCard';
 import { fmtNum, hasNum } from '../lib/pids';
 
 export default function DashboardSection({ liveData, streamData, onOpenActiveReport, onOpenCharts }) {
@@ -110,6 +111,8 @@ export default function DashboardSection({ liveData, streamData, onOpenActiveRep
           <div className="stat-sub">Codes défauts</div>
         </div>
       </div>
+
+      <EcoDriveCard liveData={liveData} />
 
       <HealthScoreCard liveData={liveData} onOpenActiveReport={onOpenActiveReport} />
 

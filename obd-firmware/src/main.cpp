@@ -15,6 +15,7 @@
 #include "web_server.h"
 #include "cloud_push.h"
 #include "backend_push.h"
+#include "eco_drive.h"
 #include <ArduinoJson.h>
 
 // ═══════════════════════════════════════════════════════════════
@@ -45,6 +46,7 @@ CloudPush      cloud;      // Warsha : rpc/push_obd_data (tâche réseau, cœur 
 BackendPush    backend;    // backend Node (tâche réseau, cœur 0)
 #endif
 OBDReader      reader(elm);
+EcoDrive       eco;        // conseil de passage de rapport (éco-conduite)
 DtcScanner     scanner(elm);
 OBDWebServer   webServer(state, history);
 
@@ -149,6 +151,9 @@ static void startEngineSession() {
   bodyLogged = false;
   reader.startSlowSweep();     // groupe lent relu dès les premiers cycles
   lastSlowSweep = millis();
+  eco.resetTrip();
+  state.ecoShift = 0;
+  state.ecoGear = 0;
   dtcChanged = true;
 }
 
@@ -159,6 +164,8 @@ static void stopEngineSession(bool carAnswers) {
   state.live.speed = 0;
   pushToWarsha(carAnswers);
   state.engineRunning = false;
+  state.ecoShift = 0;
+  state.ecoGear = 0;
   idleMisses = 0;
   lastEnginePoll = millis();
   dtcChanged = true;
@@ -237,6 +244,9 @@ static void onObdConnected() {
 
   state.ecuCount = scanner.discoverEcus();
   reader.detectSupportedPids();
+  eco.resetCar();
+  state.ecoShift = 0;
+  state.ecoGear = 0;
   vinTries = 1;
   lastVinTry = millis();
   if (reader.readVIN(state.ecuVin)) applyEcuVin();
@@ -293,6 +303,8 @@ static void applyVehicle(const String& json) {
   if (doc["engine"].is<const char*>()) state.vehicle.engine   = doc["engine"].as<String>();
   if (doc["fuel"].is<const char*>())   state.vehicle.fuelType = doc["fuel"].as<String>();
   if (doc["cyl"].is<int>())            state.vehicle.cylinderCount = doc["cyl"].as<int>();
+  if (doc["gearbox"].is<const char*>()) state.vehicle.automatic = doc["gearbox"] == "auto";
+  if (doc["gears"].is<int>())           state.vehicle.gears = constrain(doc["gears"].as<int>(), 0, 7);
   // Le VIN lu dans la voiture reste prioritaire sur celui saisi dans l'application
   if (state.vehicle.vin.length() != 17 && doc["vin"].is<const char*>()) state.vehicle.vin = doc["vin"].as<String>();
   Serial.printf("[VEH] %s %s %s\n", state.vehicle.make.c_str(), state.vehicle.model.c_str(), state.vehicle.year.c_str());
@@ -429,6 +441,31 @@ static void runIdleRead() {
   webServer.broadcastState(state);
 }
 
+// ─── Éco-conduite : conseil de passage de rapport ────────────
+// Diesel : moniteurs OBD (allumage par compression) ou carburant du véhicule choisi
+static void updateEcoAdvice() {
+  const bool diesel = (state.readinessKnown && state.systems.diesel) || state.vehicle.fuelType == "diesel";
+  const ShiftAdvice before = (ShiftAdvice)state.ecoShift;
+  const uint8_t gearBefore = state.ecoGear;
+  const bool automatic = state.vehicle.automatic;
+  const ShiftAdvice now = eco.update(state.live, diesel, automatic);
+  const LiveData& l = state.live;
+  state.ecoShift = (uint8_t)now;
+  // Rapport conseillé d'après la vitesse : boîte manuelle seulement
+  state.ecoGear = (now == ShiftAdvice::NONE || automatic) ? 0 : EcoDrive::gearForSpeed(l.speed, state.vehicle.gears);
+  // Une ligne à chaque changement de conseil ou de rapport conseillé
+  if (now != ShiftAdvice::NONE && (now != before || state.ecoGear != gearBefore)) {
+    char gear[48] = "boîte automatique";
+    if (!automatic) {
+      snprintf(gear, sizeof(gear), "%u%s ou plus (boîte %u vitesses%s)",
+               (unsigned)state.ecoGear, state.ecoGear == 1 ? "re" : "e",
+               (unsigned)EcoDrive::gearsOrDefault(state.vehicle.gears), state.vehicle.gears ? "" : " par défaut");
+    }
+    Serial.printf("[ÉCO] %s — %s à %.0f km/h (régime %.0f tr/min, charge %.0f %%, %s)\n",
+                  EcoDrive::label(now, automatic), gear, l.speed, l.rpm, l.engineLoad, diesel ? "diesel" : "essence");
+  }
+}
+
 // ─── Cycle rapide : lecture + envoi Warsha, puis groupe lent ─
 static void runFastCycle() {
   const unsigned long start = millis();
@@ -448,6 +485,9 @@ static void runFastCycle() {
     return;
   }
 
+#if ECO_MODE
+  updateEcoAdvice();
+#endif
   const unsigned long gap = pushToWarsha(true);
 
   // Groupe lent : un tour toutes les 10 s (le suivant ne commence qu'une fois le précédent

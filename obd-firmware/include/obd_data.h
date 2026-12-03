@@ -91,6 +91,8 @@ struct VehicleProfile {
   String engine;     // "1.6 HDi", "Z14XEP", etc.
   String fuelType;   // "diesel" | "gasoline" | "hybrid"
   int    cylinderCount = 4;
+  bool   automatic = false;   // boîte automatique (choisie dans l'application : "gearbox":"auto")
+  uint8_t gears = 0;          // boîte manuelle : nombre de rapports (4 à 7) ; 0 = non renseigné
 };
 
 struct OBDState {
@@ -113,6 +115,8 @@ struct OBDState {
   bool          readinessKnown = false;
   bool          obdReady   = false;    // la voiture répond (contact mis)
   bool          engineRunning = false; // moteur tournant : lecture rapide + envoi Warsha chaque seconde
+  uint8_t       ecoShift = 0;          // conseil de rapport (ShiftAdvice, eco_drive.h) ; 0 = aucun
+  uint8_t       ecoGear  = 0;          // rapport le plus bas conseillé à la vitesse actuelle ; 0 = aucun
   String        protocol   = "—";
   int           baud       = 0;
   String        elmVersion = "—";

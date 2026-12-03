@@ -13,6 +13,9 @@ const DEFAULT_STORE = {
     engine: '1.5T GW4G15B 7DCT',
     fuel: 'gasoline',
     cyl: 4,
+    // Conseil éco du boîtier. '' / 0 = non renseigné : déduit du moteur / modèle au démarrage
+    gearbox: '',   // 'manual' | 'auto'
+    gears: 0,      // boîte manuelle : nombre de rapports (4 à 7)
     vin: ''
   },
   // 'auto' = VIN lu par le boîtier au branchement ; 'manual' = VIN saisi dans l'application

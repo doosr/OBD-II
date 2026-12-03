@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { RefreshCw, Search, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
 import ClearDtcDialog from './ClearDtcDialog';
+import { fmtNum, hasNum } from '../lib/pids';
 
 const FREEZE_FIELDS = [
   { ff: 'ff_rpm', live: 'rpm', label: 'Régime moteur', unit: 'tr/min' },
@@ -49,10 +50,10 @@ function FreezeFrameCard({ liveData }) {
                   <tr key={f.ff}>
                     <td>{f.label}</td>
                     <td className="mono" style={{ color: 'var(--orange)', fontWeight: 700 }}>
-                      {Math.round(Number(liveData[f.ff] || 0))} {f.unit}
+                      {hasNum(liveData[f.ff]) ? `${fmtNum(liveData[f.ff])} ${f.unit}` : '—'}
                     </td>
                     <td className="mono" style={{ color: 'var(--text2)' }}>
-                      {liveData[f.live] !== undefined ? `${Math.round(Number(liveData[f.live]))} ${f.unit}` : '—'}
+                      {hasNum(liveData[f.live]) ? `${fmtNum(liveData[f.live])} ${f.unit}` : '—'}
                     </td>
                   </tr>
                 ))}

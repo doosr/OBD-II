@@ -1,4 +1,5 @@
 import React from 'react';
+import { hasNum } from '../lib/pids';
 
 const GAUGE_DEFS = [
   { key: 'rpm', label: 'RPM', unit: 'tr/min', max: 7000, color: 'var(--cyan)' },
@@ -49,9 +50,11 @@ function evaluateHealthPills(d) {
       ? { label: `${Math.round(t)}°C Élevée`, color: 'var(--orange)' }
       : { label: `${Math.round(t)}°C Nominal`, color: 'var(--green)' };
 
-  const trimVal = Number(d.stft || 0) + Number(d.ltft || 0);
+  const trimVal = hasNum(d.stft) && hasNum(d.ltft) ? Number(d.stft) + Number(d.ltft) : null;
   const trim =
-    Math.abs(trimVal) > 15
+    trimVal === null
+      ? { label: '—', color: 'var(--text3)' }
+      : Math.abs(trimVal) > 15
       ? { label: `${trimVal.toFixed(1)}% Critique`, color: 'var(--red)' }
       : Math.abs(trimVal) > 8
       ? { label: `${trimVal.toFixed(1)}% Dérive`, color: 'var(--orange)' }

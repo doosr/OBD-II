@@ -19,6 +19,15 @@ function getHeaders() {
   };
 }
 
+function numOrNull(v) {
+  return v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
+}
+
+function intOrNull(v) {
+  const n = numOrNull(v);
+  return n === null ? null : Math.round(n);
+}
+
 function isConfigured() {
   return Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 }
@@ -37,11 +46,12 @@ async function saveDiagnosticSession(session) {
       model: session.model || '',
       year: session.year || '',
       engine: session.engine || '',
-      rpm: Math.round(session.rpm || 0),
-      speed: Math.round(session.speed || 0),
-      temp: Math.round(session.temp || 0),
-      volt: Number(session.volt || 0),
-      engine_load: Math.round(session.load || 0),
+      // null = valeur non lue par le boîtier (colonnes NULL acceptées, voir supabase_setup.sql)
+      rpm: intOrNull(session.rpm),
+      speed: intOrNull(session.speed),
+      temp: intOrNull(session.temp),
+      volt: numOrNull(session.volt),
+      engine_load: intOrNull(session.load),
       dtc_codes: session.dtc_codes || [],
       dtc_count: (session.dtc_codes || []).length,
       protocol: session.protocol || 'OBD-II CAN',

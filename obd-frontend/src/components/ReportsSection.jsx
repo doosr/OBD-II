@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Copy, Download, FileText, Printer, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../api';
+import { fmtNum, hasNum } from '../lib/pids';
 
 function DetailRows({ pairs }) {
   return (
@@ -326,30 +327,30 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
             <div className="stats-row">
               <div className="stat-card">
                 <div className="stat-label">Régime</div>
-                <div className="stat-value">{Math.round(t.rpm || 0)} <small style={{ fontSize: '0.55em' }}>rpm</small></div>
+                <div className="stat-value">{fmtNum(t.rpm)} <small style={{ fontSize: '0.55em' }}>rpm</small></div>
               </div>
               <div className="stat-card">
                 <div className="stat-label">Temp. LDR</div>
-                <div className="stat-value">{Math.round(t.temp || 0)} <small style={{ fontSize: '0.55em' }}>°C</small></div>
+                <div className="stat-value">{fmtNum(t.temp)} <small style={{ fontSize: '0.55em' }}>°C</small></div>
               </div>
               <div className="stat-card">
                 <div className="stat-label">Batterie</div>
-                <div className="stat-value">{Number(t.volt || 0).toFixed(2)} <small style={{ fontSize: '0.55em' }}>V</small></div>
+                <div className="stat-value">{fmtNum(t.volt, 2)} <small style={{ fontSize: '0.55em' }}>V</small></div>
               </div>
               <div className="stat-card">
                 <div className="stat-label">Charge</div>
-                <div className="stat-value">{Math.round(t.load || 0)} <small style={{ fontSize: '0.55em' }}>%</small></div>
+                <div className="stat-value">{fmtNum(t.load)} <small style={{ fontSize: '0.55em' }}>%</small></div>
               </div>
-              {t.stft !== undefined && (
+              {(hasNum(t.stft) || hasNum(t.ltft)) && (
                 <div className="stat-card">
                   <div className="stat-label">STFT / LTFT</div>
-                  <div className="stat-value" style={{ fontSize: '1.1rem' }}>{t.stft}% / {t.ltft}%</div>
+                  <div className="stat-value" style={{ fontSize: '1.1rem' }}>{fmtNum(t.stft, 1)}% / {fmtNum(t.ltft, 1)}%</div>
                 </div>
               )}
-              {t.frp !== undefined && (
+              {hasNum(t.frp) && (
                 <div className="stat-card">
                   <div className="stat-label">Pression Rail</div>
-                  <div className="stat-value">{Math.round(t.frp)} <small style={{ fontSize: '0.55em' }}>bar</small></div>
+                  <div className="stat-value">{fmtNum(t.frp)} <small style={{ fontSize: '0.55em' }}>bar</small></div>
                 </div>
               )}
             </div>
@@ -365,10 +366,10 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
                 🧊 Données figées au déclenchement du défaut (freeze frame)
               </div>
               <div className="freeze-grid mono">
-                <span>Régime : <strong>{Math.round(t.ff_rpm || 0)} tr/min</strong></span>
-                <span>Vitesse : <strong>{Math.round(t.ff_spd || 0)} km/h</strong></span>
-                <span>Temp. liquide : <strong>{Math.round(t.ff_tmp || 0)} °C</strong></span>
-                <span>Charge : <strong>{Math.round(t.ff_load || 0)} %</strong></span>
+                <span>Régime : <strong>{fmtNum(t.ff_rpm)} tr/min</strong></span>
+                <span>Vitesse : <strong>{fmtNum(t.ff_spd)} km/h</strong></span>
+                <span>Temp. liquide : <strong>{fmtNum(t.ff_tmp)} °C</strong></span>
+                <span>Charge : <strong>{fmtNum(t.ff_load)} %</strong></span>
               </div>
             </div>
           )}
@@ -456,7 +457,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
                       <td className="mono" style={{ fontSize: '0.76rem', color: (s.dtc_codes || []).length ? 'var(--red)' : 'var(--green)' }}>
                         {(s.dtc_codes || []).join(', ') || 'Aucun'}
                       </td>
-                      <td style={{ fontSize: '0.76rem' }}>{s.temp || 0}°C / {Number(s.volt || 0).toFixed(1)}V</td>
+                      <td style={{ fontSize: '0.76rem' }}>{fmtNum(s.temp)}°C / {fmtNum(s.volt, 1)}V</td>
                       <td>{s.cleared ? <span style={{ color: 'var(--green)' }}>Effacé</span> : <span style={{ color: 'var(--orange)' }}>Actif</span>}</td>
                       <td style={{ fontSize: '0.76rem' }}>{s.notes || ''}</td>
                     </tr>

@@ -21,6 +21,16 @@ export const PIDS = [
 export const PID_KEYS = PIDS.map((p) => p.key);
 export const PID_BY_KEY = Object.fromEntries(PIDS.map((p) => [p.key, p]));
 
+// Valeur capteur présente ? null = non lue par le boîtier (jamais affichée comme 0)
+export function hasNum(value) {
+  return value !== undefined && value !== null && value !== '' && Number.isFinite(Number(value));
+}
+
+// Nombre formaté, ou « — » si la valeur n'a pas été lue
+export function fmtNum(value, decimals = 0) {
+  return hasNum(value) ? Number(value).toFixed(decimals) : '—';
+}
+
 export function formatPid(key, value) {
   if (value === undefined || value === null || Number.isNaN(Number(value))) return '—';
   const def = PID_BY_KEY[key];

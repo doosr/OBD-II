@@ -24,12 +24,15 @@ static_assert(sizeof(WEB_ADMIN_PASSWORD) - 1 >= 8, "secrets.h : WEB_ADMIN_PASSWO
 #define NTP_SERVER      "pool.ntp.org"   // horloge pour le champ "ts" (ms Unix)
 
 // ── Backend Inovaria (obd-backend : Render ou PC) ─────────────
-// 0 (défaut) = pas d'envoi au backend Node : ni tâche ni connexion TLS, plus de RAM
-// pour le Bluetooth et un peu de flash. Warsha reste la seule cible des données.
-// 1 = envoi de l'état + commandes de l'application web (CLEAR_DTC, REBOOT…).
-// Peut aussi se régler dans platformio.ini : build_flags = -DENABLE_BACKEND_PUSH=1
+// 1 (défaut) = envoi aux deux : Warsha (rpc/push_obd_data, moteur tournant) ET backend
+// Node (état complet pour l'application web, contact mis ou moteur tournant), qui
+// renvoie ses commandes (CLEAR_DTC, REBOOT…). Deux tâches réseau indépendantes :
+// un backend lent ou endormi (Render gratuit) ne retarde pas les envois Warsha.
+// 0 = Warsha seul : ni tâche ni connexion TLS vers le backend, plus de RAM pour
+// le Bluetooth et un peu de flash.
+// Peut aussi se régler dans platformio.ini : build_flags = -DENABLE_BACKEND_PUSH=0
 #ifndef ENABLE_BACKEND_PUSH
-#define ENABLE_BACKEND_PUSH   0
+#define ENABLE_BACKEND_PUSH   1
 #endif
 // URL de base du backend Node, sans "/" final. Exemples :
 //   "https://<votre-service>.onrender.com"   ou   "http://192.168.1.20:3001"
@@ -118,7 +121,11 @@ static const char* const OBD_PROTO_NAMES[OBD_PROTO_COUNT] = {
 #define SLOW_BUDGET_MS  650
 // Moteur arrêté : régime non lu ou à 0 pendant ce nombre de cycles rapides consécutifs
 #define ENGINE_OFF_CYCLES 3
-// Contact mis, moteur arrêté : sondage du régime (010C) pour repartir dès le démarrage
+// Contact mis, moteur arrêté : lecture des valeurs pour la page locale et le backend
+// (rien pour Warsha), régime compris pour repartir dès le démarrage
 #define ENGINE_POLL_MS  2000UL
 // 1 = une ligne par cycle sur le port série (durée de lecture, écart entre envois)
 #define LOG_CYCLES      1
+// 1 = toutes les valeurs lues dans la voiture sur le port série : chaque seconde moteur
+// tournant, toutes les 2 s contact mis moteur arrêté. « — » = valeur non lue.
+#define LOG_ALL_VALUES  1

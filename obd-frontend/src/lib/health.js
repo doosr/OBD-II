@@ -99,8 +99,8 @@ export function evaluateLiveHealth(d) {
     }
   }
 
-  if (d.stft !== undefined && d.ltft !== undefined) {
-    const total = Number(d.stft || 0) + Number(d.ltft || 0);
+  if (d.stft != null && d.ltft != null) {   // null = non lu : pas de verdict
+    const total = Number(d.stft) + Number(d.ltft);
     const abs = Math.abs(total);
     const value = `${Number(d.stft).toFixed(1)}% / ${Number(d.ltft).toFixed(1)}%`;
     if (abs > 15) {

@@ -127,8 +127,8 @@ bool OBDReader::_wanted(uint8_t pid) const {
   return _pidsKnown || pid > 0x60 || _misses[pid] < MISS_LIMIT;
 }
 
-// À n'appeler que moteur tournant (régime lu) : une voiture qui ne répond plus
-// du tout ne doit pas faire oublier ses PID.
+// À n'appeler que moteur tournant (régime > 0) : une voiture qui ne répond plus du
+// tout, ou un calculateur qui se tait moteur arrêté, ne doit pas faire oublier ses PID.
 void OBDReader::_noteMiss(uint8_t pid) {
   if (_pidsKnown || pid > 0x60 || _misses[pid] >= MISS_LIMIT) return;
   if (++_misses[pid] == MISS_LIMIT) {
@@ -143,7 +143,7 @@ void OBDReader::readFast(LiveData& d) {
   if (_elm.isCan() && _multi != MULTI_OFF) {
     const int got = _readFastMulti(d);   // -1 = requête groupée inutile (moins de 2 PID)
     if (_multi == MULTI_ON && got > 0) {
-      _rpmOk = !isnan(d.rpm);
+      _rpmOk = d.rpm > 0;
       return;
     }
     if (_multi == MULTI_UNKNOWN && got >= 0) {
@@ -159,13 +159,13 @@ void OBDReader::readFast(LiveData& d) {
         _multi = MULTI_ON;
         Serial.printf("[PID] ✓ Groupe rapide en une seule requête CAN (%d PID)\n", got);
       }
-      _rpmOk = !isnan(d.rpm);
+      _rpmOk = d.rpm > 0;
       return;
     }
     // Requête groupée sans réponse : requêtes simples pour ce cycle
   }
   _readFastSingle(d);
-  _rpmOk = !isnan(d.rpm);
+  _rpmOk = d.rpm > 0;
 }
 
 int OBDReader::_readFastSingle(LiveData& d) {
@@ -181,7 +181,7 @@ int OBDReader::_readFastSingle(LiveData& d) {
       // Pas de régime : la voiture ne répond sans doute plus (contact coupé). On n'attend pas
       // un délai de plus par PID ; les autres valeurs restent null pour ce cycle.
       break;
-    } else {
+    } else if (d.rpm > 0) {   // 0C est lu en premier : moteur tournant
       _noteMiss(pid);
     }
   }

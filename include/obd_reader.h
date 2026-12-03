@@ -53,7 +53,7 @@ private:
   uint8_t _supported[13] = {0};   // bitmap PID 0x01…0x60 (+ marge)
   bool    _pidsKnown = false;
   uint8_t _misses[0x61] = {0};    // échecs consécutifs par PID (liste des PID supportés inconnue)
-  bool    _rpmOk = false;         // régime lu au dernier cycle rapide
+  bool    _rpmOk = false;         // moteur tournant (régime > 0) au dernier cycle rapide
   int8_t  _multi = MULTI_UNKNOWN; // requête groupée du groupe rapide (CAN)
   uint8_t _slowNext = 0xFF;       // prochain élément du groupe lent (fin de tour = aucun)
 

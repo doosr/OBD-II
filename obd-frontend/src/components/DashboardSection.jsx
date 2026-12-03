@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { LineChart } from 'lucide-react';
 import HealthScoreCard from './HealthScoreCard';
+import { fmtNum, hasNum } from '../lib/pids';
 
 export default function DashboardSection({ liveData, streamData, onOpenActiveReport, onOpenCharts }) {
   const canvasRef = useRef(null);
@@ -37,11 +38,16 @@ export default function DashboardSection({ liveData, streamData, onOpenActiveRep
       ctx.strokeStyle = s.color;
       ctx.lineWidth = 2;
       const step = W / Math.max(1, streamData.length - 1);
+      let drawing = false;   // valeur non lue (null) : la courbe s'interrompt au lieu de tomber à 0
       streamData.forEach((pt, idx) => {
-        const val = Number(pt[s.key] || 0);
-        const y = H - (val / s.max) * H;
-        if (idx === 0) ctx.moveTo(0, y);
-        else ctx.lineTo(idx * step, y);
+        if (!hasNum(pt[s.key])) {
+          drawing = false;
+          return;
+        }
+        const y = H - (Number(pt[s.key]) / s.max) * H;
+        if (drawing) ctx.lineTo(idx * step, y);
+        else ctx.moveTo(idx * step, y);
+        drawing = true;
       });
       ctx.stroke();
     });
@@ -64,27 +70,27 @@ export default function DashboardSection({ liveData, streamData, onOpenActiveRep
       <div className="stats-row">
         <div className="stat-card">
           <div className="stat-label">RPM</div>
-          <div className="stat-value">{liveData?.rpm ?? 0}</div>
+          <div className="stat-value">{fmtNum(liveData?.rpm)}</div>
           <div className="stat-sub">Régime moteur</div>
         </div>
         <div className="stat-card">
           <div className="stat-label">Vitesse</div>
           <div className="stat-value">
-            {liveData?.speed ?? 0} <small style={{ fontSize: '0.6em' }}>km/h</small>
+            {fmtNum(liveData?.speed)} <small style={{ fontSize: '0.6em' }}>km/h</small>
           </div>
           <div className="stat-sub">Véhicule</div>
         </div>
         <div className="stat-card" style={{ borderColor: tempBorder }}>
           <div className="stat-label">Température</div>
           <div className="stat-value">
-            {liveData?.temp ?? '—'} <small style={{ fontSize: '0.6em' }}>°C</small>
+            {fmtNum(liveData?.temp)} <small style={{ fontSize: '0.6em' }}>°C</small>
           </div>
           <div className="stat-sub">Liquide refroidissement</div>
         </div>
         <div className="stat-card">
           <div className="stat-label">Batterie</div>
           <div className="stat-value">
-            {liveData?.volt !== undefined ? Number(liveData.volt).toFixed(1) : '—'}{' '}
+            {fmtNum(liveData?.volt, 1)}{' '}
             <small style={{ fontSize: '0.6em' }}>V</small>
           </div>
           <div className="stat-sub">Tension système</div>
@@ -92,7 +98,7 @@ export default function DashboardSection({ liveData, streamData, onOpenActiveRep
         <div className="stat-card">
           <div className="stat-label">Charge</div>
           <div className="stat-value">
-            {liveData?.load ?? '—'} <small style={{ fontSize: '0.6em' }}>%</small>
+            {fmtNum(liveData?.load)} <small style={{ fontSize: '0.6em' }}>%</small>
           </div>
           <div className="stat-sub">Charge moteur</div>
         </div>

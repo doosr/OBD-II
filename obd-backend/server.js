@@ -72,6 +72,18 @@ const simState = {
   timer: null
 };
 
+// Valeur capteur : le premier champ présent l'emporte ; null (non lu par le boîtier),
+// absent ou invalide = null. Jamais de valeur inventée (12,6 V, 65 % de carburant…).
+function numOrNull(...candidates) {
+  for (const v of candidates) {
+    if (v === undefined) continue;
+    if (v === null || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
 // ─── Normalisation & Enrichissement d'une trame OBD ────────────────────────────
 function normalizeObdFrame(rawBody, source = 'esp32') {
   const payload = (rawBody && rawBody.p_data && typeof rawBody.p_data === 'object')
@@ -122,26 +134,27 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     baud: Number(payload.baud || 9600),
     proto: payload.proto || payload.protocol || 'ISO 15765-4 CAN 11b/500k',
     elm: payload.elm || 'ELM327 v1.5',
-    rpm: Number(payload.rpm ?? 0),
-    speed: Number(payload.speed ?? 0),
-    temp: Number(payload.temp ?? payload.coolantTemp ?? 0),
-    volt: Number(payload.volt ?? payload.battVolt ?? 12.6),
-    load: Number(payload.load ?? payload.engineLoad ?? 0),
-    map: Number(payload.map ?? payload.mapKpa ?? 0),
-    tps: Number(payload.tps ?? payload.throttle ?? 0),
-    ign: Number(payload.ign ?? payload.ignTiming ?? 0),
-    stft: Number(payload.stft ?? 0),
-    ltft: Number(payload.ltft ?? 0),
-    o2: Number(payload.o2 ?? payload.o2Voltage ?? 0.45),
-    maf: Number(payload.maf ?? payload.mafGrams ?? 0),
-    fuel_level: Number(payload.fuel_level ?? payload.fuelLevel ?? 65),
-    amb_temp: Number(payload.amb_temp ?? payload.ambientTemp ?? 22),
-    oil_temp: Number(payload.oil_temp ?? payload.oilTemp ?? 90),
-    frp: Number(payload.frp ?? payload.fuelRailPres ?? 320),
-    ff_rpm: Number(payload.ff_rpm ?? 0),
-    ff_spd: Number(payload.ff_spd ?? 0),
-    ff_tmp: Number(payload.ff_tmp ?? 0),
-    ff_load: Number(payload.ff_load ?? 0),
+    engine_running: payload.engine_running !== undefined ? Boolean(payload.engine_running) : null,
+    rpm: numOrNull(payload.rpm),
+    speed: numOrNull(payload.speed),
+    temp: numOrNull(payload.temp, payload.coolantTemp),
+    volt: numOrNull(payload.volt, payload.battVolt),
+    load: numOrNull(payload.load, payload.engineLoad),
+    map: numOrNull(payload.map, payload.mapKpa),
+    tps: numOrNull(payload.tps, payload.throttle),
+    ign: numOrNull(payload.ign, payload.ignTiming),
+    stft: numOrNull(payload.stft),
+    ltft: numOrNull(payload.ltft),
+    o2: numOrNull(payload.o2, payload.o2Voltage),
+    maf: numOrNull(payload.maf, payload.mafGrams),
+    fuel_level: numOrNull(payload.fuel_level, payload.fuelLevel),
+    amb_temp: numOrNull(payload.amb_temp, payload.ambientTemp),
+    oil_temp: numOrNull(payload.oil_temp, payload.oilTemp),
+    frp: numOrNull(payload.frp, payload.fuelRailPres),
+    ff_rpm: numOrNull(payload.ff_rpm),
+    ff_spd: numOrNull(payload.ff_spd),
+    ff_tmp: numOrNull(payload.ff_tmp),
+    ff_load: numOrNull(payload.ff_load),
     ff_dtc: String(payload.ff_dtc || ''),
     mil: Boolean(payload.mil),
     diesel: Boolean(payload.diesel),
@@ -186,11 +199,12 @@ function recordDiagnosticSession(frame, manual = false, notes = '') {
     year: frame?.year || store.activeVehicle.year,
     engine: frame?.engine || store.activeVehicle.engine,
     protocol: frame?.proto || 'OBD-II CAN',
-    rpm: frame?.rpm || 0,
-    speed: frame?.speed || 0,
-    temp: frame?.temp || 0,
-    volt: frame?.volt || 12.5,
-    load: frame?.load || 0,
+    // null = non lu par le boîtier au moment de l'enregistrement
+    rpm: frame?.rpm ?? null,
+    speed: frame?.speed ?? null,
+    temp: frame?.temp ?? null,
+    volt: frame?.volt ?? null,
+    load: frame?.load ?? null,
     dtc_codes: (frame?.dtc || []).map(d => d.code || d),
     dtc_details: frame?.dtc || [],
     dtc_count: (frame?.dtc || []).length,
@@ -210,6 +224,103 @@ function recordDiagnosticSession(frame, manual = false, notes = '') {
   });
 
   return entry;
+}
+
+// ─── Détection automatique du véhicule au branchement ──────────────────────────
+// Le boîtier lit le VIN (mode 09 02) à chaque connexion à la voiture. Un VIN différent
+// du véhicule actif = une autre voiture : décodage (WMI local + NHTSA + tables PSA),
+// véhicule actif remplacé, application prévenue, et le boîtier reçoit marque / modèle /
+// année (SET_VEHICLE) pour sa page locale et ses envois Warsha.
+// Sans VIN lu (voitures anciennes, certaines K-Line) : saisie manuelle, comme avant.
+const autoVehicle = { decoding: '', failedVin: '', failedAt: 0, syncedAt: 0 };
+
+function fuelKey(decodedFuel, dieselFromCar) {
+  if (dieselFromCar) return 'diesel';   // moniteurs OBD « allumage par compression »
+  const f = String(decodedFuel || '').toLowerCase();
+  if (/diesel|gazole|gasoil/.test(f)) return 'diesel';
+  if (/electri/.test(f)) return 'electric';
+  if (/hybri/.test(f)) return 'hybrid';
+  if (/lpg|gpl/.test(f)) return 'lpg';
+  return 'gasoline';
+}
+
+// Une seule commande SET_VEHICLE en attente : la plus récente
+function queueVehicleForBox() {
+  const others = store.pendingCommands.filter(c => c.action !== 'SET_VEHICLE');
+  store.pendingCommands.splice(0, store.pendingCommands.length, ...others, {
+    id: Date.now(),
+    action: 'SET_VEHICLE',
+    payload: store.activeVehicle,
+    createdAt: new Date().toISOString()
+  });
+}
+
+async function autoDetectVehicle(rawBody, frame) {
+  const p = (rawBody && rawBody.p_data && typeof rawBody.p_data === 'object') ? rawBody.p_data : (rawBody || {});
+  const vin = String(p.vin || '').toUpperCase().trim();
+  if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return;
+  const now = Date.now();
+
+  if (vin === String(store.activeVehicle.vin || '').toUpperCase()) {
+    // Même voiture, boîtier redémarré : il ne connaît plus marque / modèle, on les lui renvoie
+    const boxMake = String(p.make || '');
+    if ((!boxMake || boxMake === 'Inconnu') && store.activeVehicle.make && now - autoVehicle.syncedAt > 60000) {
+      autoVehicle.syncedAt = now;
+      queueVehicleForBox();
+      saveStore(store);
+    }
+    return;
+  }
+
+  // Un seul décodage à la fois ; après un échec, nouvel essai pour ce VIN une minute plus tard
+  if (autoVehicle.decoding === vin) return;
+  if (autoVehicle.failedVin === vin && now - autoVehicle.failedAt < 60000) return;
+  autoVehicle.decoding = vin;
+  const fail = () => { autoVehicle.failedVin = vin; autoVehicle.failedAt = Date.now(); };
+  try {
+    const decoded = await decodeVinFull(vin);
+    const v = decoded?.vehicle;
+    if (!v) return fail();
+    // Le décodage local devine modèle, moteur et carburant à partir de la seule marque
+    // (« Volkswagen Standard », liste de protocoles en guise de moteur…). Ici, seules les
+    // valeurs venues de NHTSA ou des tables PSA sont gardées ; le reste reste « Inconnu ».
+    const local = catalog.decodeVinServer(vin) || {};
+    const notGuess = (val, guess) => (val && val !== guess ? val : '');
+    const vModel = notGuess(v.model, local.model);
+    const vEngine = notGuess(v.engineDesc, local.engine) || v.displacement || '';
+    const vMake = v.make && v.make !== 'Autre' ? v.make : '';
+    // Carburant : la voiture dit elle-même si elle est diesel (moniteurs OBD) ; sinon NHTSA / PSA
+    const vFuel = frame.readiness_known
+      ? (frame.diesel ? 'diesel' : fuelKey(notGuess(v.fuelType, local.fuel), false))
+      : fuelKey(notGuess(v.fuelType, local.fuel), false);
+
+    const prev = store.activeVehicle;
+    const known = (x) => x && x !== 'Inconnu' && x !== '—';
+    const brand = (x) => String(x || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)[0] || '';
+    // Véhicule saisi à la main, sans VIN, de la même marque : c'est sans doute cette voiture.
+    // On garde la saisie (souvent plus précise que le décodage) et on ajoute le VIN.
+    const keepManual = !prev.vin && known(prev.make) && brand(prev.make) === brand(vMake);
+    const pick = (manual, fromVin, unknown) => (keepManual && known(manual) ? manual : (fromVin || unknown));
+    store.activeVehicle = {
+      make: pick(prev.make, vMake, 'Inconnu'),
+      model: pick(prev.model, vModel, 'Inconnu'),
+      year: pick(prev.year, v.year ? String(v.year) : '', '—'),
+      engine: pick(prev.engine, vEngine, '—'),
+      fuel: keepManual && prev.fuel ? prev.fuel : vFuel,
+      cyl: keepManual && prev.cyl ? Number(prev.cyl) : (Number(notGuess(v.cylinders, '4')) || 4),
+      vin
+    };
+    autoVehicle.syncedAt = Date.now();
+    queueVehicleForBox();
+    saveStore(store);
+    broadcastWs({ type: 'vehicle_updated', vehicle: store.activeVehicle });
+    console.log(`[VIN] Véhicule détecté : ${vin} → ${store.activeVehicle.make} ${store.activeVehicle.model} ${store.activeVehicle.year} (${decoded.source})`);
+  } catch (err) {
+    fail();
+    console.warn('[VIN] Décodage automatique impossible :', err.message);
+  } finally {
+    autoVehicle.decoding = '';
+  }
 }
 
 function processIncomingFrame(rawBody, source = 'esp32') {
@@ -246,8 +357,14 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     telemetryStream.shift();
   }
 
-  // Push asynchrone télémétrie vers Supabase (throttled 5s)
-  supabaseService.pushLiveTelemetry(frame).catch(() => {});
+  // Copie vers Supabase (throttled 5s) : seulement pour le simulateur de ce backend.
+  // Le boîtier ESP32 envoie lui-même à Warsha (rpc/push_obd_data, avec son propre secret) :
+  // renvoyer ses trames ici les doublerait, dans l'ancien format et sous un autre appareil.
+  if (source === 'simulator') {
+    supabaseService.pushLiveTelemetry(frame).catch(() => {});
+  } else {
+    autoDetectVehicle(rawBody, frame).catch(() => {});
+  }
 
   // Enregistrement auto si nouveaux DTC détectés (hors doublons consécutifs)
   const dtcSig = frame.dtc.map(d => d.code).sort().join(',');
@@ -1249,8 +1366,8 @@ function evaluateVehicleChecks(telemetry, dtcs, sessions) {
       }
     }
 
-    if (telemetry.stft !== undefined && telemetry.ltft !== undefined) {
-      const totalTrim = Number(telemetry.stft || 0) + Number(telemetry.ltft || 0);
+    if (telemetry.stft != null && telemetry.ltft != null) {   // ni null (non lu) ni absent
+      const totalTrim = Number(telemetry.stft) + Number(telemetry.ltft);
       const absTrim = Math.abs(totalTrim);
       if (absTrim > 15) {
         score -= 12;

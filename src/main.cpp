@@ -24,13 +24,16 @@
 //  2. Lecture des défauts sur tous les calculateurs (OBD + UDS)
 //  3. Moteur tournant : groupe rapide lu et envoyé à Warsha chaque seconde,
 //     groupe lent relu toutes les 10 s, défauts toutes les 60 s
-//  4. Envoi : page web locale, WebSocket :81, backend Node, Warsha (Supabase)
+//  4. Envoi : page web locale, WebSocket :81, backend Node (application web),
+//     Warsha (Supabase). Backend et Warsha ont chacun leur tâche réseau.
 //
 //  États :
 //    obdReady = false               → recherche de la voiture (contact coupé)
-//    obdReady, !engineRunning       → contact mis, moteur arrêté : rien n'est
-//                                     envoyé à Warsha, on surveille le régime
+//    obdReady, !engineRunning       → contact mis, moteur arrêté : valeurs lues toutes
+//                                     les 2 s pour la page locale et le backend ;
+//                                     rien n'est envoyé à Warsha
 //    obdReady,  engineRunning       → lecture + envoi Warsha chaque seconde
+//                                     (backend : toutes les 2 s)
 // ═══════════════════════════════════════════════════════════════
 
 HardwareSerial obdSerial(OBD_UART_NUM);
@@ -102,7 +105,7 @@ static void connectWiFi() {
                 WiFi.softAPIP().toString().c_str());
   Serial.println("[WiFi] ✓ Nom d'hôte : http://esp32-obd.local");
 #if ENABLE_BACKEND_PUSH
-  Serial.printf("[BACKEND] %s\n", backend.enabled() ? BACKEND_URL : "désactivé (BACKEND_URL vide dans config.h)");
+  Serial.printf("[BACKEND] %s (en plus de Warsha)\n", backend.enabled() ? BACKEND_URL : "désactivé (BACKEND_URL vide dans config.h)");
 #else
   Serial.println("[BACKEND] désactivé (ENABLE_BACKEND_PUSH = 0) — Warsha seul");
 #endif
@@ -217,7 +220,18 @@ static void onObdConnected() {
   state.ecuCount = scanner.discoverEcus();
   reader.detectSupportedPids();
   reader.readVIN(state.ecuVin);
-  if (state.ecuVin.length() == 17) state.vehicle.vin = state.ecuVin;
+  if (state.ecuVin.length() == 17) {
+    if (state.vehicle.vin.length() == 17 && state.vehicle.vin != state.ecuVin) {
+      // Autre voiture que la précédente : on oublie sa marque et son modèle. Le backend
+      // renvoie ceux du nouveau VIN (SET_VEHICLE) après l'avoir décodé.
+      state.vehicle.make   = "Inconnu";
+      state.vehicle.model  = "Inconnu";
+      state.vehicle.year   = "—";
+      state.vehicle.engine = "—";
+      Serial.println("[VIN] Autre véhicule — marque et modèle demandés au backend");
+    }
+    state.vehicle.vin = state.ecuVin;
+  }
   runDiagnosticScan("Connexion", true);
   if (!state.obdReady) return;
   lastDtcScan = millis();
@@ -340,6 +354,65 @@ static void runBackendCommands(const std::vector<BackendCommand>& commands) {
 }
 #endif
 
+// ─── Toutes les valeurs lues, sur le port série ──────────────
+static String v2s(float v, unsigned decimals, const char* unit) {
+  if (isnan(v) || isinf(v)) return "—";
+  return String(v, decimals) + unit;
+}
+
+static void logAllValues(const char* when) {
+  if (!LOG_ALL_VALUES) return;
+  const LiveData& l = state.live;
+  Serial.printf("[LECTURE %s] régime %s · vitesse %s · papillon %s · charge %s · MAF %s\n", when,
+                v2s(l.rpm, 0, " tr/min").c_str(), v2s(l.speed, 0, " km/h").c_str(),
+                v2s(l.throttle, 1, " %").c_str(), v2s(l.engineLoad, 1, " %").c_str(),
+                v2s(l.mafGrams, 2, " g/s").c_str());
+  Serial.printf("[LECTURE %s] eau %s · batterie %s · MAP %s · avance %s · STFT %s · LTFT %s · O2 %s · "
+                "carburant %s · huile %s · air ext. %s · rail %s\n", when,
+                v2s(l.coolantTemp, 0, " °C").c_str(), v2s(l.battVolt, 2, " V").c_str(),
+                v2s(l.mapKpa, 0, " kPa").c_str(), v2s(l.ignTiming, 1, "°").c_str(),
+                v2s(l.stft, 1, " %").c_str(), v2s(l.ltft, 1, " %").c_str(),
+                v2s(l.o2Voltage, 3, " V").c_str(), v2s(l.fuelLevel, 0, " %").c_str(),
+                v2s(l.oilTemp, 0, " °C").c_str(), v2s(l.ambientTemp, 0, " °C").c_str(),
+                v2s(l.fuelRailPres / 100.0f, 1, " bar").c_str());
+  String codes;
+  for (const auto& c : state.dtcCodes) {
+    if (codes.length()) codes += ", ";
+    codes += c;
+  }
+  Serial.printf("[LECTURE %s] défauts : %s · voyant moteur : %s · VIN : %s\n", when,
+                codes.length() ? codes.c_str() : "aucun", state.milOn ? "allumé" : "éteint",
+                state.ecuVin.length() == 17 ? state.ecuVin.c_str() : "non lu");
+}
+
+// ─── Contact mis, moteur arrêté : lecture sans envoi Warsha ──
+// Mêmes valeurs que moteur tournant (groupe rapide, groupe lent toutes les 10 s),
+// pour la page locale et le backend. Régime > 0 = démarrage ; deux lectures sans
+// régime = contact coupé.
+static void runIdleRead() {
+  const unsigned long start = millis();
+  lastEnginePoll = start;
+
+  reader.readFast(state.live);
+  const float rpm = state.live.rpm;
+  if (rpm > 0) {
+    startEngineSession();
+  } else if (isnan(rpm)) {
+    if (++idleMisses >= 2) onObdLost();
+  } else {
+    idleMisses = 0;
+    if (!reader.slowSweepPending() && millis() - lastSlowSweep >= SLOW_REFRESH_MS) {
+      lastSlowSweep = millis();
+      reader.startSlowSweep();
+    }
+    while (reader.slowSweepPending() && millis() - start < SLOW_BUDGET_MS) {
+      reader.readSlowNext(state.live);
+    }
+    logAllValues("contact");
+  }
+  webServer.broadcastState(state);
+}
+
 // ─── Cycle rapide : lecture + envoi Warsha, puis groupe lent ─
 static void runFastCycle() {
   const unsigned long start = millis();
@@ -379,6 +452,7 @@ static void runFastCycle() {
     }
   }
   webServer.broadcastState(state);
+  logAllValues("moteur");
 
   if (LOG_CYCLES) {
     const LiveData& l = state.live;
@@ -486,20 +560,10 @@ void loop() {
     webServer.broadcastState(state);
   }
 
-  // Contact mis, moteur arrêté : on surveille le régime pour repartir dès le démarrage.
-  // Rien n'est envoyé à Warsha. Deux sondages sans réponse = contact coupé.
+  // Contact mis, moteur arrêté : valeurs lues pour la page locale et le backend,
+  // régime surveillé pour repartir dès le démarrage. Rien n'est envoyé à Warsha.
   if (state.obdReady && !state.engineRunning && millis() - lastEnginePoll >= ENGINE_POLL_MS) {
-    lastEnginePoll = millis();
-    const float rpm = reader.readRpm();
-    state.live.rpm = rpm;
-    if (rpm > 0) {
-      startEngineSession();
-    } else if (isnan(rpm)) {
-      if (++idleMisses >= 2) onObdLost();
-    } else {
-      idleMisses = 0;
-    }
-    webServer.broadcastState(state);
+    runIdleRead();
   }
 
   // Moteur tournant : groupe rapide lu puis envoyé chaque seconde

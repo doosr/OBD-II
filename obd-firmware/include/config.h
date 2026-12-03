@@ -135,3 +135,7 @@ static const char* const OBD_PROTO_NAMES[OBD_PROTO_COUNT] = {
 // 1 = toutes les valeurs lues dans la voiture sur le port série : chaque seconde moteur
 // tournant, toutes les 2 s contact mis moteur arrêté. « — » = valeur non lue.
 #define LOG_ALL_VALUES  1
+// 1 = chaque échange brut avec la voiture : commande envoyée, réponse de l'adaptateur
+// ELM327 / STN1110 et temps de réponse. Très bavard (plusieurs lignes par seconde) :
+// mettre 0 pour ne garder que les valeurs décodées ci-dessus.
+#define LOG_OBD_RAW     1

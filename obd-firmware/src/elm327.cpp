@@ -53,7 +53,7 @@ String ELM327::send(const String& cmd, int timeout_ms) {
   _flush();
   _stream->println(cmd);
   String resp = "";
-  unsigned long t = millis();
+  const unsigned long t = millis();
   bool prompt = false;
   while (millis() - t < (unsigned long)timeout_ms && !prompt) {
     while (_stream->available()) {
@@ -70,6 +70,13 @@ String ELM327::send(const String& cmd, int timeout_ms) {
     if (!prompt) yield();
   }
   resp.trim();
+#if LOG_OBD_RAW
+  // Échange brut sur le port série : "[OBD] 010C → 41 0C 1A F8 (42 ms)"
+  String shown = resp;
+  shown.replace("\n", " | ");
+  Serial.printf("[OBD] %s → %s (%lu ms%s)\n", cmd.c_str(), shown.length() ? shown.c_str() : "(vide)",
+                millis() - t, prompt ? "" : ", pas de fin de réponse");
+#endif
   return resp;
 }
 

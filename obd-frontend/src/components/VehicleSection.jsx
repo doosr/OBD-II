@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Check, FileText, Save, UserRound } from 'lucide-react';
 import { apiFetch } from '../api';
 import { getClient, saveClient, useClients } from '../lib/clients';
+import { fmtKm, hasNum } from '../lib/pids';
 
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
 
@@ -213,6 +214,19 @@ export default function VehicleSection({
               {vinInput.replace(/[\s-]/g, '').length}/17
               {ecuVin && ecuVin !== activeVin ? <> · lu par le boîtier : <span className="mono">{ecuVin}</span> (ignoré)</> : null}
             </span>
+          </div>
+        )}
+
+        {/* Compteur kilométrique lu par le boîtier (01 A6) : surtout les voitures de 2019 et après */}
+        {(hasNum(liveData?.odometer) || liveData?.obd_ready) && (
+          <div style={{ fontSize: '0.82rem', color: 'var(--text2)', marginTop: 8 }}>
+            {hasNum(liveData?.odometer) ? (
+              <>Kilométrage lu dans la voiture : <strong className="mono">{fmtKm(liveData.odometer)} km</strong></>
+            ) : (
+              <span style={{ color: 'var(--text3)' }}>
+                Kilométrage : non fourni par cette voiture (PID OBD 01 A6, présent surtout sur les voitures de 2019 et après)
+              </span>
+            )}
           </div>
         )}
       </div>

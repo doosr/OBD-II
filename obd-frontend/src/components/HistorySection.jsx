@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { FileText, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
 import { getClient, useClients } from '../lib/clients';
+import { fmtKm } from '../lib/pids';
 
 export default function HistorySection({
   diagnostics,
@@ -77,6 +78,7 @@ export default function HistorySection({
                 <th>Client</th>
                 <th>Véhicule</th>
                 <th>VIN</th>
+                <th>Km</th>
                 <th>DTC</th>
                 <th>Source</th>
                 <th>Notes</th>
@@ -103,6 +105,7 @@ export default function HistorySection({
                     </td>
                     <td>{d.make || '—'} {d.model || ''}</td>
                     <td className="mono" style={{ fontSize: '0.75rem' }}>{d.vin || '—'}</td>
+                    <td className="mono" style={{ fontSize: '0.75rem', whiteSpace: 'nowrap' }}>{fmtKm(d.odometer)}</td>
                     <td>
                       <span style={{ color: (d.dtc_codes || []).length > 0 ? 'var(--red)' : 'var(--green)' }}>
                         {dtcCodes}

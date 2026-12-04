@@ -17,7 +17,7 @@ class OBDReader {
 public:
   explicit OBDReader(ELM327& elm);
 
-  // Interroge les PID supportés (0100 / 0120 / 0140) : les PID absents ne sont plus demandés.
+  // Interroge les PID supportés (0100 / 0120 … 01A0) : les PID absents ne sont plus demandés.
   // À appeler après chaque connexion (remet aussi à zéro ce qui a été appris sur la voiture).
   void detectSupportedPids();
   bool isSupported(uint8_t pid) const;
@@ -27,7 +27,7 @@ public:
   void readFast(LiveData& d);
 
   // Groupe lent (toutes les 10 s) : température, batterie (ATRV), MAP, avance, correcteurs,
-  // sonde O2, carburant, huile, air extérieur, rampe. Lu par petites tranches après
+  // sonde O2, carburant, huile, air extérieur, rampe, compteur. Lu par petites tranches après
   // chaque lecture rapide : startSlowSweep() lance un tour, readSlowNext() lit l'élément suivant.
   void startSlowSweep() { _slowNext = 0; }
   bool slowSweepPending() const;
@@ -35,6 +35,10 @@ public:
 
   // Régime seul (010C), pour attendre le démarrage du moteur. NAN si la voiture ne répond pas.
   float readRpm();
+
+  // Compteur kilométrique (01 A6, en km). Norme récente : surtout les voitures de 2019 et
+  // après. NAN si la voiture ne l'annonce pas ou ne répond pas (jamais une estimation).
+  float readOdometer();
 
   // VIN (mode 09 02, tous les calculateurs, puis UDS 22 F190 / KWP 1A 90 en secours).
   // Faux = non lu (vinOut vide).
@@ -56,9 +60,10 @@ private:
   enum MultiPid : int8_t { MULTI_UNKNOWN = -1, MULTI_OFF = 0, MULTI_ON = 1 };
 
   ELM327& _elm;
-  uint8_t _supported[13] = {0};   // bitmap PID 0x01…0x60 (+ marge)
+  static constexpr uint8_t kPidMax = 0xC0;   // dernier PID suivi (pages 00 à A0 : A6 = compteur)
+  uint8_t _supported[kPidMax / 8 + 1] = {0}; // bitmap PID 0x01…kPidMax
   bool    _pidsKnown = false;
-  uint8_t _misses[0x61] = {0};    // échecs consécutifs par PID (liste des PID supportés inconnue)
+  uint8_t _misses[kPidMax + 1] = {0};        // échecs consécutifs par PID (liste des PID supportés inconnue)
   bool    _rpmOk = false;         // moteur tournant (régime > 0) au dernier cycle rapide
   int8_t  _multi = MULTI_UNKNOWN; // requête groupée du groupe rapide (CAN)
   uint8_t _slowNext = 0xFF;       // prochain élément du groupe lent (fin de tour = aucun)

@@ -876,7 +876,7 @@ async function fetchData() {
     // Marque inconnue du backend : décodage du VIN par le boîtier (constructeur, pays, année probable)
     const vd = d.vin_make?`🚗 ${d.vin_make} · ${d.vin_country}${d.vin_year?' · '+d.vin_year+' (probable)':''} — VIN ${d.ecu_vin||d.vin}`:'';
     const vl = d.make&&d.make!=='Inconnu'?`🚗 ${d.make} ${d.model} — ${d.year} — ${d.engine}`:(vd||'Véhicule non configuré → aller dans ⚙ Véhicule');
-    set('veh-label',vl);
+    set('veh-label',vl+(d.odometer!=null?` · ${Math.floor(d.odometer).toLocaleString('fr-FR')} km`:''));
     set('mfr-hint', d.mfr_count>0?`${d.mfr_count} codes P1 spécifiques ${d.make} disponibles`:'Codes SAE universels uniquement');
     set('car-title',d.make&&d.make!=='Inconnu'?`🔧 ${d.make} ${d.model}`:'🔧 OBD-II Dashboard');
     // null = valeur non lue → "—"
@@ -1275,6 +1275,7 @@ String OBDWebServer::_buildJson() {
   j += "\"amb_temp\":"  + jsonNum(l.ambientTemp)     + ",";
   j += "\"oil_temp\":"  + jsonNum(l.oilTemp)         + ",";
   j += "\"frp\":"       + jsonNum(l.fuelRailPres / 100.0f, 1) + ",";   // kPa → bar
+  j += "\"odometer\":"  + jsonNum(l.odometerKm, 1)   + ",";   // km lus dans la voiture (01 A6), null sinon
   j += "\"ff_rpm\":"    + jsonNum(f.rpm)             + ",";
   j += "\"ff_spd\":"    + jsonNum(f.speed)           + ",";
   j += "\"ff_tmp\":"    + jsonNum(f.temp)            + ",";

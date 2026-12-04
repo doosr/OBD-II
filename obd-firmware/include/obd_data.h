@@ -31,6 +31,7 @@ struct LiveData {
   float  oilTemp      = NAN;  // °C       (015C)
   float  ambientTemp  = NAN;  // °C       (0146)
   float  fuelRailPres = NAN;  // kPa      (0123, sinon 0122)
+  float  odometerKm   = NAN;  // km       (01A6 : compteur kilométrique, voitures récentes)
   float  evapPurge    = NAN;  // %
 };
 

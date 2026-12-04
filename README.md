@@ -74,6 +74,7 @@ Projet PlatformIO (Arduino, ESP32).
 | 02 | freeze frame | quand les défauts changent |
 | 06 | autotests des moniteurs (CAN seulement) | au branchement, au premier démarrage du moteur, « Rescanner » |
 | 01 | valeurs en direct | chaque seconde moteur tournant, toutes les 2 s contact mis |
+| 01 PID A6 | **kilométrage** (compteur), surtout sur les voitures de 2019 et après | au branchement, puis toutes les 10 s |
 | 04 | **effacement** des défauts | **seulement** sur demande (« Effacer DTC ») |
 
 Tous les modes sauf le 04 se contentent de **lire** : on peut les utiliser moteur tournant, sans
@@ -172,11 +173,11 @@ serveur et l'application, utilisable sur téléphone comme sur PC.
 
 | Onglet | Contenu |
 |---|---|
-| Vue d'ensemble | état de la voiture, **diagnostic IA**, **autotests mode 06**, éco-conduite, score de santé |
+| Vue d'ensemble | état de la voiture, **kilométrage**, **diagnostic IA**, **autotests mode 06**, éco-conduite, score de santé |
 | Capteurs Live / Graphiques PID | jauges et courbes des valeurs en direct |
 | Codes Défauts | défauts de chaque calculateur, statut, description, « Rescanner » |
 | Moniteurs OBD | moniteurs de préparation (ratés, catalyseur, sondes, EGR, EVAP…) |
-| Historique / Rapports Voitures | diagnostics enregistrés, recherche par nom du client, immatriculation ou VIN, rapport par voiture (avec le client) et pour le parc |
+| Historique / Rapports Voitures | diagnostics enregistrés (avec le kilométrage), recherche par nom du client, immatriculation ou VIN, rapport par voiture (avec le client) et pour le parc |
 | Sélection Véhicule | VIN automatique ou saisi, **client (nom du titulaire de la carte grise, immatriculation)**, marque, modèle, moteur, carburant, boîte, nombre de rapports |
 | Décodeur VIN / Catalogue 98 marques | décodage d'un VIN, catalogue des marques et modèles |
 | Contrôles | mode de connexion du boîtier, effacer, rescanner, redémarrer, simulateur Warsha |
@@ -217,7 +218,7 @@ aucune autre table. Il suit ces règles :
 - le `vin` est celui lu dans la voiture.
 
 Warsha reçoit des **valeurs brutes**, et fait lui-même son analyse. L'IA, le mode 06, le décodage
-VIN du boîtier et l'éco-conduite ne lui sont pas envoyés.
+VIN du boîtier, l'éco-conduite et le kilométrage ne lui sont pas envoyés.
 
 ---
 

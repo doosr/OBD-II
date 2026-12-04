@@ -127,6 +127,7 @@ function buildContext(frame, vehicle) {
       nombre_de_rapports: v.gears || null,
       vin: f.ecu_vin || v.vin || null,
       vin_lu_dans_la_voiture: Boolean(f.ecu_vin),
+      kilometrage_km: f.odometer ?? null,   // compteur lu dans la voiture (01 A6), null si non disponible
       decodage_vin_par_le_boitier: f.vin_make
         ? { constructeur: f.vin_make, pays: f.vin_country || null, annee_probable: f.vin_year }
         : null

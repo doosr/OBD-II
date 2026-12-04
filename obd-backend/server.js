@@ -96,6 +96,13 @@ function numOrNull(...candidates) {
   return null;
 }
 
+// Compteur kilométrique lu dans la voiture par le boîtier (01 A6, surtout voitures de 2019
+// et après). null = non lu ou voiture sans ce PID : jamais une estimation.
+function odometerOrNull(v) {
+  const km = numOrNull(v);
+  return km !== null && km >= 0 && km <= 2e6 ? km : null;
+}
+
 // ─── Normalisation & Enrichissement d'une trame OBD ────────────────────────────
 function normalizeObdFrame(rawBody, source = 'esp32') {
   const payload = (rawBody && rawBody.p_data && typeof rawBody.p_data === 'object')
@@ -166,6 +173,7 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     amb_temp: numOrNull(payload.amb_temp, payload.ambientTemp),
     oil_temp: numOrNull(payload.oil_temp, payload.oilTemp),
     frp: numOrNull(payload.frp, payload.fuelRailPres),
+    odometer: odometerOrNull(payload.odometer),
     ff_rpm: numOrNull(payload.ff_rpm),
     ff_spd: numOrNull(payload.ff_spd),
     ff_tmp: numOrNull(payload.ff_tmp),
@@ -232,6 +240,7 @@ function recordDiagnosticSession(frame, manual = false, notes = '') {
     temp: frame?.temp ?? null,
     volt: frame?.volt ?? null,
     load: frame?.load ?? null,
+    odometer: frame?.odometer ?? null,   // km lus dans la voiture
     dtc_codes: (frame?.dtc || []).map(d => d.code || d),
     dtc_details: frame?.dtc || [],
     dtc_count: (frame?.dtc || []).length,
@@ -1695,6 +1704,12 @@ app.get('/api/reports/vehicle', async (req, res) => {
 
   const aggregatedDtcs = Array.from(dtcMap.values());
   const evaluation = evaluateVehicleChecks(liveSnap, aggregatedDtcs, sessions);
+
+  // Dernier kilométrage lu dans la voiture : en direct, sinon la session la plus récente qui en a un
+  const odoSession = sessions.find(s => s.odometer != null);
+  const odometer = liveSnap && liveSnap.odometer != null
+    ? { km: liveSnap.odometer, readAt: liveSnap.isoTime || liveSnap.created_at }
+    : (odoSession ? { km: odoSession.odometer, readAt: odoSession.created_at } : null);
   const catalogBrand = catalog.getBrandByIdOrName(baseMake);
 
   const report = {
@@ -1717,6 +1732,7 @@ app.get('/api/reports/vehicle', async (req, res) => {
       protocols: liveSnap?.proto || liveSnap?.protocol || vinDecoded?.obdProfile?.protocols || catalogBrand?.protocols || 'ISO 15765-4 CAN'
     },
     vinDetails: vinDecoded,
+    odometer,
     health: evaluation,
     telemetrySnapshot: liveSnap ? {
       capturedAt: liveSnap.isoTime || liveSnap.created_at,

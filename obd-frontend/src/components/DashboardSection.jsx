@@ -4,7 +4,7 @@ import HealthScoreCard from './HealthScoreCard';
 import EcoDriveCard from './EcoDriveCard';
 import AiDiagnosisCard from './AiDiagnosisCard';
 import Mode06Card from './Mode06Card';
-import { fmtNum, hasNum } from '../lib/pids';
+import { fmtKm, fmtNum, hasNum } from '../lib/pids';
 
 export default function DashboardSection({
   liveData, streamData, onOpenActiveReport, onOpenCharts, aiState, setAiState, notify
@@ -106,6 +106,17 @@ export default function DashboardSection({
             {fmtNum(liveData?.load)} <small style={{ fontSize: '0.6em' }}>%</small>
           </div>
           <div className="stat-sub">Charge moteur</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-label">Kilométrage</div>
+          <div className="stat-value">
+            {fmtKm(liveData?.odometer)} <small style={{ fontSize: '0.6em' }}>km</small>
+          </div>
+          <div className="stat-sub">
+            {hasNum(liveData?.odometer)
+              ? 'Compteur lu dans la voiture'
+              : liveData?.obd_ready ? 'Non disponible sur cette voiture' : 'En attente de la voiture'}
+          </div>
         </div>
         <div className="stat-card">
           <div className="stat-label">DTC Actifs</div>

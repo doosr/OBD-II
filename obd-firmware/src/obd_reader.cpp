@@ -48,7 +48,7 @@ static void decodeFast(uint8_t pid, const uint8_t* b, LiveData& d) {
 // Éléments qui ne sont pas un PID unique
 static const uint8_t SLOW_VOLT = 0xF0;   // ATRV
 static const uint8_t SLOW_RAIL = 0xF1;   // PID 23, sinon 22
-static const uint8_t kSlow[] = {0x05, SLOW_VOLT, 0x0B, 0x0E, 0x06, 0x07, 0x14, 0x2F, 0x5C, 0x46, SLOW_RAIL};
+static const uint8_t kSlow[] = {0x05, SLOW_VOLT, 0x0B, 0x0E, 0x06, 0x07, 0x14, 0x2F, 0x5C, 0x46, SLOW_RAIL, 0xA6};
 static const uint8_t kSlowCount = sizeof(kSlow);
 
 OBDReader::OBDReader(ELM327& elm) : _elm(elm) {}
@@ -56,7 +56,7 @@ OBDReader::OBDReader(ELM327& elm) : _elm(elm) {}
 // ─── PID supportés ───────────────────────────────────────────
 bool OBDReader::isSupported(uint8_t pid) const {
   if (!_pidsKnown) return true;          // inconnu : on tente tout (comportement d'origine)
-  if (pid == 0 || pid > 0x60) return true;
+  if (pid == 0 || pid > kPidMax) return true;
   return (_supported[pid >> 3] >> (pid & 7)) & 1;
 }
 
@@ -69,8 +69,8 @@ void OBDReader::detectSupportedPids() {
   _slowNext = kSlowCount;
 
   // Chaque réponse 41 XX A B C D indique les 32 PID suivants ; on fusionne tous les calculateurs
-  for (uint8_t base = 0x00; base <= 0x40; base += 0x20) {
-    if (base != 0 && !isSupported(base)) break;   // PID 20 / 40 = "page suivante disponible"
+  for (uint8_t base = 0x00; base <= 0xA0; base += 0x20) {
+    if (base != 0 && !isSupported(base)) break;   // PID 20, 40… A0 = "page suivante disponible"
     char cmd[6];
     snprintf(cmd, sizeof(cmd), "01%02X", base);
     auto msgs = _elm.query(cmd, base == 0 ? 4000 : 1500);
@@ -81,7 +81,7 @@ void OBDReader::detectSupportedPids() {
       for (int bit = 0; bit < 32; bit++) {
         if ((m.data[2 + bit / 8] >> (7 - (bit % 8))) & 1) {
           uint8_t pid = base + 1 + bit;
-          if (pid <= 0x60) _supported[pid >> 3] |= (1 << (pid & 7));
+          if (pid <= kPidMax) _supported[pid >> 3] |= (1 << (pid & 7));
         }
       }
     }
@@ -101,15 +101,15 @@ void OBDReader::detectSupportedPids() {
 
   if (_pidsKnown) {
     Serial.print("[PID] Supportés :");
-    for (int p = 1; p <= 0x60; p++) if (isSupported(p)) Serial.printf(" %02X", p);
+    for (int p = 1; p <= kPidMax; p++) if (isSupported(p)) Serial.printf(" %02X", p);
     Serial.println();
     // PID que le boîtier lit et que la voiture n'annonce pas : envoyés à null, jamais demandés
     static const uint8_t kUsed[] = {0x0C, 0x0D, 0x11, 0x04, 0x10, 0x05, 0x0B, 0x0E, 0x06, 0x07,
-                                    0x14, 0x2F, 0x5C, 0x46, 0x23, 0x22};
+                                    0x14, 0x2F, 0x5C, 0x46, 0x23, 0x22, 0xA6};
     Serial.print("[PID] Non supportés parmi ceux du boîtier :");
     int missing = 0;
     for (uint8_t p : kUsed) if (!isSupported(p)) { Serial.printf(" %02X", p); missing++; }
-    Serial.println(missing ? "  (rampe : 22 ou 23 suffit)" : " aucun");
+    Serial.println(missing ? "  (rampe : 22 ou 23 suffit ; A6 = compteur km, voitures récentes)" : " aucun");
   } else {
     Serial.println("[PID] Liste des PID supportés indisponible — interrogation de tous les PID");
   }
@@ -125,13 +125,13 @@ bool OBDReader::_pid(uint8_t pid, uint8_t* out, int n, int timeout_ms) {
 
 bool OBDReader::_wanted(uint8_t pid) const {
   if (!isSupported(pid)) return false;
-  return _pidsKnown || pid > 0x60 || _misses[pid] < MISS_LIMIT;
+  return _pidsKnown || pid > kPidMax || _misses[pid] < MISS_LIMIT;
 }
 
 // À n'appeler que moteur tournant (régime > 0) : une voiture qui ne répond plus du
 // tout, ou un calculateur qui se tait moteur arrêté, ne doit pas faire oublier ses PID.
 void OBDReader::_noteMiss(uint8_t pid) {
-  if (_pidsKnown || pid > 0x60 || _misses[pid] >= MISS_LIMIT) return;
+  if (_pidsKnown || pid > kPidMax || _misses[pid] >= MISS_LIMIT) return;
   if (++_misses[pid] == MISS_LIMIT) {
     Serial.printf("[PID] %02X ne répond pas — plus demandé jusqu'à la prochaine connexion\n", pid);
   }
@@ -230,6 +230,14 @@ float OBDReader::readRpm() {
   return NAN;
 }
 
+// 41 A6 A B C D → (A·2²⁴ + B·2¹⁶ + C·2⁸ + D) / 10 km
+float OBDReader::readOdometer() {
+  uint8_t b[4];
+  if (!_pid(0xA6, b, 4)) return NAN;
+  const uint32_t raw = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | b[3];
+  return raw <= 20000000UL ? raw / 10.0f : NAN;   // plus de 2 millions de km : réponse incohérente
+}
+
 // ─── Groupe lent ─────────────────────────────────────────────
 bool OBDReader::slowSweepPending() const {
   return _slowNext < kSlowCount;
@@ -244,6 +252,15 @@ void OBDReader::readSlowNext(LiveData& d) {
 // Renvoie true si une requête a été envoyée à la voiture (false = élément sauté)
 bool OBDReader::_readSlowItem(uint8_t item, LiveData& d) {
   uint8_t b[2];
+
+  if (item == 0xA6) {
+    d.odometerKm = NAN;
+    if (!_wanted(0xA6)) return false;
+    d.odometerKm = readOdometer();
+    if (!isnan(d.odometerKm)) _misses[0xA6] = 0;
+    else if (_rpmOk) _noteMiss(0xA6);
+    return true;
+  }
 
   if (item == SLOW_VOLT) {
     // Batterie : ATRV (mesure de l'adaptateur sur la broche 16). < 6 V = non lue.

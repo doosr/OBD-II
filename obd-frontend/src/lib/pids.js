@@ -31,6 +31,11 @@ export function fmtNum(value, decimals = 0) {
   return hasNum(value) ? Number(value).toFixed(decimals) : '—';
 }
 
+// Kilométrage lu dans la voiture (km entiers, comme le compteur) : « 123 456 », ou « — »
+export function fmtKm(value) {
+  return hasNum(value) ? Math.floor(Number(value)).toLocaleString('fr-FR') : '—';
+}
+
 export function formatPid(key, value) {
   if (value === undefined || value === null || Number.isNaN(Number(value))) return '—';
   const def = PID_BY_KEY[key];

@@ -145,7 +145,9 @@ static unsigned long pushToWarsha(bool carAnswers) {
 static void startEngineSession() {
   Serial.println("[MOTEUR] ✓ Moteur tournant — lecture et envoi Warsha chaque seconde");
   state.engineRunning = true;
-  state.live = LiveData();     // aucune valeur d'un arrêt précédent
+  const float odometer = state.live.odometerKm;
+  state.live = LiveData();     // aucune valeur d'un arrêt précédent…
+  state.live.odometerKm = odometer;   // …sauf le compteur, lu voiture arrêtée (relu par le groupe lent)
   rpmMissing = 0;
   lastFast = 0;                // première lecture rapide tout de suite
   lastPushAt = 0;
@@ -261,6 +263,10 @@ static void onObdConnected() {
   vinTries = 1;
   lastVinTry = millis();
   if (reader.readVIN(state.ecuVin)) applyEcuVin();
+  // Compteur kilométrique dès le premier envoi à l'application (puis relu toutes les 10 s)
+  state.live.odometerKm = reader.readOdometer();
+  if (isnan(state.live.odometerKm)) Serial.println("[KM] Compteur non disponible (01 A6 : voitures récentes)");
+  else                              Serial.printf("[KM] ✓ Compteur : %.1f km\n", state.live.odometerKm);
   runDiagnosticScan("Connexion", true);
   if (!state.obdReady) return;
   lastDtcScan = millis();
@@ -415,9 +421,10 @@ static void logAllValues(const char* when) {
     if (codes.length()) codes += ", ";
     codes += c;
   }
-  Serial.printf("[LECTURE %s] défauts : %s · voyant moteur : %s · VIN : %s\n", when,
+  Serial.printf("[LECTURE %s] défauts : %s · voyant moteur : %s · VIN : %s · compteur : %s\n", when,
                 codes.length() ? codes.c_str() : "aucun", state.milOn ? "allumé" : "éteint",
-                state.ecuVin.length() == 17 ? state.ecuVin.c_str() : "non lu");
+                state.ecuVin.length() == 17 ? state.ecuVin.c_str() : "non lu",
+                v2s(l.odometerKm, 1, " km").c_str());
 }
 
 // ─── Contact mis, moteur arrêté : lecture sans envoi Warsha ──

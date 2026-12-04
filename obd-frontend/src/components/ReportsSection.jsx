@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Copy, Download, FileText, Printer, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../api';
-import { fmtNum, hasNum } from '../lib/pids';
+import { fmtKm, fmtNum, hasNum } from '../lib/pids';
 import { getClient, useClients } from '../lib/clients';
 
 function DetailRows({ pairs }) {
@@ -17,6 +17,13 @@ function DetailRows({ pairs }) {
         ))}
     </div>
   );
+}
+
+// Kilométrage lu dans la voiture, avec la date du relevé : « 123 456 km (relevé le 04/12/2026) »
+function odometerText(o) {
+  if (!o || !hasNum(o.km)) return '';
+  const d = o.readAt ? new Date(o.readAt) : null;
+  return `${fmtKm(o.km)} km${d && !Number.isNaN(d.getTime()) ? ` (relevé le ${d.toLocaleDateString('fr-FR')})` : ''}`;
 }
 
 export default function ReportsSection({ reportTarget, lastVinData, onReportSelected, notify }) {
@@ -111,6 +118,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
     const v = report.vehicle || {};
     const h = report.health || {};
     const c = getClient(clients, v.vin);
+    const odoText = odometerText(report.odometer);
     const dtcLine = (report.dtcs || []).length
       ? report.dtcs.map((d) => `- ${d.code}: ${d.desc}`).join('\n')
       : '- Aucun code défaut';
@@ -118,6 +126,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
       `RAPPORT ATELIER INOVARIA OBD II (${report.reportId})`,
       `Véhicule : ${v.make || ''} ${v.model || ''} ${v.year || ''}`.trim(),
       `VIN : ${v.vin || 'N/A'}`,
+      odoText ? `Kilométrage : ${odoText}` : '',
       c ? `Client : ${[c.name, c.plate].filter(Boolean).join(' — ')}` : '',
       `Motorisation : ${v.engine || 'N/A'} (${v.fuel || 'N/A'})`,
       `Indice Santé : ${h.score}/100 — ${h.verdict?.label || ''}`,
@@ -312,6 +321,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
                 ['Marque / Modèle', `${v.make || '—'} ${v.model || ''}`.trim()],
                 ['Année / Origine', [v.year, v.country].filter(Boolean).join(' • ')],
                 ['Numéro de Châssis (VIN)', v.vin || 'Non renseigné', true],
+                ['Kilométrage (lu dans la voiture)', odometerText(report?.odometer)],
                 ['Client (carte grise)', client?.name],
                 ['Immatriculation', client?.plate],
                 ['Motorisation', v.engine || 'Standard']

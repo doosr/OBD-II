@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, FileText, Save } from 'lucide-react';
+import { Check, FileText, Save, UserRound } from 'lucide-react';
 import { apiFetch } from '../api';
+import { getClient, saveClient, useClients } from '../lib/clients';
 
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
 
@@ -56,6 +57,25 @@ export default function VehicleSection({
   useEffect(() => {
     if (activeVin) setVinInput(activeVin);
   }, [activeVin]);
+
+  // Client de cette voiture (carte grise) : gardé sur cet appareil seulement, relié au VIN
+  const clients = useClients();
+  const client = getClient(clients, activeVin);
+  const [clientName, setClientName] = useState('');
+  const [clientPlate, setClientPlate] = useState('');
+
+  useEffect(() => {
+    setClientName(client?.name || '');
+    setClientPlate(client?.plate || '');
+  }, [activeVin, client?.name, client?.plate]);
+
+  function handleSaveClient() {
+    if (!saveClient(activeVin, { name: clientName, plate: clientPlate })) {
+      notify('Client non enregistré : stockage du navigateur indisponible (navigation privée ?)', 'error');
+      return;
+    }
+    notify(clientName.trim() || clientPlate.trim() ? 'Client enregistré sur cet appareil ✓' : 'Client effacé', 'ok');
+  }
 
   async function changeVinMode(mode) {
     setVinBusy(true);
@@ -193,6 +213,48 @@ export default function VehicleSection({
               {vinInput.replace(/[\s-]/g, '').length}/17
               {ecuVin && ecuVin !== activeVin ? <> · lu par le boîtier : <span className="mono">{ecuVin}</span> (ignoré)</> : null}
             </span>
+          </div>
+        )}
+      </div>
+
+      <div style={{ marginBottom: 16 }}>
+        <label className="field-label">
+          <UserRound size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+          Client (carte grise)
+        </label>
+        {activeVin ? (
+          <>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              <input
+                className="field-control"
+                style={{ maxWidth: 260 }}
+                maxLength={80}
+                value={clientName}
+                onChange={(e) => setClientName(e.target.value)}
+                placeholder="Nom du titulaire"
+              />
+              <input
+                className="field-control mono"
+                style={{ maxWidth: 180 }}
+                maxLength={20}
+                value={clientPlate}
+                onChange={(e) => setClientPlate(e.target.value.toUpperCase())}
+                onKeyDown={(e) => e.key === 'Enter' && handleSaveClient()}
+                placeholder="Immatriculation"
+              />
+              <button className="action-btn" onClick={handleSaveClient}>
+                <Save size={15} /> Enregistrer le client
+              </button>
+            </div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text3)', marginTop: 6 }}>
+              Relié au VIN <span className="mono">{activeVin}</span>. Gardé seulement sur cet appareil
+              (téléphone ou PC) : jamais envoyé au serveur, à Warsha ni à l&apos;IA.
+            </div>
+          </>
+        ) : (
+          <div style={{ fontSize: '0.82rem', color: 'var(--text2)' }}>
+            Il faut d&apos;abord le VIN de la voiture : lu par le boîtier, ou tapé en « Saisie dans
+            l&apos;application » (case E de la carte grise).
           </div>
         )}
       </div>

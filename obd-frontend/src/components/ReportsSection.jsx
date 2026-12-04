@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Copy, Download, FileText, Printer, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../api';
 import { fmtNum, hasNum } from '../lib/pids';
+import { getClient, useClients } from '../lib/clients';
 
 function DetailRows({ pairs }) {
   return (
@@ -24,6 +25,8 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(false);
   const [techNotes, setTechNotes] = useState('');
+  // Client (carte grise) gardé sur cet appareil, relié au VIN
+  const clients = useClients();
 
   async function loadFleet() {
     try {
@@ -107,6 +110,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
     if (!report) return;
     const v = report.vehicle || {};
     const h = report.health || {};
+    const c = getClient(clients, v.vin);
     const dtcLine = (report.dtcs || []).length
       ? report.dtcs.map((d) => `- ${d.code}: ${d.desc}`).join('\n')
       : '- Aucun code défaut';
@@ -114,6 +118,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
       `RAPPORT ATELIER INOVARIA OBD II (${report.reportId})`,
       `Véhicule : ${v.make || ''} ${v.model || ''} ${v.year || ''}`.trim(),
       `VIN : ${v.vin || 'N/A'}`,
+      c ? `Client : ${[c.name, c.plate].filter(Boolean).join(' — ')}` : '',
       `Motorisation : ${v.engine || 'N/A'} (${v.fuel || 'N/A'})`,
       `Indice Santé : ${h.score}/100 — ${h.verdict?.label || ''}`,
       `Codes Défauts :\n${dtcLine}`,
@@ -126,7 +131,8 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
 
   function exportJson() {
     if (!report) return;
-    const payload = { ...report, technicianNotes: techNotes };
+    const c = getClient(clients, report.vehicle?.vin);
+    const payload = { ...report, ...(c ? { client: { name: c.name, plate: c.plate } } : {}), technicianNotes: techNotes };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     const safeName = `${report.vehicle?.make || 'vehicule'}_${report.vehicle?.vin || 'rapport'}`.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -138,6 +144,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
   }
 
   const v = report?.vehicle || {};
+  const client = getClient(clients, v.vin);
   const h = report?.health || { score: 100, verdict: { code: 'ok', label: 'CONFORME', summary: '' }, checks: [] };
   const t = report?.telemetrySnapshot;
   const dtcs = report?.dtcs || [];
@@ -185,6 +192,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
                 report &&
                 ((f.vin && report.vehicle?.vin === f.vin) ||
                   (!f.vin && report.vehicle?.make === f.make && report.vehicle?.model === f.model));
+              const fc = getClient(clients, f.vin);
               return (
                 <div
                   key={f.key}
@@ -209,6 +217,11 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
                   <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--cyan)' }}>
                     {f.vin || 'VIN non renseigné'}
                   </div>
+                  {fc && (
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text)' }}>
+                      👤 {[fc.name, fc.plate].filter(Boolean).join(' · ')}
+                    </div>
+                  )}
                   <div style={{ fontSize: '0.75rem', color: 'var(--text2)' }}>
                     {[f.year, f.engine].filter(Boolean).join(' • ') || 'Configuration standard'}
                   </div>
@@ -265,6 +278,12 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
                 VIN : <span className="mono" style={{ color: 'var(--cyan)' }}>{v.vin || 'Non renseigné'}</span> • Généré le{' '}
                 {new Date(report.generatedAt).toLocaleString('fr-FR')}
               </div>
+              {client && (
+                <div style={{ fontSize: '0.82rem', color: 'var(--text2)', marginTop: 2 }}>
+                  Client : <strong>{client.name || '—'}</strong>
+                  {client.plate ? <> • Immatriculation : <span className="mono">{client.plate}</span></> : null}
+                </div>
+              )}
             </div>
 
             <div className="score-ring-box">
@@ -293,6 +312,8 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
                 ['Marque / Modèle', `${v.make || '—'} ${v.model || ''}`.trim()],
                 ['Année / Origine', [v.year, v.country].filter(Boolean).join(' • ')],
                 ['Numéro de Châssis (VIN)', v.vin || 'Non renseigné', true],
+                ['Client (carte grise)', client?.name],
+                ['Immatriculation', client?.plate],
                 ['Motorisation', v.engine || 'Standard']
               ]}
             />

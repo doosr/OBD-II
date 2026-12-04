@@ -176,8 +176,8 @@ serveur et l'application, utilisable sur téléphone comme sur PC.
 | Capteurs Live / Graphiques PID | jauges et courbes des valeurs en direct |
 | Codes Défauts | défauts de chaque calculateur, statut, description, « Rescanner » |
 | Moniteurs OBD | moniteurs de préparation (ratés, catalyseur, sondes, EGR, EVAP…) |
-| Historique / Rapports Voitures | diagnostics enregistrés, rapport par voiture et pour le parc |
-| Sélection Véhicule | VIN automatique ou saisi, marque, modèle, moteur, carburant, boîte, nombre de rapports |
+| Historique / Rapports Voitures | diagnostics enregistrés, recherche par nom du client, immatriculation ou VIN, rapport par voiture (avec le client) et pour le parc |
+| Sélection Véhicule | VIN automatique ou saisi, **client (nom du titulaire de la carte grise, immatriculation)**, marque, modèle, moteur, carburant, boîte, nombre de rapports |
 | Décodeur VIN / Catalogue 98 marques | décodage d'un VIN, catalogue des marques et modèles |
 | Contrôles | mode de connexion du boîtier, effacer, rescanner, redémarrer, simulateur Warsha |
 
@@ -320,6 +320,11 @@ Débranchez et rebranchez plutôt **contact coupé**.
   Environment.
 - Les commandes qui agissent sur la voiture (effacer, redémarrer, véhicule) demandent le mot de passe
   atelier, dans l'application comme sur la page locale.
+- Le nom du client et l'immatriculation sont des données personnelles : ils sont gardés **seulement
+  dans le navigateur de l'appareil de l'atelier** (téléphone ou PC), reliés au VIN, et ne sont
+  jamais envoyés au serveur, à Warsha ni à l'IA. L'application sur Render est publique, et son
+  fichier de données repart à zéro à chaque redémarrage du service gratuit. Chaque appareil a donc
+  sa propre liste de clients.
 - Ne jamais faire tourner le simulateur Warsha en même temps que le boîtier s'ils utilisent le même
   secret d'appareil.
 

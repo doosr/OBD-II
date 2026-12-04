@@ -65,6 +65,7 @@ unsigned long lastVinTry    = 0;
 bool          bodyLogged    = false;  // premier corps du trajet affiché sur le port série
 bool          ntpStarted    = false;
 bool          dtcChanged    = false;  // force un envoi immédiat au backend
+bool          mode06OnStart = false;  // branché contact mis : mode 06 relu au premier démarrage
 Preferences   prefs;                  // mémoire permanente (mode de connexion choisi)
 int           pendingMode   = -1;     // changement de mode demandé par le site
 
@@ -264,6 +265,7 @@ static void onObdConnected() {
   if (!state.obdReady) return;
   lastDtcScan = millis();
   finishDiagnostic();
+  mode06OnStart = true;   // annulé si le moteur tourne déjà (checkEngineAfterConnect)
   if (state.dtcDetails.empty()) {
     history.record(state, "Connexion — " + uptimeStamp());
   }
@@ -276,6 +278,7 @@ static void checkEngineAfterConnect() {
   const float rpm = reader.readRpm();
   state.live.rpm = rpm;
   if (rpm > 0) {
+    mode06OnStart = false;   // mode 06 déjà lu moteur tournant
     startEngineSession();
   } else {
     Serial.printf("[MOTEUR] Contact mis, moteur arrêté (régime %s) — attente du démarrage\n",
@@ -428,6 +431,14 @@ static void runIdleRead() {
   reader.readFast(state.live);
   const float rpm = state.live.rpm;
   if (rpm > 0) {
+    // Premier démarrage après un branchement contact mis : autotests relus moteur
+    // tournant, avant le premier envoi Warsha (retardé de quelques secondes, sans trou
+    // au milieu du trajet). Une seule fois par contact : pas à chaque redémarrage du Stop & Start.
+    if (mode06OnStart) {
+      mode06OnStart = false;
+      Serial.println("[MODE 06] Moteur démarré — relecture des autotests");
+      finishDiagnostic();
+    }
     startEngineSession();
   } else if (isnan(rpm)) {
     if (++idleMisses >= 2) onObdLost();

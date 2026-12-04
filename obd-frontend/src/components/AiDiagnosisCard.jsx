@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Bot, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../api';
 
-// Diagnostic IA (Claude) : lancé par le backend quand le boîtier a fini son diagnostic
+// Diagnostic IA (Groq) : lancé par le backend quand le boîtier a fini son diagnostic
 // complet (branchement du câble, rescan), ou à la demande. Voir obd-backend/ai_diagnosis.js.
 const GRAVITY = {
   aucun_probleme: { text: 'Aucun problème', cls: 'ok', color: 'var(--green)' },
@@ -36,7 +36,7 @@ export default function AiDiagnosisCard({ aiState, setAiState, notify }) {
     setBusy(true);
     try {
       await apiFetch('/api/ai/diagnose', { method: 'POST', body: '{}' });
-      notify('Analyse IA lancée — résultat dans moins d’une minute', 'ok');
+      notify('Analyse IA lancée — résultat dans quelques secondes', 'ok');
     } catch (e) {
       notify(e.message || 'Analyse IA impossible', 'error');
     } finally {
@@ -55,9 +55,9 @@ export default function AiDiagnosisCard({ aiState, setAiState, notify }) {
 
   let status = null;
   if (!aiState) status = 'Connexion au serveur…';
-  else if (!ai.configured) status = 'Analyse IA désactivée : ajoutez la clé ANTHROPIC_API_KEY dans Render › Environment, puis redéployez.';
+  else if (!ai.configured) status = 'Analyse IA désactivée : ajoutez la clé GROQ_API_KEY dans Render › Environment, puis redéployez.';
   else if (ai.status === 'waiting') status = 'Diagnostic du boîtier reçu — analyse IA dans quelques secondes…';
-  else if (ai.status === 'running') status = 'Analyse IA en cours (30 à 90 secondes)…';
+  else if (ai.status === 'running') status = 'Analyse IA en cours (quelques secondes)…';
   else if (ai.status === 'error') status = `⚠ ${ai.error}`;
   else if (!r) status = 'Branchez le câble et mettez le contact : l’analyse se lance toute seule après le diagnostic du boîtier.';
 

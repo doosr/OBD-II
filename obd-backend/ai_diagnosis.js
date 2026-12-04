@@ -1,22 +1,25 @@
 'use strict';
 
 // ═══════════════════════════════════════════════════════════════
-//  ai_diagnosis.js — Analyse IA du diagnostic (Claude, API Anthropic)
+//  ai_diagnosis.js — Analyse IA du diagnostic (Groq, API compatible OpenAI)
 //
 //  Quand le boîtier a fini son diagnostic complet (branchement du câble, rescan), le
-//  backend envoie à Claude : véhicule, VIN, codes défaut, freeze frame, moniteurs, valeurs
-//  actuelles et autotests du mode 06. Claude renvoie un diagnostic structuré : gravité,
+//  backend envoie à l'IA : véhicule, VIN, codes défaut, freeze frame, moniteurs, valeurs
+//  actuelles et autotests du mode 06. L'IA renvoie un diagnostic structuré : gravité,
 //  causes probables classées, vérifications à faire, pièces, conseils.
 //
-//  Clé : ANTHROPIC_API_KEY dans les variables d'environnement (Render > Environment).
+//  Clé : GROQ_API_KEY dans les variables d'environnement (Render > Environment).
+//  Modèle : GROQ_MODEL (par défaut openai/gpt-oss-120b).
 //  Sans clé, l'analyse est désactivée et rien n'est envoyé.
-//  Coût : une analyse par voiture et par état (mêmes défauts = résultat gardé), plafonnée
-//  à AI_MAX_PER_HOUR / AI_MAX_PER_DAY analyses automatiques.
+//  Coût / quota : une analyse par voiture et par état (mêmes défauts = résultat gardé),
+//  plafonnée à AI_MAX_PER_HOUR / AI_MAX_PER_DAY analyses automatiques.
 // ═══════════════════════════════════════════════════════════════
 
-const { Anthropic } = require('@anthropic-ai/sdk');
-
-const MODEL = 'claude-opus-5-5';
+const API_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+const TIMEOUT_MS = 90000;
+const MAX_OUTPUT_TOKENS = Number(process.env.AI_MAX_OUTPUT_TOKENS || 4096);   // raisonnement + réponse
+const EFFORT = ['low', 'medium', 'high'].includes(process.env.AI_REASONING_EFFORT) ? process.env.AI_REASONING_EFFORT : 'medium';
 const MAX_PER_HOUR = Number(process.env.AI_MAX_PER_HOUR || 10);
 const MAX_PER_DAY = Number(process.env.AI_MAX_PER_DAY || 30);
 const SETTLE_MS = 8000;      // même état pendant 8 s : VIN décodé, véhicule renvoyé au boîtier
@@ -26,7 +29,7 @@ const SYSTEM = `Tu es un diagnosticien automobile expérimenté qui assiste un m
 
 Croise ces données pour classer les causes probables, de la plus à la moins probable, en tenant compte de la marque, du modèle, du moteur et du carburant. Pour chaque cause, donne des vérifications concrètes à faire à l'atelier (quoi mesurer, avec quel outil, quelle valeur attendre) et les pièces concernées.
 
-Une valeur null n'a pas été lue : ne la suppose pas ; si elle compte pour conclure, cite-la dans donnees_a_verifier. Un test du mode 06 hors limites est un indice fort, même sans code défaut. Les valeurs actuelles peuvent être lues contact mis moteur arrêté (régime 0) : tiens-en compte. Sans défaut ni anomalie, dis-le simplement et indique ce qui mérite d'être surveillé.
+Ne cite que les chiffres présents dans les données ; pour une valeur de référence (résistance, pression…), dis qu'elle est à confirmer dans la documentation constructeur. Un ralenti de 650 à 900 tr/min est normal. Écris les pièces en clair (« Bobine d'allumage cylindre 1 »). Une valeur null n'a pas été lue : ne la suppose pas ; si elle compte pour conclure, cite-la dans donnees_a_verifier. Un test du mode 06 hors limites est un indice fort, même sans code défaut. Les valeurs actuelles peuvent être lues contact mis moteur arrêté (régime 0) : tiens-en compte. Sans défaut ni anomalie, dis-le simplement et indique ce qui mérite d'être surveillé.
 
 Réponds en français, de façon concise et directe : le mécanicien lit sur un téléphone.`;
 
@@ -59,7 +62,6 @@ const SCHEMA = {
   }
 };
 
-let client = null;
 let hooks = { store: null, save: () => {}, broadcast: () => {}, vehicle: () => ({}), busy: () => false };
 
 const state = {
@@ -73,8 +75,7 @@ const state = {
 };
 
 function configured() {
-  // ANTHROPIC_API_KEY (Render) ; AI_DIAGNOSIS=on pour un PC connecté par « ant auth login »
-  return Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || process.env.AI_DIAGNOSIS === 'on');
+  return Boolean(process.env.GROQ_API_KEY);
 }
 
 function autoEnabled() {
@@ -110,7 +111,7 @@ function testLine(t) {
   return `${t.monitor} — ${t.test} : ${t.value}${u} (limites ${t.min} à ${t.max})`;
 }
 
-// Données envoyées à Claude. null = non lu par le boîtier.
+// Données envoyées à l'IA. null = non lu par le boîtier.
 function buildContext(frame, vehicle) {
   const f = frame || {};
   const v = vehicle || {};
@@ -153,15 +154,16 @@ function buildContext(frame, vehicle) {
       moteur_tournant: f.engine_running,
       regime_tr_min: f.rpm, vitesse_km_h: f.speed, temp_eau_c: f.temp, temp_huile_c: f.oil_temp,
       charge_pct: f.load, papillon_pct: f.tps, debit_air_g_s: f.maf, pression_admission_kpa: f.map,
-      avance_deg: f.ign, correction_courte_pct: f.stft, correction_longue_pct: f.ltft,
-      sonde_o2_v: f.o2, batterie_v: f.volt, carburant_pct: f.fuel_level, air_exterieur_c: f.amb_temp,
+      avance_deg: f.ign, correction_carburant_court_terme_pct: f.stft, correction_carburant_long_terme_pct: f.ltft,
+      sonde_o2_v: f.o2, batterie_v: f.volt, niveau_reservoir_pct: f.fuel_level, air_exterieur_c: f.amb_temp,
       pression_rampe_bar: f.frp
     },
     mode06: m06.length
       ? {
           tests_lus: m06.length,
           hors_limites: m06.filter((t) => !t.pass).map(testLine),
-          dans_les_limites: m06.filter((t) => t.pass).map(testLine)
+          // tests bons : 24 au plus, pour rester sous la limite de jetons par minute de Groq
+          dans_les_limites: m06.filter((t) => t.pass).slice(0, 24).map(testLine)
         }
       : 'non lu (voiture non CAN, ou autotests non disponibles)'
   };
@@ -187,19 +189,104 @@ function remember(result) {
   hooks.save();
 }
 
+class GroqError extends Error {
+  constructor(status, body) {
+    const e = (body && body.error) || {};
+    super(e.message || `HTTP ${status}`);
+    this.status = status;
+    this.code = e.code || '';
+  }
+}
+
 function errorText(err) {
-  if (err instanceof Anthropic.AuthenticationError) return 'Clé API Anthropic invalide (ANTHROPIC_API_KEY)';
-  if (err instanceof Anthropic.PermissionDeniedError) return 'Clé API sans accès à ce modèle';
-  if (err instanceof Anthropic.RateLimitError) return 'Trop de demandes à l’IA : réessayez dans une minute';
-  if (err instanceof Anthropic.BadRequestError) return `Requête refusée par l’API : ${err.message}`;
-  if (err instanceof Anthropic.APIConnectionError) return 'Serveur IA injoignable (réseau)';
-  if (err instanceof Anthropic.APIError) return `Erreur de l’API (${err.status}) : ${err.message}`;
+  if (err instanceof GroqError) {
+    if (err.status === 401) return 'Clé API Groq invalide (GROQ_API_KEY)';
+    if (err.status === 403) return 'Clé API Groq sans accès à ce modèle';
+    if (err.status === 404) return `Modèle inconnu chez Groq : ${MODEL} (GROQ_MODEL)`;
+    if (err.status === 413) return 'Demande trop longue pour la limite Groq (jetons par minute) : réessayez dans une minute';
+    if (err.status === 429) return 'Quota Groq atteint : réessayez dans une minute';
+    if (err.status === 400) return `Requête refusée par Groq : ${err.message}`;
+    if (err.status >= 500) return `Groq indisponible (${err.status}) : réessayez plus tard`;
+    return `Erreur Groq (${err.status}) : ${err.message}`;
+  }
   return err && err.message ? err.message : String(err);
+}
+
+// Un appel à l'API Chat Completions de Groq. responseFormat : json_schema strict, ou json_object.
+async function callGroq(messages, responseFormat) {
+  const body = {
+    model: MODEL,
+    messages,
+    temperature: 0.2,
+    max_completion_tokens: MAX_OUTPUT_TOKENS,
+    response_format: responseFormat,
+    // gpt-oss raisonne avant de répondre (AI_REASONING_EFFORT : low, medium, high)
+    ...(/^openai\/gpt-oss/.test(MODEL) ? { reasoning_effort: EFFORT } : {})
+  };
+  let res;
+  try {
+    res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS)
+    });
+  } catch (err) {
+    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) throw new Error('L’IA n’a pas répondu à temps');
+    throw new Error('Serveur IA injoignable (réseau)');
+  }
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw new GroqError(res.status, json);
+  if (!json || !Array.isArray(json.choices) || !json.choices[0]) throw new Error('Réponse de l’IA illisible');
+  return json;
+}
+
+// Demande le diagnostic : sortie structurée stricte (schéma imposé). Si le modèle ne la gère
+// pas, ou si sa réponse sort du schéma (erreur 400), nouvel essai en mode JSON simple.
+async function requestDiagnosis(context) {
+  const user = { role: 'user', content: `Données lues par le boîtier (JSON) :\n${JSON.stringify(context, null, 1)}` };
+  try {
+    return await callGroq(
+      [{ role: 'system', content: SYSTEM }, user],
+      { type: 'json_schema', json_schema: { name: 'diagnostic', strict: true, schema: SCHEMA } }
+    );
+  } catch (err) {
+    if (!(err instanceof GroqError) || err.status !== 400) throw err;
+    console.warn(`[IA] Sortie structurée refusée (${err.code || err.message}) : nouvel essai en mode JSON simple`);
+    const system = `${SYSTEM}\n\nRéponds uniquement par un objet JSON conforme à ce schéma JSON :\n${JSON.stringify(SCHEMA)}`;
+    return callGroq([{ role: 'system', content: system }, user], { type: 'json_object' });
+  }
+}
+
+const strOr = (x, d = '') => (typeof x === 'string' ? x : d);
+const strList = (x) => (Array.isArray(x) ? x.filter((s) => typeof s === 'string') : []);
+const oneOf = (x, list, d) => (list.includes(x) ? x : d);
+
+// Remet la réponse au format attendu par l'application (utile en mode JSON simple).
+function normalizeDiagnosis(d) {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('Réponse de l’IA hors format');
+  const p = SCHEMA.properties;
+  const pc = p.causes.items.properties;
+  return {
+    gravite: oneOf(d.gravite, p.gravite.enum, 'a_surveiller'),
+    peut_rouler: oneOf(d.peut_rouler, p.peut_rouler.enum, 'avec_precaution'),
+    resume: strOr(d.resume),
+    causes: (Array.isArray(d.causes) ? d.causes : []).filter((c) => c && typeof c === 'object').map((c) => ({
+      titre: strOr(c.titre, 'Cause'),
+      probabilite: oneOf(c.probabilite, pc.probabilite.enum, 'moyenne'),
+      explication: strOr(c.explication),
+      verifications: strList(c.verifications),
+      pieces: strList(c.pieces)
+    })),
+    actions_immediates: strList(d.actions_immediates),
+    conseils_conduite: strOr(d.conseils_conduite),
+    donnees_a_verifier: strList(d.donnees_a_verifier)
+  };
 }
 
 // Lance une analyse. reason : 'auto' (branchement / rescan) ou 'manuel' (bouton).
 async function analyze(frame, reason) {
-  if (!configured()) throw new Error('Analyse IA désactivée : ANTHROPIC_API_KEY absente');
+  if (!configured()) throw new Error('Analyse IA désactivée : GROQ_API_KEY absente');
   const vehicle = hooks.vehicle();
   const key = analysisKey(frame, vehicle);
   const context = buildContext(frame, vehicle);
@@ -210,35 +297,31 @@ async function analyze(frame, reason) {
   hooks.broadcast(view());
   const started = Date.now();
   try {
-    if (!client) client = new Anthropic();
-    const response = await client.beta.messages.create({
-      model: MODEL,
-      max_tokens: 16000,
-      // Refus d'un filtre de sécurité : la même demande repart sur le modèle recommandé
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'high', format: { type: 'json_schema', schema: SCHEMA } },
-      system: SYSTEM,
-      messages: [{ role: 'user', content: `Données lues par le boîtier (JSON) :\n${JSON.stringify(context, null, 1)}` }]
-    });
-
-    if (response.stop_reason === 'refusal') throw new Error('L’IA a refusé cette analyse');
-    if (response.stop_reason === 'max_tokens') throw new Error('Réponse de l’IA incomplète (trop longue)');
-    const text = response.content.find((b) => b.type === 'text');
-    if (!text) throw new Error('Réponse de l’IA sans texte');
-    const diagnosis = JSON.parse(text.text);
+    const response = await requestDiagnosis(context);
+    const choice = response.choices[0];
+    if (choice.finish_reason === 'length') throw new Error('Réponse de l’IA incomplète (trop longue)');
+    const content = choice.message && choice.message.content;
+    if (!content) throw new Error('Réponse de l’IA vide');
+    let parsed;
+    try {
+      parsed = JSON.parse(content);
+    } catch {
+      throw new Error('Réponse de l’IA illisible (JSON invalide)');
+    }
+    const diagnosis = normalizeDiagnosis(parsed);
+    const usage = response.usage || {};
 
     const result = {
       key,
       reason,
       created_at: new Date().toISOString(),
       duration_s: Math.round((Date.now() - started) / 1000),
-      model: response.model,
+      model: response.model || MODEL,
       vehicle: [known(vehicle.make), known(vehicle.model), known(vehicle.year)].filter(Boolean).join(' ') || null,
       vin: context.vehicule.vin,
       dtc_codes: (frame.dtc || []).map((d) => d.code),
       mode06_failed: context.mode06.hors_limites ? context.mode06.hors_limites.length : 0,
-      usage: { input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens },
+      usage: { input_tokens: usage.prompt_tokens || 0, output_tokens: usage.completion_tokens || 0 },
       diagnosis
     };
     remember(result);

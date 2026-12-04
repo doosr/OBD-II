@@ -27,7 +27,7 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 const store = loadStore();
 fillGearbox(store.activeVehicle);   // store sans type de boîte : déduit du moteur (« 7DCT »…)
 
-// Analyse IA du diagnostic (Claude) : lancée quand le boîtier a fini son diagnostic complet
+// Analyse IA du diagnostic (Groq) : lancée quand le boîtier a fini son diagnostic complet
 ai.init({
   store,
   save: () => saveStore(store),
@@ -872,10 +872,10 @@ app.get('/api/ai/diagnosis', (req, res) => {
 });
 
 // Analyse à la demande (bouton de l'application) : réponse immédiate, résultat par WebSocket.
-// Protégée : chaque analyse est facturée sur la clé API.
+// Protégée : chaque analyse consomme le quota de la clé API Groq.
 app.post('/api/ai/diagnose', requireAdmin, (req, res) => {
   if (!ai.configured()) {
-    return res.status(503).json({ success: false, error: 'Analyse IA désactivée : ajoutez ANTHROPIC_API_KEY dans les variables d’environnement du serveur.' });
+    return res.status(503).json({ success: false, error: 'Analyse IA désactivée : ajoutez GROQ_API_KEY dans les variables d’environnement du serveur.' });
   }
   if (!latestTelemetry || latestTelemetry.source === 'simulator') {
     return res.status(409).json({ success: false, error: 'Aucune donnée du boîtier : branchez-le et mettez le contact.' });

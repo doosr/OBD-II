@@ -2,9 +2,13 @@ import React, { useEffect, useRef } from 'react';
 import { LineChart } from 'lucide-react';
 import HealthScoreCard from './HealthScoreCard';
 import EcoDriveCard from './EcoDriveCard';
+import AiDiagnosisCard from './AiDiagnosisCard';
+import Mode06Card from './Mode06Card';
 import { fmtNum, hasNum } from '../lib/pids';
 
-export default function DashboardSection({ liveData, streamData, onOpenActiveReport, onOpenCharts }) {
+export default function DashboardSection({
+  liveData, streamData, onOpenActiveReport, onOpenCharts, aiState, setAiState, notify
+}) {
   const canvasRef = useRef(null);
 
   useEffect(() => {
@@ -111,6 +115,10 @@ export default function DashboardSection({ liveData, streamData, onOpenActiveRep
           <div className="stat-sub">Codes défauts</div>
         </div>
       </div>
+
+      {/* Au branchement du câble : diagnostic IA puis autotests, avant le reste */}
+      <AiDiagnosisCard aiState={aiState} setAiState={setAiState} notify={notify} />
+      <Mode06Card liveData={liveData} />
 
       <EcoDriveCard liveData={liveData} />
 

@@ -20,6 +20,9 @@ const DEFAULT_STORE = {
   },
   // 'auto' = VIN lu par le boîtier au branchement ; 'manual' = VIN saisi dans l'application
   vinMode: 'auto',
+  // Analyse IA (ai_diagnosis.js) : automatique au branchement, derniers résultats gardés
+  aiAuto: true,
+  aiDiagnoses: [],
   diagnostics: [],
   pendingCommands: [],
   telemetryLogsCount: 0

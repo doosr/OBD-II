@@ -29,6 +29,10 @@ services:
       # Simulateur Warsha (POST /api/warsha-sim) : secret de l'appareil dans Warsha, à saisir dans Render
       - key: WARSHA_DEVICE_SECRET
         sync: false
+      # Diagnostic IA (Claude) : clé API Anthropic, à saisir dans Render > Environment.
+      # Sans clé, l'analyse IA est désactivée.
+      - key: ANTHROPIC_API_KEY
+        sync: false
       - key: SUPABASE_URL
         value: https://wyfgchvdywttajkyezxb.supabase.co
       - key: SUPABASE_ANON_KEY

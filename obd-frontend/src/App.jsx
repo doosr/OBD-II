@@ -37,6 +37,8 @@ export default function App() {
     simState,
     bridgeState,
     stats,
+    aiState,
+    setAiState,
     reconnect,
     refreshHistory
   } = useObdSocket();
@@ -131,6 +133,9 @@ export default function App() {
               streamData={streamData}
               onOpenActiveReport={openActiveReport}
               onOpenCharts={() => navigateTo('charts')}
+              aiState={aiState}
+              setAiState={setAiState}
+              notify={notify}
             />
           )}
 

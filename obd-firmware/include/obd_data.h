@@ -95,6 +95,19 @@ struct VehicleProfile {
   uint8_t gears = 0;          // boîte manuelle : nombre de rapports (4 à 7) ; 0 = non renseigné
 };
 
+// Mode 06 : résultat d'un autotest de surveillance (CAN). Valeurs brutes : le backend
+// applique l'unité (UAS) ; la comparaison aux limites se fait ici sur les valeurs brutes.
+struct Mode06Test {
+  uint8_t  mid = 0;    // moniteur (01 = sonde O2 B1S1, 21 = catalyseur B1, A2 = ratés cyl. 1…)
+  uint8_t  tid = 0;    // test
+  uint8_t  uas = 0;    // unité et échelle ; 0x80 et plus = valeur signée
+  uint16_t value = 0, min = 0, max = 0;
+  bool pass() const {
+    if (uas & 0x80) return (int16_t)value >= (int16_t)min && (int16_t)value <= (int16_t)max;
+    return value >= min && value <= max;
+  }
+};
+
 struct OBDState {
   LiveData      live;
   FreezeFrame   freeze;
@@ -105,6 +118,8 @@ struct OBDState {
   std::vector<String> dtcCodes;
   std::vector<DtcDetail> dtcDetails; // détail par code : statut, calculateur, source
   String        ecuVin;              // VIN lu dans la voiture (09 02), vide sinon — seul envoyé à Warsha
+  std::vector<Mode06Test> mode06;    // autotests (mode 06), lus à la connexion et au rescan
+  uint16_t      diagSeq = 0;         // +1 à chaque diagnostic complet (connexion, rescan) : le backend lance l'analyse IA
   int           protoNum   = 0;      // ATDPN : 1…9 (6 = CAN 11b/500k, 5 = KWP2000 fast…)
   uint64_t      fastReadAtMs = 0;    // heure Unix (ms) de la dernière lecture rapide, 0 si horloge non synchronisée
   bool          milOn      = false;  // voyant moteur allumé (mode 01 PID 01)

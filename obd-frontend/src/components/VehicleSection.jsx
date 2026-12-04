@@ -160,6 +160,13 @@ export default function VehicleSection({
               <>
                 VIN lu dans la voiture : <strong className="mono">{ecuVin}</strong>
                 {activeVin === ecuVin ? ' — véhicule détecté ✓' : ' — décodage en cours…'}
+                {liveData?.vin_make && (
+                  <div style={{ marginTop: 4, color: 'var(--text3)' }}>
+                    Décodé par le boîtier : {liveData.vin_make}
+                    {liveData.vin_country ? ` · assemblé en ${liveData.vin_country}` : ''}
+                    {liveData.vin_year ? ` · année ${liveData.vin_year} (probable)` : ''}
+                  </div>
+                )}
               </>
             ) : (
               <>

@@ -215,6 +215,15 @@ static void runDiagnosticScan(const char* reason, bool forceChanged = false) {
   webServer.broadcastState(state);
 }
 
+// Diagnostic complet (connexion, rescan) : autotests du mode 06, puis signal au backend
+// ("diag_seq"), qui lance l'analyse IA avec VIN, défauts, freeze frame et mode 06.
+static void finishDiagnostic() {
+  reader.readMode06(state.mode06);
+  state.diagSeq++;
+  dtcChanged = true;   // envoi immédiat au backend
+  webServer.broadcastState(state);
+}
+
 // ─── VIN lu dans la voiture ──────────────────────────────────
 // Autre voiture que la précédente : on oublie sa marque et son modèle. Le backend
 // renvoie ceux du nouveau VIN (SET_VEHICLE) après l'avoir décodé.
@@ -247,12 +256,14 @@ static void onObdConnected() {
   eco.resetCar();
   state.ecoShift = 0;
   state.ecoGear = 0;
+  state.mode06.clear();
   vinTries = 1;
   lastVinTry = millis();
   if (reader.readVIN(state.ecuVin)) applyEcuVin();
   runDiagnosticScan("Connexion", true);
   if (!state.obdReady) return;
   lastDtcScan = millis();
+  finishDiagnostic();
   if (state.dtcDetails.empty()) {
     history.record(state, "Connexion — " + uptimeStamp());
   }
@@ -365,6 +376,7 @@ static void runBackendCommands(const std::vector<BackendCommand>& commands) {
       if (state.obdReady) {
         runDiagnosticScan("Rescan demandé");
         lastDtcScan = millis();
+        if (state.obdReady) finishDiagnostic();
       }
     } else if (cmd == "REBOOT") {
       delay(200);

@@ -4,6 +4,7 @@
 #include "elm327.h"
 #include "config.h"
 #include "eco_drive.h"
+#include "vin_decode.h"
 #include <ArduinoJson.h>
 
 // ═══════════════════════════════════════════════════════════════
@@ -872,7 +873,9 @@ async function fetchData() {
     const d = await r.json();
     set('i-proto',d.proto); set('i-baud',d.baud); set('i-elm',d.elm);
     set('i-obd',d.obd_ready?'✓ Connecté':'✗ Non connecté');
-    const vl = d.make&&d.make!=='Inconnu'?`🚗 ${d.make} ${d.model} — ${d.year} — ${d.engine}`:'Véhicule non configuré → aller dans ⚙ Véhicule';
+    // Marque inconnue du backend : décodage du VIN par le boîtier (constructeur, pays, année probable)
+    const vd = d.vin_make?`🚗 ${d.vin_make} · ${d.vin_country}${d.vin_year?' · '+d.vin_year+' (probable)':''} — VIN ${d.ecu_vin||d.vin}`:'';
+    const vl = d.make&&d.make!=='Inconnu'?`🚗 ${d.make} ${d.model} — ${d.year} — ${d.engine}`:(vd||'Véhicule non configuré → aller dans ⚙ Véhicule');
     set('veh-label',vl);
     set('mfr-hint', d.mfr_count>0?`${d.mfr_count} codes P1 spécifiques ${d.make} disponibles`:'Codes SAE universels uniquement');
     set('car-title',d.make&&d.make!=='Inconnu'?`🔧 ${d.make} ${d.model}`:'🔧 OBD-II Dashboard');
@@ -1304,6 +1307,25 @@ String OBDWebServer::_buildJson() {
   j += "\"elm\":\""     + _state.elmVersion + "\",";
   j += "\"vin\":\""     + v.vin      + "\",";
   j += "\"ecu_vin\":\"" + _state.ecuVin + "\",";   // lu dans la voiture (vin peut venir de l'application)
+  {
+    // Décodage du VIN par le boîtier (hors ligne) : constructeur, pays, année probable
+    const String& vv = _state.ecuVin.length() == 17 ? _state.ecuVin : v.vin;
+    const VinInfo vi = vin::decode(vv, _state.protoNum >= 1 && _state.protoNum <= 5);
+    j += "\"vin_make\":\""    + String(vi.make ? vi.make : "") + "\",";
+    j += "\"vin_country\":\"" + String(vi.country ? vi.country : "") + "\",";
+    j += "\"vin_year\":"      + String(vi.year) + ",";
+    j += "\"vin_check\":"     + String(vi.checkOk ? "true" : "false") + ",";
+  }
+  // Mode 06 : [moniteur, test, unité, valeur, min, max] bruts ; le backend applique l'unité
+  j += "\"m06\":[";
+  for (size_t i = 0; i < _state.mode06.size(); i++) {
+    const Mode06Test& t = _state.mode06[i];
+    if (i) j += ",";
+    j += "[" + String(t.mid) + "," + String(t.tid) + "," + String(t.uas) + "," + String(t.value) +
+         "," + String(t.min) + "," + String(t.max) + "]";
+  }
+  j += "],";
+  j += "\"diag_seq\":"  + String(_state.diagSeq) + ",";
   j += "\"country\":\"" + v.country  + "\",";
   j += "\"plant\":\""   + v.plant    + "\",";
   j += "\"make\":\""    + v.make     + "\",";

@@ -189,7 +189,7 @@
     },
     {
       id: 'cadillac', name: 'Cadillac', aliases: [], country: 'États-Unis', category: 'Auto', color: '#d97706',
-      wmi: ['1G6', '1GY', '3GY', 'L6T'], protocols: 'GM VPW / GMLAN CAN / CAN-FD',
+      wmi: ['1G6', '1GY', '3GY'], protocols: 'GM VPW / GMLAN CAN / CAN-FD',   // L6T = Geely, pas Cadillac
       models: [
         m('DeVille / Seville / DTS / STS', 1996, 2011, ['Essence'], '4.6L V8 Northstar / 3.6L V6'),
         m('CTS (Gen1 / Gen2 / Gen3 / CTS-V)', 2003, 2019, ['Essence'], '2.0T / 3.6L V6 / 6.2L V8 Supercharged'),

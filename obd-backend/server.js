@@ -15,6 +15,8 @@ const { loadStore, saveStore } = require('./storage');
 const catalog = require('./catalog_service');
 const supabaseService = require('./supabase_service');
 const warshaSim = require('./warsha_simulator');
+const { decodeMode06 } = require('./mode06');
+const ai = require('./ai_diagnosis');
 
 const PORT = process.env.PORT || 3001;
 const app = express();
@@ -24,6 +26,15 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 
 const store = loadStore();
 fillGearbox(store.activeVehicle);   // store sans type de boîte : déduit du moteur (« 7DCT »…)
+
+// Analyse IA du diagnostic (Claude) : lancée quand le boîtier a fini son diagnostic complet
+ai.init({
+  store,
+  save: () => saveStore(store),
+  broadcast: (view) => broadcastWs({ type: 'ai_diagnosis', ai: view }),
+  vehicle: () => store.activeVehicle,
+  busy: () => Boolean(autoVehicle.decoding)   // VIN en cours de décodage : on attend le véhicule
+});
 
 // ─── Middleware ────────────────────────────────────────────────────────────────
 app.use(helmet({
@@ -137,7 +148,7 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     elm: payload.elm || 'ELM327 v1.5',
     engine_running: payload.engine_running !== undefined ? Boolean(payload.engine_running) : null,
     // Éco-conduite, calculée par le boîtier : conseil de rapport et rapport minimum à cette vitesse
-    eco_shift: ['up', 'down', 'ok'].includes(payload.eco_shift) ? payload.eco_shift : '',
+    eco_shift: ['up', 'down', 'softer', 'ok'].includes(payload.eco_shift) ? payload.eco_shift : '',
     eco_gear: Number.isInteger(payload.eco_gear) && payload.eco_gear > 0 && payload.eco_gear <= 8 ? payload.eco_gear : 0,
     rpm: numOrNull(payload.rpm),
     speed: numOrNull(payload.speed),
@@ -172,6 +183,14 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     sys_air: payload.sys_air !== false,
     vin: payload.vin || store.activeVehicle.vin || '',
     ecu_vin: VIN_RE.test(String(payload.ecu_vin || '')) ? String(payload.ecu_vin) : '',   // lu dans la voiture
+    // VIN décodé par le boîtier, sans internet : constructeur, pays d'assemblage, année probable
+    vin_make: String(payload.vin_make || '').slice(0, 40),
+    vin_country: String(payload.vin_country || '').slice(0, 40),
+    vin_year: Number.isInteger(payload.vin_year) && payload.vin_year >= 1980 && payload.vin_year <= 2040 ? payload.vin_year : null,
+    // Mode 06 : autotests des moniteurs, décodés (moniteur, test, valeur, limites, résultat)
+    mode06: decodeMode06(payload.m06),
+    // +1 à chaque diagnostic complet du boîtier (connexion, rescan) : déclenche l'analyse IA
+    diag_seq: Number.isInteger(payload.diag_seq) ? payload.diag_seq : null,
     make: vehicleMake,
     model: vehicleModel,
     year: vehicleYear,
@@ -456,6 +475,7 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     supabaseService.pushLiveTelemetry(frame).catch(() => {});
   } else {
     syncVehicleWithBox(rawBody, frame).catch(() => {});
+    ai.onFrame(frame);
   }
 
   // Enregistrement auto si nouveaux DTC détectés (hors doublons consécutifs)
@@ -497,7 +517,8 @@ wss.on('connection', (ws, req) => {
     bridge: { active: bridgeState.active, espUrl: bridgeState.espUrl, lastError: bridgeState.lastError },
     simulator: { active: simState.active, scenario: simState.scenario },
     deviceOnline: isDeviceOnline(),
-    stats: { totalFrames: totalFramesIngested, wsClients: wss.clients.size }
+    stats: { totalFrames: totalFramesIngested, wsClients: wss.clients.size },
+    ai: ai.view()
   };
   ws.send(JSON.stringify(initPayload));
 
@@ -843,6 +864,32 @@ app.get('/api/supabase/diagnostics', async (req, res) => {
   const limit = Math.min(100, Number(req.query.limit) || 50);
   const data = await supabaseService.fetchDiagnostics(limit);
   res.json({ success: true, total: data.length, data });
+});
+
+// ─── Analyse IA du diagnostic ──────────────────────────────────────────────────
+app.get('/api/ai/diagnosis', (req, res) => {
+  res.json({ success: true, data: ai.view() });
+});
+
+// Analyse à la demande (bouton de l'application) : réponse immédiate, résultat par WebSocket.
+// Protégée : chaque analyse est facturée sur la clé API.
+app.post('/api/ai/diagnose', requireAdmin, (req, res) => {
+  if (!ai.configured()) {
+    return res.status(503).json({ success: false, error: 'Analyse IA désactivée : ajoutez ANTHROPIC_API_KEY dans les variables d’environnement du serveur.' });
+  }
+  if (!latestTelemetry || latestTelemetry.source === 'simulator') {
+    return res.status(409).json({ success: false, error: 'Aucune donnée du boîtier : branchez-le et mettez le contact.' });
+  }
+  if (ai.view().status === 'running') {
+    return res.status(409).json({ success: false, error: 'Une analyse est déjà en cours.' });
+  }
+  ai.analyze(latestTelemetry, 'manuel').catch(() => {});
+  res.status(202).json({ success: true, started: true });
+});
+
+app.post('/api/ai/auto', requireAdmin, (req, res) => {
+  ai.setAuto(req.body?.enabled !== false);
+  res.json({ success: true, data: ai.view() });
 });
 
 // 4. Véhicule actif

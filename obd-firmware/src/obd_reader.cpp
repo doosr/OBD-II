@@ -1,5 +1,6 @@
 #include "obd_reader.h"
 #include "config.h"
+#include "vin_decode.h"
 #include <algorithm>
 
 // ═══════════════════════════════════════════════════════════════
@@ -385,36 +386,48 @@ static String vinFromBytes(const std::vector<uint8_t>& bytes) {
   return s.length() >= 17 ? s.substring(s.length() - 17) : String();
 }
 
-bool OBDReader::readVIN(String& vinOut) {
-  Serial.println("[VIN] Lecture du numéro de châssis (09 02)…");
-  vinOut = "";
-  const int timeout = _elm.isCan() ? 3000 : 5000;   // K-Line : 5 trames, plus lent
-
-  // 1. En-têtes ON : une réponse par calculateur (CAN : trames ISO-TP réassemblées ;
-  //    K-Line : 5 trames "49 02 0n" de 4 octets). Moteur et boîte répondent souvent tous
-  //    les deux : sans séparation, leurs VIN se mélangent. Le moteur (plus petite adresse) d'abord.
-  auto msgs = _elm.query("0902", timeout);
+// Une réponse par calculateur (en-têtes ON) → un VIN plausible par calculateur dans `found`.
+// svc / id : octets de réponse attendus (49 02, 62 F1, 5A 90) ; skip : octets avant le VIN.
+// Moteur et boîte répondent souvent tous les deux : sans séparation, leurs VIN se mélangeraient.
+void OBDReader::_vinCandidates(const char* cmd, uint8_t svc, uint8_t id, uint8_t skip, int timeout,
+                               std::vector<String>& found) {
+  auto msgs = _elm.query(cmd, timeout);
   std::stable_sort(msgs.begin(), msgs.end(),
                    [](const obd::EcuMessage& a, const obd::EcuMessage& b) { return a.ecu < b.ecu; });
   size_t i = 0;
-  while (i < msgs.size() && vinOut.isEmpty()) {
+  while (i < msgs.size()) {
     const uint32_t ecu = msgs[i].ecu;
     std::vector<const obd::EcuMessage*> parts;
     for (; i < msgs.size() && msgs[i].ecu == ecu; i++) {
       const auto& d = msgs[i].data;
-      if (d.size() > 3 && d[0] == 0x49 && d[1] == 0x02) parts.push_back(&msgs[i]);
+      if (d.size() > skip && d[0] == svc && d[1] == id) parts.push_back(&msgs[i]);
     }
-    // K-Line : trames dans l'ordre de leur numéro (1 à 5) ; CAN : une seule (compteur 01)
-    std::stable_sort(parts.begin(), parts.end(),
-                     [](const obd::EcuMessage* a, const obd::EcuMessage* b) { return a->data[2] < b->data[2]; });
+    // 09 02 en ligne K : 5 trames dans l'ordre de leur numéro ; CAN : une seule (compteur 01)
+    if (svc == 0x49) {
+      std::stable_sort(parts.begin(), parts.end(),
+                       [](const obd::EcuMessage* a, const obd::EcuMessage* b) { return a->data[2] < b->data[2]; });
+    }
     std::vector<uint8_t> bytes;
-    for (const auto* p : parts) bytes.insert(bytes.end(), p->data.begin() + 3, p->data.end());
-    vinOut = vinFromBytes(bytes);
+    for (const auto* p : parts) bytes.insert(bytes.end(), p->data.begin() + skip, p->data.end());
+    const String v = vinFromBytes(bytes);
+    if (vin::plausible(v)) found.push_back(v);
+    else if (v.length()) Serial.printf("[VIN] Ignoré (calculateur %lX) : %s\n", (unsigned long)ecu, v.c_str());
   }
+}
+
+bool OBDReader::readVIN(String& vinOut) {
+  Serial.println("[VIN] Lecture du numéro de châssis (09 02)…");
+  vinOut = "";
+  const bool can = _elm.isCan();
+  const int timeout = can ? 3000 : 5000;   // K-Line : 5 trames, plus lent
+  std::vector<String> found;
+
+  // 1. En-têtes ON : tous les calculateurs (CAN : ISO-TP réassemblé ; K-Line : 5 trames de 4 octets)
+  _vinCandidates("0902", 0x49, 0x02, 3, timeout, found);
 
   // 2. Secours, en-têtes OFF : tous les octets de la réponse (adaptateurs au format inhabituel)
   String raw;
-  if (vinOut.isEmpty()) {
+  if (found.empty()) {
     raw = _elm.readPID("0902", timeout);
     std::vector<uint8_t> bytes;
     int k = 0;
@@ -427,17 +440,99 @@ bool OBDReader::readVIN(String& vinOut) {
         bytes.push_back((uint8_t)strtol(raw.substring(st, k).c_str(), nullptr, 16));
       }
     }
-    vinOut = vinFromBytes(bytes);
+    const String v = vinFromBytes(bytes);
+    if (vin::plausible(v)) found.push_back(v);
   }
 
+  // 3. Voitures sans 09 02 : identifiant constructeur. Lecture seule, en session par défaut.
+  //    CAN : UDS ReadDataByIdentifier F190 ; KWP2000 (ATSP4/5) : ReadEcuIdentification 90.
+  if (found.empty()) {
+    const int p = _elm.status().protoNum;
+    if (can) {
+      Serial.println("[VIN] Pas de VIN en 09 02 — essai UDS 22 F190");
+      _vinCandidates("22F190", 0x62, 0xF1, 3, 2500, found);
+    } else if (p == 4 || p == 5) {
+      Serial.println("[VIN] Pas de VIN en 09 02 — essai KWP 1A 90");
+      _vinCandidates("1A90", 0x5A, 0x90, 2, 4000, found);
+    }
+  }
+
+  // Plusieurs calculateurs : le VIN le plus fréquent ; à égalité, le moteur (plus petite adresse)
+  size_t bestCount = 0;
+  for (const auto& a : found) {
+    const size_t n = std::count(found.begin(), found.end(), a);
+    if (n > bestCount) { bestCount = n; vinOut = a; }
+  }
   if (vinOut.length() == 17) {
-    Serial.printf("[VIN] ✓ %s\n", vinOut.c_str());
+    for (const auto& a : found) {
+      if (a != vinOut) { Serial.printf("[VIN] ⚠ Un autre calculateur donne %s\n", a.c_str()); break; }
+    }
+    const VinInfo vi = vin::decode(vinOut, !can);
+    Serial.printf("[VIN] ✓ %s — %s · %s · année %s · contrôle %s\n", vinOut.c_str(),
+                  vi.make ? vi.make : "constructeur inconnu", vi.country ? vi.country : "pays inconnu",
+                  vi.year ? String(vi.year).c_str() : "—",
+                  vi.checkOk ? "✓" : (vi.checkRequired ? "✗" : "non utilisé (normal en Europe)"));
     return true;
   }
   // Réponse brute affichée : utile pour comprendre pourquoi le VIN n'est pas reconnu
   raw.replace("\n", " | ");
   Serial.printf("[VIN] ✗ Non lu (réponse : %s)\n", raw.length() ? raw.substring(0, 160).c_str() : "aucune");
   return false;
+}
+
+// ─── Mode 06 : autotests des moniteurs (CAN) ─────────────────
+// 0600, 0620… : moniteurs (MID) supportés, 32 par masque, bit 0x01 du dernier octet = tranche
+// suivante. Puis 06xx par moniteur : enregistrements de 9 octets
+// MID TID UAS valeur(2) min(2) max(2). Une à trois secondes, à la connexion et au rescan.
+bool OBDReader::readMode06(std::vector<Mode06Test>& out) {
+  out.clear();
+  if (!_elm.isCan()) return false;
+
+  uint8_t mids[32] = {0};   // bit n = MID n supporté
+  for (int base = 0; base <= 0xE0; base += 0x20) {
+    char cmd[5];
+    snprintf(cmd, sizeof(cmd), "06%02X", base);
+    bool next = false;
+    for (const auto& m : _elm.query(cmd, 1500)) {
+      const auto& d = m.data;
+      if (d.size() < 6 || d[0] != 0x46 || d[1] != base) continue;
+      for (int b = 0; b < 32; b++) {
+        if (d[2 + b / 8] & (0x80 >> (b % 8))) mids[(base + 1 + b) / 8] |= 1 << ((base + 1 + b) % 8);
+      }
+      if (d[5] & 0x01) next = true;
+    }
+    if (!next) break;
+  }
+
+  for (int mid = 1; mid <= 0xFF && out.size() < 64; mid++) {
+    if (mid % 0x20 == 0 || !(mids[mid / 8] & (1 << (mid % 8)))) continue;
+    char cmd[5];
+    snprintf(cmd, sizeof(cmd), "06%02X", mid);
+    for (const auto& m : _elm.query(cmd, 1000)) {
+      const auto& d = m.data;
+      if (d.empty() || d[0] != 0x46) continue;
+      for (size_t i = 1; i + 9 <= d.size() && out.size() < 64; i += 9) {
+        Mode06Test t;
+        t.mid   = d[i];
+        t.tid   = d[i + 1];
+        t.uas   = d[i + 2];
+        t.value = (d[i + 3] << 8) | d[i + 4];
+        t.min   = (d[i + 5] << 8) | d[i + 6];
+        t.max   = (d[i + 7] << 8) | d[i + 8];
+        out.push_back(t);
+      }
+    }
+  }
+
+  int failed = 0;
+  for (const auto& t : out) {
+    if (t.pass()) continue;
+    failed++;
+    Serial.printf("[MODE 06] ✗ moniteur %02X test %02X : %u hors [%u ; %u] (unité %02X)\n",
+                  t.mid, t.tid, t.value, t.min, t.max, t.uas);
+  }
+  Serial.printf("[MODE 06] %u test(s) lus, %d hors limites\n", (unsigned)out.size(), failed);
+  return !out.empty();
 }
 
 // ─── Estimation des moniteurs par les codes (secours) ────────

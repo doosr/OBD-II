@@ -36,8 +36,13 @@ public:
   // Régime seul (010C), pour attendre le démarrage du moteur. NAN si la voiture ne répond pas.
   float readRpm();
 
-  // VIN du calculateur moteur (mode 09 02). Faux = non lu (vinOut vide).
+  // VIN (mode 09 02, tous les calculateurs, puis UDS 22 F190 / KWP 1A 90 en secours).
+  // Faux = non lu (vinOut vide).
   bool readVIN(String& vinOut);
+
+  // Mode 06 : autotests des moniteurs (sondes O2, catalyseur, EGR, ratés par cylindre…).
+  // CAN uniquement (ailleurs le format est propre au constructeur). Faux = rien lu.
+  bool readMode06(std::vector<Mode06Test>& out);
   void readFreezeFrame(FreezeFrame& out);
 
   // Moniteurs de préparation + voyant moteur (mode 01 PID 01).
@@ -64,4 +69,6 @@ private:
   int  _readFastSingle(LiveData& d);
   int  _readFastMulti(LiveData& d);
   bool _readSlowItem(uint8_t item, LiveData& d);
+  void _vinCandidates(const char* cmd, uint8_t svc, uint8_t id, uint8_t skip, int timeout,
+                      std::vector<String>& found);
 };

@@ -22,6 +22,8 @@ export function useObdSocket() {
   const [simState, setSimState] = useState({ active: false, scenario: 'normal' });
   const [bridgeState, setBridgeState] = useState({ active: false, espUrl: 'http://192.168.4.1', lastError: null });
   const [stats, setStats] = useState({ totalFrames: 0, wsClients: 0 });
+  // Analyse IA du diagnostic (backend ai_diagnosis.js) : état et dernier résultat
+  const [aiState, setAiState] = useState(null);
 
   const wsRef = useRef(null);
   const retriesRef = useRef(0);
@@ -29,10 +31,12 @@ export function useObdSocket() {
 
   const hydrateInitial = useCallback(async () => {
     try {
-      const [liveRes, diagRes] = await Promise.all([
+      const [liveRes, diagRes, aiRes] = await Promise.all([
         apiFetch('/api/obd/live'),
-        apiFetch('/api/obd/diagnostics')
+        apiFetch('/api/obd/diagnostics'),
+        apiFetch('/api/ai/diagnosis').catch(() => null)
       ]);
+      if (aiRes?.data) setAiState(aiRes.data);
       if (liveRes.vehicle) setActiveVehicle(liveRes.vehicle);
       if (liveRes.live) setLiveData(liveRes.live);
       if (Array.isArray(liveRes.stream)) setStreamData(liveRes.stream);
@@ -74,6 +78,11 @@ export function useObdSocket() {
             if (msg.simulator) setSimState(msg.simulator);
             if (msg.bridge) setBridgeState(msg.bridge);
             if (msg.stats) setStats(msg.stats);
+            if (msg.ai) setAiState(msg.ai);
+            break;
+
+          case 'ai_diagnosis':
+            if (msg.ai) setAiState(msg.ai);
             break;
 
           case 'telemetry':
@@ -151,6 +160,8 @@ export function useObdSocket() {
     simState,
     bridgeState,
     stats,
+    aiState,
+    setAiState,
     reconnect: connect,
     refreshHistory: hydrateInitial
   };

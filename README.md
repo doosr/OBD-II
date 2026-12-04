@@ -1,0 +1,302 @@
+# OBD-II Pro — boîtier ESP32 et application de diagnostic pour l'atelier
+
+Un boîtier à brancher sur la prise OBD de la voiture, un serveur en ligne et une application web.
+Dès qu'on branche le câble et qu'on met le contact, le boîtier lit tout seul le numéro de châssis
+(VIN), les codes défaut de tous les calculateurs, le freeze frame, les moniteurs, les autotests du
+mode 06 et les valeurs en direct. Il envoie ensuite ces données :
+
+- à **Warsha**, le logiciel de gestion de l'atelier, chaque seconde quand le moteur tourne ;
+- à **l'application web** (serveur sur Render), où un **diagnostic IA** explique la panne en français.
+
+```
+ Voiture ── prise OBD ── SparkFun OBD-II UART (câble) ou ELM327 Bluetooth
+                                   │
+                                 ESP32  ── page locale (Wi-Fi « ESP32-OBD2 », 192.168.4.1)
+                                   │  Wi-Fi Internet (box ou partage de connexion du téléphone)
+                  ┌────────────────┴────────────────┐
+                  ▼                                 ▼
+     Warsha (Supabase rpc/push_obd_data)   Serveur obd-backend (Render)
+     valeurs brutes, moteur tournant        ├─ application web (téléphone, PC)
+                                            ├─ décodage VIN, base de codes défaut, mode 06
+                                            └─ diagnostic IA (Groq)
+```
+
+---
+
+## Les avantages pour l'atelier
+
+- **Rien à lancer à la main.** On branche, on met le contact : VIN, défauts, freeze frame,
+  moniteurs, mode 06 et analyse IA arrivent tout seuls dans l'application.
+- **Pas besoin d'ordinateur.** Le boîtier se connecte au partage de connexion du téléphone, et
+  l'application s'ouvre dans le navigateur du téléphone.
+- **Toutes les voitures OBD.** CAN (voitures récentes), KWP2000 (Renault Symbol, Clio, Dacia…) et
+  ISO 9141 (anciennes européennes) sont détectés automatiquement.
+- **Tous les calculateurs, pas seulement le moteur.** En CAN, le boîtier lit aussi les défauts de la
+  boîte, de l'ABS, etc. La base contient plus de 12 000 codes, génériques et constructeur.
+- **La voiture est reconnue toute seule** grâce au VIN : marque, modèle, année, moteur, type de boîte.
+- **Une panne repérée avant le voyant.** Le mode 06 donne le résultat chiffré de chaque autotest
+  (ratés par cylindre, catalyseur, sondes lambda…), avec ses limites.
+- **Moins de pièces changées pour rien.** L'IA croise les codes, le freeze frame, les valeurs en
+  direct et le mode 06, puis classe les causes probables avec les vérifications à faire.
+- **Une réparation vérifiée tout de suite.** Après l'essai routier, « Rescanner » relit les
+  autotests : on voit s'ils passent avec de la marge, sans attendre des jours.
+- **Un historique et des rapports par voiture.** On garde une trace avant et après chaque
+  intervention, et on peut montrer le rapport au client.
+- **Les données vont directement dans Warsha**, sans ressaisie.
+- **Conseil d'éco-conduite.** Le boîtier conseille quand monter ou descendre un rapport, pour une
+  boîte manuelle (4 à 7 vitesses) ou automatique.
+- **Un coût faible.** Une carte ESP32 avec un SparkFun OBD-II UART ou un dongle ELM327. Le serveur
+  (Render) et l'IA (Groq) tournent sur des offres gratuites.
+
+---
+
+## 1. Le boîtier ESP32 — `obd-firmware/`
+
+Projet PlatformIO (Arduino, ESP32).
+
+### Connexion à la voiture
+- **Câble** : carte SparkFun OBD-II UART reliée à l'ESP32. Le TX du SparkFun va sur le GPIO16, son
+  RX sur le GPIO17. C'est le mode par défaut.
+- **Bluetooth** : dongle ELM327. Il existe aussi un mode **auto** : Bluetooth d'abord, le câble si
+  le Bluetooth échoue.
+- Le mode choisi se règle dans l'application (Contrôles) ou sur la page `/setup` du boîtier, et
+  l'ESP32 le garde en mémoire.
+- Les protocoles sont essayés dans cet ordre : CAN 11 bits 500k, KWP2000 rapide, CAN 29 bits, CAN
+  250k, KWP2000 lent, ISO 9141-2, puis la recherche automatique de l'ELM.
+
+### Ce que le boîtier lit, et quand
+
+| Mode OBD | Contenu | Quand |
+|---|---|---|
+| 09 (+ `22 F190`, `1A 90`) | VIN | au branchement |
+| 03 · 07 · 0A (+ `19 02 FF` en CAN) | défauts confirmés, en attente, permanents, autres calculateurs | au branchement, toutes les 60 s, bouton « Rescanner » |
+| 01 PID 01 | voyant moteur et moniteurs de préparation | avec les défauts |
+| 02 | freeze frame | quand les défauts changent |
+| 06 | autotests des moniteurs (CAN seulement) | au branchement, au premier démarrage du moteur, « Rescanner » |
+| 01 | valeurs en direct | chaque seconde moteur tournant, toutes les 2 s contact mis |
+| 04 | **effacement** des défauts | **seulement** sur demande (« Effacer DTC ») |
+
+Tous les modes sauf le 04 se contentent de **lire** : on peut les utiliser moteur tournant, sans
+risque pour la voiture.
+
+### Décodeur VIN dans le boîtier
+- Le boîtier lit le VIN dans tous les calculateurs qui répondent et garde la valeur majoritaire.
+- Il vérifie le VIN : 17 caractères, et le chiffre de contrôle ISO 3779 quand il est obligatoire.
+- Il décode sur place le constructeur (environ 140 préfixes WMI), le pays d'assemblage et l'année
+  probable.
+- Le serveur complète ensuite le décodage (modèle, moteur, boîte) et renvoie le véhicule au boîtier.
+
+### Éco-conduite
+Moteur tournant, le boîtier conseille de **monter** ou de **descendre** un rapport, ou
+d'**accélérer plus doucement**. Le conseil dépend du régime, de la charge, du papillon, de la
+vitesse, du carburant, du type de boîte et du nombre de rapports, réglés par voiture. Ce conseil est
+affiché sur la page locale, dans l'application et sur le port série. Il n'est jamais envoyé à Warsha.
+
+### Envois
+- **Warsha** : un envoi par seconde, seulement moteur tournant (voir le contrat plus bas).
+- **Serveur Render** : l'état complet toutes les 2 s, contact mis ou moteur tournant, et toutes les
+  10 s quand aucune voiture n'est branchée. Le serveur répond avec les commandes de l'application
+  (effacer, rescanner, redémarrer, véhicule).
+- Ces deux envois sont indépendants : un serveur Render lent ou endormi ne retarde pas Warsha.
+
+### Page locale du boîtier
+- Le boîtier crée son propre Wi-Fi **« ESP32-OBD2 »**. Sa page est à l'adresse `http://192.168.4.1`
+  ou `http://esp32-obd.local`.
+- Elle montre les jauges, les défauts et le véhicule. Elle a aussi une page `/history` (les 20
+  dernières sessions) et une page `/setup` (mode de connexion).
+- Les actions sensibles (effacer, redémarrer, changer le véhicule) demandent l'identifiant atelier.
+
+### Journal sur le port série (115 200 bauds)
+Chaque cycle de lecture, chaque valeur lue, chaque échange OBD brut, les lignes `[VIN]`,
+`[MODE 06]`, `[ÉCO]`, `[MOTEUR]` et `[PUSH]`. Ces journaux se règlent par les options `LOG_*` de
+`config.h`.
+
+---
+
+## 2. Le serveur — `obd-backend/`
+
+Node.js avec Express et WebSocket. Il est déployé sur Render (fichier `render.yaml`), et se met à
+jour tout seul à chaque envoi sur la branche `main`.
+
+- **Réception des données du boîtier.** Les envois sont protégés par le secret de l'appareil. Une
+  valeur non lue reste `null` : jamais un 0 inventé.
+- **Diffusion en temps réel** vers l'application par WebSocket.
+- **Détection automatique du véhicule.** Quand le boîtier envoie un nouveau VIN, le serveur le décode
+  (préfixes WMI, NHTSA, tables PSA) et renvoie marque, modèle, moteur et boîte au boîtier. Le VIN
+  peut aussi être tapé dans l'application (mode « saisie »).
+- **Base de codes défaut**, plus de 12 000 codes, génériques et constructeur.
+- **Décodage du mode 06** (`mode06.js`) : nom du moniteur, nom du test, unité, valeur mise à
+  l'échelle, dans ou hors des limites.
+- **Diagnostic IA** (`ai_diagnosis.js`, voir plus bas).
+- **Historique** des diagnostics, **rapports** par voiture et pour tout le parc, **score de santé**.
+- **Commandes vers la voiture** (effacer, rescanner, redémarrer), protégées par le mot de passe
+  atelier `ADMIN_TOKEN`.
+- **Simulateur Warsha** (`warsha_simulator.js`) : il envoie à Warsha exactement ce qu'enverrait le
+  boîtier, pour tester sans voiture.
+- **Pont local** (`esp32_bridge.js`) : il relaie les données d'un ESP32 joignable seulement en local
+  (192.168.4.1) vers le serveur. Il ne sert que sur un PC.
+
+### Variables d'environnement (Render › Environment)
+
+| Variable | Rôle |
+|---|---|
+| `ADMIN_TOKEN` | mot de passe atelier : commandes vers la voiture, analyse IA à la demande |
+| `GROQ_API_KEY` | clé Groq pour le diagnostic IA ; sans elle, l'IA est désactivée |
+| `GROQ_MODEL` | facultatif, `openai/gpt-oss-120b` par défaut |
+| `AI_REASONING_EFFORT` | facultatif, `low`, `medium` (par défaut) ou `high` |
+| `AI_MAX_PER_HOUR` / `AI_MAX_PER_DAY` | plafond d'analyses automatiques, 10 par heure et 30 par jour par défaut |
+| `WARSHA_DEVICE_SECRET` | secret de l'appareil Warsha pour le simulateur |
+| `DEVICE_SECRET`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` | liaison boîtier et Supabase |
+
+Modèle pour un PC : `obd-backend/.env.example`, à copier en `.env`. Le fichier `.env` n'est jamais
+commité.
+
+---
+
+## 3. L'application web — `obd-frontend/`
+
+React avec Vite. Le serveur la distribue (dossier `obd-backend/public/`) : une seule adresse pour le
+serveur et l'application, utilisable sur téléphone comme sur PC.
+
+| Onglet | Contenu |
+|---|---|
+| Vue d'ensemble | état de la voiture, **diagnostic IA**, **autotests mode 06**, éco-conduite, score de santé |
+| Capteurs Live / Graphiques PID | jauges et courbes des valeurs en direct |
+| Codes Défauts | défauts de chaque calculateur, statut, description, « Rescanner » |
+| Moniteurs OBD | moniteurs de préparation (ratés, catalyseur, sondes, EGR, EVAP…) |
+| Historique / Rapports Voitures | diagnostics enregistrés, rapport par voiture et pour le parc |
+| Sélection Véhicule | VIN automatique ou saisi, marque, modèle, moteur, carburant, boîte, nombre de rapports |
+| Décodeur VIN / Catalogue 98 marques | décodage d'un VIN, catalogue des marques et modèles |
+| Contrôles | mode de connexion du boîtier, effacer, rescanner, redémarrer, simulateur Warsha |
+
+---
+
+## 4. Le diagnostic IA (Groq)
+
+- **Quand il se lance.** Le boîtier a fini son diagnostic complet (VIN, défauts, mode 06), et l'état
+  de la voiture est nouveau. Le serveur attend 8 secondes que tout soit stable, puis lance l'analyse.
+  On peut aussi la lancer avec le bouton « Analyser maintenant », qui demande le mot de passe atelier.
+- **Ce que reçoit l'IA** : le véhicule, le VIN, les codes défaut avec leur calculateur, le freeze
+  frame, les moniteurs, les valeurs en direct et les autotests du mode 06.
+- **Ce qu'elle renvoie, en français** :
+  - la gravité, et si la voiture peut rouler ;
+  - un résumé ;
+  - les causes classées par probabilité, chacune avec les vérifications à faire et les pièces
+    concernées ;
+  - les actions immédiates, les conseils de conduite et les données à vérifier en plus.
+- **Économe.** Si l'état de la voiture n'a pas changé (mêmes défauts), le serveur reprend le
+  résultat déjà calculé, sans nouvel appel. Les analyses automatiques sont plafonnées par heure et
+  par jour.
+- **Rapide.** Une analyse prend environ 5 secondes et environ 4 000 jetons. L'offre gratuite de
+  Groq permet à peu près une analyse par minute.
+- **Indicatif.** Le résultat est à confirmer par les vérifications avant de remplacer une pièce.
+
+---
+
+## 5. Les données envoyées à Warsha
+
+Le boîtier écrit dans Supabase **uniquement** par la fonction `rpc/push_obd_data`, et ne touche à
+aucune autre table. Il suit ces règles :
+
+- un envoi par seconde, **seulement moteur tournant** ;
+- une valeur non lue vaut `null`, jamais 0 ni une ancienne valeur ;
+- `dtc` est toujours un tableau ;
+- à l'arrêt du moteur, un dernier envoi avec régime 0 et vitesse 0, puis plus rien ;
+- le `vin` est celui lu dans la voiture.
+
+Warsha reçoit des **valeurs brutes**, et fait lui-même son analyse. L'IA, le mode 06, le décodage
+VIN du boîtier et l'éco-conduite ne lui sont pas envoyés.
+
+---
+
+## 6. Utilisation à l'atelier, pas à pas
+
+1. Brancher le boîtier sur la prise OBD et **mettre le contact**. Le moteur n'a pas besoin de
+   tourner.
+2. Ouvrir l'application. Le VIN, le véhicule, les défauts et le mode 06 arrivent, puis le diagnostic
+   IA quelques secondes plus tard.
+3. Démarrer le moteur si besoin. Les valeurs en direct s'affichent chaque seconde, et le mode 06 est
+   relu une fois au premier démarrage.
+4. Faire les vérifications proposées, puis réparer.
+5. **Effacer les codes à la fin**, moteur arrêté et contact mis.
+6. Faire un essai routier de 15 à 20 minutes, puis appuyer sur **« Rescanner »** pour vérifier les
+   autotests.
+
+> ⚠ Ne pas débrancher la batterie et ne pas effacer les codes **avant** d'avoir lu le diagnostic :
+> la voiture remettrait à zéro le freeze frame, les moniteurs et les résultats du mode 06.
+
+---
+
+## 7. Installation
+
+### Boîtier
+1. Copier `obd-firmware/include/secrets.example.h` en `obd-firmware/include/secrets.h`, puis le
+   remplir :
+   - le Wi-Fi Internet (box ou partage de connexion du téléphone) ;
+   - la clé publique Supabase ;
+   - le secret de l'appareil Warsha ;
+   - le secret pour le serveur ;
+   - le mot de passe du Wi-Fi « ESP32-OBD2 » (8 caractères au moins) ;
+   - l'identifiant et le mot de passe atelier (8 caractères au moins).
+2. Vérifier `BACKEND_URL` dans `obd-firmware/include/config.h`, et le port COM dans
+   `obd-firmware/platformio.ini`.
+3. Compiler et flasher depuis la racine du dépôt :
+   ```
+   pio run -d obd-firmware            # compiler
+   pio run -d obd-firmware -t upload  # flasher l'ESP32 branché en USB
+   pio device monitor -d obd-firmware # journal série
+   ```
+
+### Serveur et application
+- **Render** : le blueprint `render.yaml` crée le service. Il faut ensuite ajouter `ADMIN_TOKEN` et
+  `GROQ_API_KEY` dans Render › Environment.
+- **Sur un PC** :
+  ```
+  cd obd-backend && npm install && npm start          # serveur sur http://localhost:3001
+  cd obd-frontend && npm install && npm run dev        # application en développement
+  cd obd-frontend && npm run build:backend             # reconstruire l'application dans obd-backend/public
+  ```
+
+---
+
+## 8. Sécurité
+
+- Les secrets ne sont **jamais** commités : `obd-firmware/include/secrets.h` et `obd-backend/.env`
+  sont dans `.gitignore`. La clé Groq et le mot de passe atelier ne vont que dans Render ›
+  Environment.
+- Les commandes qui agissent sur la voiture (effacer, redémarrer, véhicule) demandent le mot de passe
+  atelier, dans l'application comme sur la page locale.
+- Ne jamais faire tourner le simulateur Warsha en même temps que le boîtier s'ils utilisent le même
+  secret d'appareil.
+
+---
+
+## 9. Organisation du dépôt
+
+```
+obd-firmware/     boîtier ESP32 (PlatformIO) : lecture OBD, VIN, mode 06, éco, envois, page locale
+obd-backend/      serveur Node : API, WebSocket, véhicule, codes défaut, mode 06, IA, rapports
+  public/         application web compilée (distribuée par le serveur)
+obd-frontend/     sources de l'application web (React)
+haval-backend/    API du catalogue des modèles Haval (service Render séparé)
+dtc_db.js         base des codes défaut (lue par le serveur et le boîtier)
+vehicles_db.js    catalogue des marques et des préfixes VIN
+source-data/      listes de codes constructeur qui ont servi à construire la base
+supabase_setup.sql  tables et fonction push_obd_data côté Supabase
+render.yaml       déploiement Render
+```
+
+---
+
+## 10. État du projet et limites (décembre 2026)
+
+- Le serveur et l'application sont déployés sur Render. Le diagnostic IA Groq a été testé avec des
+  données fictives.
+- Le nouveau firmware (envoi à Render, décodeur VIN, mode 06, éco-conduite) compile, mais il **reste
+  à flasher et à tester sur une voiture**.
+- La mémoire flash de l'ESP32 est pleine à 99,5 % : il faut surveiller la taille avant d'ajouter du
+  code.
+- Le mode 06 ne marche qu'en CAN, en général sur les voitures de 2008 et après. Certains tests
+  constructeur s'affichent en valeur brute.
+- Sur l'offre gratuite, Render met le service en veille après 15 minutes sans trafic : le premier
+  chargement est alors lent. L'offre gratuite de Groq limite à environ une analyse IA par minute.

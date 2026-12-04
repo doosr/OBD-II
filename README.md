@@ -237,6 +237,48 @@ VIN du boîtier et l'éco-conduite ne lui sont pas envoyés.
 > ⚠ Ne pas débrancher la batterie et ne pas effacer les codes **avant** d'avoir lu le diagnostic :
 > la voiture remettrait à zéro le freeze frame, les moniteurs et les résultats du mode 06.
 
+### Test réel : débrancher un capteur
+
+Le code défaut n'apparaît pas toujours tout de suite. Trois choses se suivent : la voiture
+enregistre le défaut, le boîtier le relit, puis l'application l'affiche.
+
+| Étape | Délai |
+|---|---|
+| **La valeur du capteur change** dans « Capteurs Live ». Par exemple, la température d'eau saute à −40 °C ou le débit d'air tombe à 0. | 1 s pour le débit d'air, le régime, le papillon et la charge ; jusqu'à 10 s pour la température d'eau, la pression d'admission, la sonde lambda et la batterie |
+| **Le calculateur enregistre le défaut.** Un capteur débranché donne un code de circuit, par exemple P0117/P0118 pour la température d'eau ou P0100 à P0103 pour le débitmètre. | quelques secondes à environ 1 minute, souvent moteur tournant |
+| **Le boîtier relit les défauts.** | automatiquement toutes les **60 s**, ou **tout de suite** avec le bouton **« Rescanner »** |
+| **L'application affiche le code** | 1 à 2 s après la relecture |
+| **L'IA fait son analyse**, toute seule, puisque les défauts ont changé | environ 15 s après |
+
+**Le code passe par des étapes**
+- Il apparaît d'abord comme code **« en attente »** (mode 07). Le boîtier le lit déjà, donc il
+  s'affiche dans l'application.
+- Il devient **« confirmé »** et le **voyant moteur s'allume** soit tout de suite, soit seulement au
+  cycle de conduite suivant. Cela dépend de la voiture et du capteur.
+
+**Pour un test rapide : débranchez, attendez 30 secondes moteur tournant, puis appuyez sur
+« Rescanner ».**
+
+**Bons capteurs pour tester**
+- sonde de température d'eau ;
+- débitmètre d'air ;
+- capteur de pression d'admission ;
+- sonde de température d'air.
+
+**À éviter**
+- **Capteur vilebrequin** : le moteur cale ou ne démarre pas.
+- **Airbag** : c'est dangereux.
+- **Bobines ou injecteurs** moteur tournant : les ratés abîment le catalyseur.
+
+Débranchez et rebranchez plutôt **contact coupé**.
+
+**Après le test**
+1. Rebranchez le capteur.
+2. Contact mis et moteur arrêté, appuyez sur **« Effacer DTC »**.
+3. Sur les voitures CAN récentes, un code peut rester affiché comme **« permanent »** (mode 0A).
+   C'est normal : l'outil ne peut pas l'effacer, et le calculateur l'efface lui-même après quelques
+   trajets sans défaut.
+
 ---
 
 ## 7. Installation

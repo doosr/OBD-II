@@ -79,12 +79,24 @@ Projet PlatformIO (Arduino, ESP32).
 Tous les modes sauf le 04 se contentent de **lire** : on peut les utiliser moteur tournant, sans
 risque pour la voiture.
 
-### Décodeur VIN dans le boîtier
-- Le boîtier lit le VIN dans tous les calculateurs qui répondent et garde la valeur majoritaire.
-- Il vérifie le VIN : 17 caractères, et le chiffre de contrôle ISO 3779 quand il est obligatoire.
-- Il décode sur place le constructeur (environ 140 préfixes WMI), le pays d'assemblage et l'année
-  probable.
-- Le serveur complète ensuite le décodage (modèle, moteur, boîte) et renvoie le véhicule au boîtier.
+### VIN : lu dans la voiture, envoyé à l'application web
+Le VIN fait tout seul ce trajet, sans rien taper :
+
+1. **Le boîtier lit le VIN dans la voiture** au branchement. Il interroge tous les calculateurs qui
+   répondent et garde la valeur majoritaire.
+2. **Il le vérifie** : 17 caractères, et le chiffre de contrôle ISO 3779 quand il est obligatoire.
+3. **Il le décode sur place** : constructeur (environ 140 préfixes WMI), pays d'assemblage, année
+   probable. Ce décodage s'affiche déjà sur la page locale du boîtier, même sans Internet.
+4. **Il envoie le VIN au serveur**, puis à l'**application web** : il s'affiche dans l'onglet
+   « Sélection Véhicule », sous « VIN lu dans la voiture », avec le décodage du boîtier.
+5. **Le serveur décode le VIN en entier** (préfixes WMI, NHTSA, tables PSA) : marque, modèle,
+   année, moteur, type de boîte. La voiture devient le véhicule actif de l'application.
+6. **Le serveur renvoie ces informations au boîtier**, qui s'en sert pour les conseils
+   d'éco-conduite et sa page locale.
+
+Dans l'onglet « Sélection Véhicule », on peut garder la **détection automatique** (VIN lu par le
+boîtier) ou passer en **saisie** pour taper le VIN à la main. En détection automatique, une autre
+voiture branchée est reconnue toute seule grâce à son VIN.
 
 ### Éco-conduite
 Moteur tournant, le boîtier conseille de **monter** ou de **descendre** un rapport, ou

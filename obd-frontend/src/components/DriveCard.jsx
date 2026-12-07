@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Cog, RotateCcw } from 'lucide-react';
+import { Cog, RotateCcw, TrendingUp } from 'lucide-react';
 import { apiFetch } from '../api';
 import { fmtNum, hasNum } from '../lib/pids';
 
@@ -28,7 +28,7 @@ const STATE_TEXT = {
   unknown: ['—', 'Régime ou vitesse non lus']
 };
 
-export default function DriveCard({ liveData, notify }) {
+export default function DriveCard({ liveData, notify, onOpenPerformance }) {
   const [profile, setProfile] = useState(null);
   const d = liveData?.drive || null;
   const automatic = liveData?.gearbox === 'auto';
@@ -87,11 +87,18 @@ export default function DriveCard({ liveData, notify }) {
           <Cog size={16} style={{ verticalAlign: '-2px', marginRight: 6 }} />
           Rapport engagé & performances
         </div>
-        {table?.learned > 0 && (
-          <button className="topbar-btn" onClick={() => relearn(false)} title="Oublier les rapports appris pour cette voiture">
-            <RotateCcw size={13} /> Réapprendre la boîte
-          </button>
-        )}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {onOpenPerformance && (
+            <button className="topbar-btn" onClick={onOpenPerformance} title="Quel rapport à quelle vitesse, diagramme des vitesses, courbe du moteur">
+              <TrendingUp size={13} /> Courbes & diagramme
+            </button>
+          )}
+          {table?.learned > 0 && (
+            <button className="topbar-btn" onClick={() => relearn(false)} title="Oublier les rapports appris pour cette voiture">
+              <RotateCcw size={13} /> Réapprendre la boîte
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="drive-grid">

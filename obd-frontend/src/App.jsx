@@ -18,6 +18,7 @@ import VinSection from './components/VinSection';
 import CatalogueSection from './components/CatalogueSection';
 import ControlsSection from './components/ControlsSection';
 import TestBanner from './components/TestBanner';
+import PerformanceSection from './components/PerformanceSection';
 
 export default function App() {
   const initialRoute = parseLocation();
@@ -158,6 +159,7 @@ export default function App() {
               streamData={streamData}
               onOpenActiveReport={openActiveReport}
               onOpenCharts={() => navigateTo('charts')}
+              onOpenPerformance={() => navigateTo('performance')}
               aiState={aiState}
               setAiState={setAiState}
               notify={notify}
@@ -165,6 +167,8 @@ export default function App() {
           )}
 
           {section === 'gauges' && <GaugesSection liveData={liveData} />}
+
+          {section === 'performance' && <PerformanceSection liveData={liveData} notify={notify} />}
 
           {section === 'charts' && (
             <ChartsSection streamData={streamData} activeVehicle={activeVehicle} notify={notify} />

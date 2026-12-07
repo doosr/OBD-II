@@ -24,6 +24,7 @@ const MAX_CLUSTERS = 14;
 const MAX_PROFILES = 60;
 const SAMPLE_GAP_MS = 6000;   // deux lectures plus espacées ne se comparent pas
 const KW_PER_CH = 0.7355;
+const CURVE_BIN = 250;        // tr/min : courbe mesurée, une valeur par tranche
 
 // Étagement habituel (rapport ÷ dernier rapport), d'après des boîtes courantes :
 // 4 = BVA 4 anciennes, 5 = BVM5 (VW 02T, PSA BE4), 6 = BVM6 (Ford MMT6, Toyota EC60),
@@ -100,6 +101,89 @@ function rpmBand(fuel, specs = {}) {
   return { lo, hi: Math.max(base.hi, lo + 500), source: 'couple' };
 }
 
+// ─── Courbe caractéristique constructeur (forme approchée) ─────────────────────
+const IDLE_RPM = 800;
+
+function rpmRange(x) {
+  const r = cleanRpm(x);
+  if (!r) return null;
+  const [a, b] = r.split('-').map(Number);
+  return [a, b || a];
+}
+
+// Régime maxi (pour les axes) : un peu au-delà de la puissance maxi, sinon diesel 4 500 / essence 6 500
+function redlineOf(fuel, specs = {}) {
+  const p = rpmRange(specs.powerRpm);
+  if (p) return clamp(round(Math.max(p[1] * 1.15, p[1] + 600), 100), 3800, 9000);
+  return fuel === 'diesel' ? 4500 : 6500;
+}
+
+// Couple et puissance selon le régime, passant exactement par les valeurs constructeur :
+// couple maxi sur sa plage de régime, puissance maxi à son régime. Entre ces points, la forme
+// est celle d'un moteur courant (montée du couple depuis le ralenti, baisse après la puissance
+// maxi) : c'est une approximation, pas une mesure. null s'il manque une des quatre valeurs.
+function specCurve(specs = {}, fuel = 'gasoline') {
+  const s = cleanSpecs(specs);
+  const tr = rpmRange(s.torqueRpm), pr = rpmRange(s.powerRpm);
+  if (!s.torqueNm || !s.powerKw || !tr || !pr) return null;
+  const Tmax = s.torqueNm, Pmax = s.powerKw;
+  let [t1, t2] = tr, [p1, p2] = pr;
+  let adjusted = false;
+  t1 = Math.max(t1, IDLE_RPM + 200);
+  t2 = Math.max(t2, t1);
+  // Puissance maxi impossible avec ce couple maxi à ce régime : on garde les deux maxima,
+  // la puissance maxi est atteinte plus haut
+  if (Pmax * 9549 / p1 > Tmax) { p1 = Math.ceil(Pmax * 9549 / Tmax); adjusted = true; }
+  p2 = Math.max(p2, p1);
+  const R = Math.max(redlineOf(fuel, s), clamp(round(p2 * 1.1, 100), 3800, 9000));
+  if (t2 > p1) t2 = p1;
+  const Tp1 = Pmax * 9549 / p1, Tp2 = Pmax * 9549 / p2;
+  const T0 = Tmax * (fuel === 'diesel' ? 0.5 : 0.6);
+  // Baisse du couple après la plage de couple maxi : la puissance doit encore monter jusqu'à p1
+  const pExp = Tmax > Tp1 && p1 > t2 ? clamp(0.9 * Tp1 * (p1 - t2) / (p1 * (Tmax - Tp1)), 1, 2) : 1;
+
+  const torqueAt = (n) => {
+    if (n <= t1) {
+      const u = clamp((n - IDLE_RPM) / (t1 - IDLE_RPM), 0, 1);
+      return T0 + (Tmax - T0) * (1 - (1 - u) ** 2);
+    }
+    if (n <= t2) return Tmax;
+    if (n <= p1) return Tmax - (Tmax - Tp1) * ((n - t2) / (p1 - t2)) ** pExp;
+    if (n <= p2) return Pmax * 9549 / n;
+    return Tp2 * (p2 / n) ** 1.6;
+  };
+  const rpms = new Set();
+  for (let n = IDLE_RPM; n <= R; n += 100) rpms.add(n);
+  [t1, t2, p1, p2, R].forEach((n) => { if (n >= IDLE_RPM && n <= R) rpms.add(n); });
+  const points = [...rpms].sort((a, b) => a - b).map((rpm) => {
+    const t = torqueAt(rpm);
+    return { rpm, torqueNm: Math.round(t), powerKw: Math.round(t * rpm / 9549 * 10) / 10 };
+  });
+  // adjusted : puissance maxi impossible au régime saisi avec ce couple maxi (saisie à vérifier)
+  return { points, redline: R, torqueRpm: [t1, t2], powerRpm: [p1, p2], torqueNm: Tmax, powerKw: Pmax, adjusted };
+}
+
+// Quel rapport à quelle vitesse : rapport g conseillé de lo/k(g) à lo/k(g+1) km/h (même règle
+// que le rapport optimal), régime au passage, vitesse au régime maxi
+function shiftTable(table, band, redline) {
+  if (!table || !['exact', 'probable'].includes(table.confidence)) return [];
+  const g = table.gears;
+  return g.map((x, i) => {
+    const next = g[i + 1];
+    const from = i === 0 ? 0 : Math.round(band.lo / x.k);
+    const to = next ? Math.round(band.lo / next.k) : null;
+    return {
+      gear: x.gear,
+      from,
+      to,
+      rpmIn: i === 0 ? null : round(x.k * from, 10),
+      rpmOut: next ? round(x.k * (band.lo / next.k), 10) : null,
+      vmax: Math.round(redline / x.k),
+      learned: x.learned
+    };
+  });
+}
+
 // ─── PID A4 : rapport engagé lu dans la voiture ────────────────────────────────
 // Norme (SAE J1979) : bit A1 = donnée disponible, rapport de boîte = (256C+D)/1000.
 // N° du rapport : quartet haut de A (relevés terrain : 01 = point mort, 11 = 1re, 21 = 2e…).
@@ -133,7 +217,7 @@ function vehicleKeys(vehicle = {}, ecuVin = '') {
 }
 
 function emptyProfile(label) {
-  return { label, clusters: [], peak: null, refTorqueNm: 0, a4Seen: false, updatedAt: new Date().toISOString() };
+  return { label, clusters: [], peak: null, curve: {}, refTorqueNm: 0, a4Seen: false, updatedAt: new Date().toISOString() };
 }
 
 // Profil de la voiture, créé au besoin. Voiture d'abord connue sans VIN, puis VIN appris :
@@ -333,6 +417,15 @@ function onFrame(frame, store, { learn = true } = {}) {
         profile.peak = p;
         changed = true;
       }
+      // Courbe mesurée : couple le plus haut vu par tranche de 250 tr/min (enveloppe)
+      if (torqueNm > 0) {
+        if (!profile.curve || typeof profile.curve !== 'object') profile.curve = {};
+        const bin = String(Math.floor(rpm / CURVE_BIN) * CURVE_BIN);
+        if (!(profile.curve[bin]?.[1] >= torqueNm)) {
+          profile.curve[bin] = [Math.round(rpm), torqueNm];
+          changed = true;
+        }
+      }
     }
   }
 
@@ -389,12 +482,26 @@ function profileView(store, vehicle = store.activeVehicle || {}) {
   const specs = cleanSpecs(vehicle);
   const noGears = noGearsOf(vehicle);
   const table = noGears ? gearTable(null) : gearTable(profile, vehicle.gears);
+  const band = rpmBand(vehicle.fuel, specs);
+  const curveSpec = specCurve(specs, vehicle.fuel);
+  const redline = curveSpec ? curveSpec.redline : redlineOf(vehicle.fuel, specs);
+  const measuredCurve = Object.values(profile?.curve || {})
+    .filter((x) => Array.isArray(x) && x[0] > 0 && x[1] > 0)
+    .sort((a, b) => a[0] - b[0])
+    .map(([rpm, nm]) => ({ rpm, torqueNm: nm, powerKw: Math.round(nm * rpm / 9549 * 10) / 10 }));
   return {
     key: slot?.key || '',
     noGears,
+    fuel: vehicle.fuel || 'gasoline',
+    gearbox: vehicle.gearbox === 'auto' ? 'auto' : 'manual',
+    idleRpm: IDLE_RPM,
+    redline,
+    specCurve: curveSpec,
+    measuredCurve,
+    shifts: noGears ? [] : shiftTable(table, band, redline),
     specs,
     catalogPower: catalogPower(vehicle.engine) || catalogPower(vehicle.model),
-    band: rpmBand(vehicle.fuel, specs),
+    band,
     table,
     clusters: profile?.clusters || [],
     peak: profile?.peak || null,
@@ -411,6 +518,7 @@ function resetProfile(store, vehicle, all = false) {
   slot.profile.clusters = [];
   if (all) {
     slot.profile.peak = null;
+    slot.profile.curve = {};
     slot.profile.refTorqueNm = 0;
   }
   slot.profile.updatedAt = new Date().toISOString();
@@ -426,6 +534,9 @@ module.exports = {
   powerKwFromText,
   catalogPower,
   rpmBand,
+  specCurve,
+  shiftTable,
+  redlineOf,
   decodeA4,
   gearTable,
   gearFromRatio,

@@ -170,6 +170,23 @@ performances » de la vue d'ensemble :
   puissance. Sinon, l'application affiche la plage du catalogue (« 155-180 ch selon version ») ou
   le couple de référence lu dans le calculateur (PID 63).
 
+Onglet **Moteur & Boîte** (`/moteur`) :
+
+- **Quel rapport mettre ?** En haut, le rapport à mettre à la vitesse actuelle (« À 70 km/h, mettez
+  la 6e · 1 550 tr/min »), puis le rapport engagé et le conseil (▲ montez, ▼ rétrogradez,
+  ✓ bon rapport). Le tableau donne, pour chaque rapport, sa plage de vitesse conseillée, le régime en
+  entrant et au passage du suivant, et la vitesse au régime maxi. Ces valeurs sont calculées avec
+  les rapports appris de la voiture : « exact » quand toute la boîte a été apprise. Avant
+  l'apprentissage, le tableau affiche les valeurs générales du boîtier.
+- **Diagramme des vitesses** : le régime selon la vitesse dans chaque rapport, avec la plage
+  économique et, en vert, le moment où passer le rapport suivant. Le survol (ou les flèches du
+  clavier) donne le régime de chaque rapport à une vitesse.
+- **Courbe caractéristique du moteur** : le couple (N·m) et la puissance (kW) selon le régime, en
+  deux graphiques. La courbe constructeur passe exactement par le couple maxi et la puissance maxi
+  saisis ; entre ces points, sa forme est une approximation. La courbe mesurée sur la voiture
+  (PID 62 × 63) garde le couple le plus haut par tranche de 250 tr/min. Le point « maintenant » est
+  le couple et la puissance du moment. Un tableau des valeurs est disponible.
+
 ### Envois
 - **Warsha** : un envoi par seconde, seulement moteur tournant (voir le contrat plus bas).
 - **Serveur Render** : l'état complet toutes les 2 s, contact mis ou moteur tournant, et toutes les
@@ -239,6 +256,7 @@ serveur et l'application, utilisable sur téléphone comme sur PC.
 | Onglet | Contenu |
 |---|---|
 | Vue d'ensemble | état de la voiture, **kilométrage**, **diagnostic IA**, **autotests mode 06**, éco-conduite, **rapport engagé / optimal, couple, puissance**, score de santé |
+| Moteur & Boîte | **quel rapport mettre** (vitesses de chaque rapport), **diagramme des vitesses**, **courbe caractéristique du moteur** (couple et puissance selon le régime) |
 | Capteurs Live / Graphiques PID | jauges et courbes des valeurs en direct |
 | Codes Défauts | défauts de chaque calculateur, statut, description, « Rescanner » |
 | Moniteurs OBD | moniteurs de préparation (ratés, catalyseur, sondes, EGR, EVAP…), **calculateurs du véhicule** (ABS, airbags, BCM… : répond, défauts, référence), bouton « Lire les calculateurs » |

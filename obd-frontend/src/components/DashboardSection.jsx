@@ -8,7 +8,7 @@ import Mode06Card from './Mode06Card';
 import { fmtKm, fmtNum, hasNum } from '../lib/pids';
 
 export default function DashboardSection({
-  liveData, streamData, onOpenActiveReport, onOpenCharts, aiState, setAiState, notify
+  liveData, streamData, onOpenActiveReport, onOpenCharts, onOpenPerformance, aiState, setAiState, notify
 }) {
   const canvasRef = useRef(null);
 
@@ -133,7 +133,7 @@ export default function DashboardSection({
       <Mode06Card liveData={liveData} />
 
       <EcoDriveCard liveData={liveData} />
-      <DriveCard liveData={liveData} notify={notify} />
+      <DriveCard liveData={liveData} notify={notify} onOpenPerformance={onOpenPerformance} />
 
       <HealthScoreCard liveData={liveData} onOpenActiveReport={onOpenActiveReport} />
 

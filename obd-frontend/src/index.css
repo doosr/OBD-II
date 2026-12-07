@@ -571,6 +571,33 @@ code, .mono {
 .link-btn { background: none; border: none; color: var(--cyan); cursor: pointer; font-size: 0.74rem; text-decoration: underline; margin-left: 8px; padding: 0; }
 @media (max-width: 900px) { .drive-grid { grid-template-columns: 1fr 1fr; } }
 
+/* Moteur & boîte (PerformanceSection) : rapport à mettre, diagramme des vitesses, courbes moteur */
+.perf-hero { text-align: center; font-size: 1.25rem; font-weight: 700; padding: 10px 6px 4px; }
+.perf-hero-gear { font-size: 2.2rem; font-weight: 800; color: var(--green); margin-left: 4px; }
+.perf-hero-rpm { font-size: 1rem; font-weight: 600; color: var(--text2); }
+.perf-verdict { text-align: center; font-weight: 700; margin-bottom: 8px; }
+.perf-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.perf-table th { text-align: left; color: var(--text3); font-weight: 600; font-size: 0.72rem; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.perf-table td { padding: 6px 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+.perf-table tr.opt td { background: rgba(10, 172, 35, 0.12); }
+.perf-table tr.opt td:first-child { box-shadow: inset 3px 0 0 #0aac23; }
+.perf-table tr.cur td:first-child::after { content: ' ◀ engagé'; color: #338ced; font-size: 0.7rem; font-weight: 600; }
+.perf-specline { font-size: 0.82rem; margin-bottom: 10px; line-height: 1.5; }
+.perf-chart-title { font-size: 0.76rem; color: var(--text2); font-weight: 600; margin-bottom: 2px; }
+.xy-chart { width: 100%; }
+.xy-chart > div:focus-visible { outline: 1px solid var(--cyan); outline-offset: 2px; border-radius: 4px; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.74rem; color: var(--text2); margin-bottom: 4px; }
+.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-swatch-band { display: inline-block; width: 16px; height: 10px; border-radius: 2px; border: 1px solid rgba(10, 172, 35, 0.5); }
+.chart-tick { fill: var(--text2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart-axis-title { fill: var(--text3); font-size: 11px; }
+.chart-end-label { fill: var(--text); font-size: 11px; font-weight: 600; paint-order: stroke; stroke: var(--bg2); stroke-width: 3px; }
+.chart-tooltip { position: absolute; top: 8px; z-index: 5; pointer-events: none; background: var(--bg4); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 0.74rem; box-shadow: var(--shadow); min-width: 180px; }
+.chart-tooltip-title { font-weight: 700; margin-bottom: 4px; }
+.chart-tooltip-row { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+.chart-tooltip-row strong { margin-left: auto; padding-left: 10px; font-variant-numeric: tabular-nums; }
+@media print { .chart-tooltip { display: none; } }
+
 /* Calculateurs du véhicule (ModulesCard) */
 .mod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
 .mod-item { background: var(--bg3); border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: var(--radius2); padding: 10px 12px; }

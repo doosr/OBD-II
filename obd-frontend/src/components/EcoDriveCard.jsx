@@ -17,13 +17,13 @@ const ADVICE = {
 };
 
 // Même tableau que le boîtier (config.h, ECO_GEAR_SPEEDS_4…7) : km/h dès lesquels 2e, 3e…
-const GEAR_SPEEDS = {
+export const GEAR_SPEEDS = {
   4: [20, 35, 55],
   5: [15, 30, 45, 60],
   6: [15, 30, 45, 60, 75],
   7: [15, 30, 45, 60, 75, 90]
 };
-const DEFAULT_GEARS = 5;   // ECO_GEARS_DEFAULT
+export const DEFAULT_GEARS = 5;   // ECO_GEARS_DEFAULT
 
 const STORAGE_KEY = 'ecoMode';
 
@@ -31,7 +31,7 @@ function gearLabel(g) {
   return g === 1 ? '1re' : `${g}e`;
 }
 
-function gearsOf(n) {
+export function gearsOf(n) {
   const g = Number(n);
   if (!(g >= 4)) return DEFAULT_GEARS;
   return Math.min(g, 7);

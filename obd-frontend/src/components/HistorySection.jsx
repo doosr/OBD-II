@@ -17,7 +17,8 @@ export default function HistorySection({
   async function handleClear(id) {
     try {
       await apiFetch(`/api/obd/diagnostics/${id}/clear`, { method: 'PATCH' });
-      notify('DTC effacés ✓', 'ok');
+      // Marqué « effacé » seulement quand la voiture a confirmé (boîtier branché, contact mis)
+      notify('Effacement envoyé au boîtier : la session sera marquée effacée quand la voiture aura confirmé', 'ok');
       onRefresh();
     } catch (e) {
       notify(e.message, 'error');
@@ -94,6 +95,7 @@ export default function HistorySection({
                   <tr key={d.id}>
                     <td className="mono" style={{ fontSize: '0.76rem' }}>
                       {new Date(d.created_at).toLocaleString('fr-FR')}
+                      {d.test_id && <div style={{ fontSize: '0.68rem', color: 'var(--text3)' }}>{d.test_id}</div>}
                     </td>
                     <td style={{ fontSize: '0.8rem', minWidth: 110 }}>
                       {c ? (

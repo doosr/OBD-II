@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { LineChart } from 'lucide-react';
 import HealthScoreCard from './HealthScoreCard';
 import EcoDriveCard from './EcoDriveCard';
+import DriveCard from './DriveCard';
 import AiDiagnosisCard from './AiDiagnosisCard';
 import Mode06Card from './Mode06Card';
 import { fmtKm, fmtNum, hasNum } from '../lib/pids';
@@ -132,6 +133,7 @@ export default function DashboardSection({
       <Mode06Card liveData={liveData} />
 
       <EcoDriveCard liveData={liveData} />
+      <DriveCard liveData={liveData} notify={notify} />
 
       <HealthScoreCard liveData={liveData} onOpenActiveReport={onOpenActiveReport} />
 

@@ -1,0 +1,434 @@
+// ═══════════════════════════════════════════════════════════════════════════════
+//  drive_profile.js — Rapport engagé, rapport optimal, couple et puissance, par voiture
+//
+//  Rapport engagé :
+//   1. lu dans la voiture : PID 01 A4 « rapport engagé » (voitures récentes, surtout
+//      boîtes automatiques). Le boîtier l'envoie brut ("a4"), il est décodé ici ;
+//   2. sinon calculé : régime ÷ vitesse (tr/min par km/h) est fixe pour chaque rapport,
+//      embrayage relâché. Le serveur apprend ces valeurs pour chaque voiture en roulant.
+//      Tous les rapports vus (et nombre de rapports renseigné) : le rapport affiché est exact.
+//      Avant : position estimée d'après l'étagement habituel des boîtes (« probable »).
+//
+//  Couple : PID 62 (couple réel, % du couple de référence) × PID 63 (couple de référence, N·m).
+//  Puissance = couple × régime ÷ 9549 (kW). Pics mesurés gardés pour chaque voiture.
+//  Rapport optimal : le plus haut rapport qui garde le moteur dans sa plage économique.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+const LEARN_MIN_SPEED = 15;   // km/h : vitesse lue au km/h près, trop imprécise plus bas
+const MIN_RPM = 1000;         // tr/min : en dessous, ralenti possible (point mort, embrayage)
+const STABLE = 0.03;          // deux lectures de suite à moins de 3 % : embrayage relâché
+const SAME_GEAR = 0.04;       // même rapport si à moins de 4 %
+const MATCH = 0.06;           // lecture reconnue comme un rapport si à moins de 6 %
+const CONFIRM_N = 3;          // lectures stables pour retenir un rapport
+const MAX_CLUSTERS = 14;
+const MAX_PROFILES = 60;
+const SAMPLE_GAP_MS = 6000;   // deux lectures plus espacées ne se comparent pas
+const KW_PER_CH = 0.7355;
+
+// Étagement habituel (rapport ÷ dernier rapport), d'après des boîtes courantes :
+// 4 = BVA 4 anciennes, 5 = BVM5 (VW 02T, PSA BE4), 6 = BVM6 (Ford MMT6, Toyota EC60),
+// 7 = BVA 7 (Mercedes 7G), 8 = ZF 8HP. Sert seulement à placer des rapports pas encore vus.
+const TEMPLATES = {
+  4: [4.06, 2.24, 1.43, 1],
+  5: [4.35, 2.4, 1.63, 1.24, 1],
+  6: [5.2, 2.85, 1.93, 1.48, 1.19, 1],
+  7: [6, 3.9, 2.6, 1.88, 1.37, 1.12, 1],
+  8: [7, 4.67, 3.13, 2.49, 1.93, 1.49, 1.25, 1]
+};
+
+function template(n) {
+  if (TEMPLATES[n]) return TEMPLATES[n];
+  // 9 / 10 rapports : écart total ≈ n, progression géométrique
+  return Array.from({ length: n }, (_, i) => Math.pow(n, (n - 1 - i) / (n - 1)));
+}
+
+const num = (x) => (x === null || x === undefined || x === '' ? NaN : Number(x));
+const round = (x, step = 1) => Math.round(x / step) * step;
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+// ─── Caractéristiques constructeur (saisies, VIN, catalogue) ────────────────────
+
+// "1750", "1750-2500", "1 750 – 2 500" → "1750-2500" ; '' si invalide
+function cleanRpm(x) {
+  const m = String(x ?? '').replace(/\s/g, '').match(/^(\d{3,5})(?:[-–à](\d{3,5}))?$/);
+  if (!m) return '';
+  const a = Number(m[1]), b = m[2] ? Number(m[2]) : 0;
+  if (a < 500 || a > 20000 || (b && (b < a || b > 20000))) return '';
+  return b && b !== a ? `${a}-${b}` : String(a);
+}
+
+function rpmLow(x) {
+  const r = cleanRpm(x);
+  return r ? Number(r.split('-')[0]) : 0;
+}
+
+function cleanSpecs(b = {}) {
+  const kw = num(b.powerKw), nm = num(b.torqueNm);
+  return {
+    powerKw: kw >= 5 && kw <= 1500 ? Math.round(kw * 10) / 10 : 0,
+    powerRpm: cleanRpm(b.powerRpm),
+    torqueNm: nm >= 10 && nm <= 3000 ? Math.round(nm) : 0,
+    torqueRpm: cleanRpm(b.torqueRpm)
+  };
+}
+
+// Puissance du décodage VIN : « 120 ch / 88 kW », « 150 ch » → kW (0 si absente)
+function powerKwFromText(text) {
+  const t = String(text || '');
+  const kw = t.match(/(\d+(?:[.,]\d+)?)\s*kW/i);
+  if (kw) return Math.round(Number(kw[1].replace(',', '.')) * 10) / 10;
+  const ch = t.match(/(\d+(?:[.,]\d+)?)\s*(?:ch|hp|cv|ps)\b/i);
+  return ch ? Math.round(Number(ch[1].replace(',', '.')) * KW_PER_CH * 10) / 10 : 0;
+}
+
+// Puissance écrite dans la motorisation du catalogue : « 1.4 T-Jet 155-180 ch » → {min:155, max:180}
+function catalogPower(engineText) {
+  const m = String(engineText || '').match(/(\d{2,4})(?:\s*[-–\/]\s*(\d{2,4}))?\s*(?:ch|cv|ps)\b/i);
+  if (!m) return null;
+  const min = Number(m[1]), max = m[2] ? Number(m[2]) : min;
+  return min >= 20 && max >= min && max <= 2000 ? { min, max } : null;
+}
+
+// Plage économique de régime. Par défaut diesel 1300-2000, essence 1500-2500 tr/min (seuils
+// du conseil éco du boîtier + marge). Couple maxi connu : le bas de plage suit son régime.
+function rpmBand(fuel, specs = {}) {
+  const diesel = fuel === 'diesel';
+  const base = diesel ? { lo: 1300, hi: 2000 } : { lo: 1500, hi: 2500 };
+  const tq = rpmLow(specs.torqueRpm);
+  if (!tq) return { ...base, source: 'défaut' };
+  const lo = clamp(round(tq * 0.85, 50), diesel ? 1200 : 1300, base.hi - 300);
+  return { lo, hi: Math.max(base.hi, lo + 500), source: 'couple' };
+}
+
+// ─── PID A4 : rapport engagé lu dans la voiture ────────────────────────────────
+// Norme (SAE J1979) : bit A1 = donnée disponible, rapport de boîte = (256C+D)/1000.
+// N° du rapport : quartet haut de A (relevés terrain : 01 = point mort, 11 = 1re, 21 = 2e…).
+// À confirmer sur une voiture qui l'annonce : le brut est gardé dans la trame ("a4_raw").
+function decodeA4(hex) {
+  const h = String(hex || '');
+  if (!/^[0-9A-Fa-f]{8}$/.test(h)) return null;
+  const A = parseInt(h.slice(0, 2), 16), C = parseInt(h.slice(4, 6), 16), D = parseInt(h.slice(6, 8), 16);
+  if (!(A & 0x03)) return null;
+  const ratio = (C * 256 + D) / 1000;
+  const g = A >> 4;
+  return {
+    gear: (A & 0x01) && g <= 10 ? g : null,          // 0 = point mort
+    ratio: ratio >= 0.3 && ratio <= 8 ? Math.round(ratio * 1000) / 1000 : null
+  };
+}
+
+// ─── Profils : un par voiture ───────────────────────────────────────────────────
+
+const normKey = (x) => String(x || '').trim().toLowerCase().replace(/\s+/g, ' ');
+const known = (x) => Boolean(x) && !['inconnu', '—', '-', 'autre'].includes(normKey(x));
+
+// Clés de la voiture : VIN (lu dans la voiture, sinon celui du véhicule actif), sinon
+// marque | modèle | année | moteur. null si la voiture n'est pas identifiée.
+function vehicleKeys(vehicle = {}, ecuVin = '') {
+  const vin = String(ecuVin || vehicle.vin || '').toUpperCase();
+  const name = known(vehicle.make) && known(vehicle.model)
+    ? `car:${[vehicle.make, vehicle.model, vehicle.year, vehicle.engine].map(normKey).join('|')}`
+    : '';
+  return { vinKey: vin.length === 17 ? `vin:${vin}` : '', nameKey: name };
+}
+
+function emptyProfile(label) {
+  return { label, clusters: [], peak: null, refTorqueNm: 0, a4Seen: false, updatedAt: new Date().toISOString() };
+}
+
+// Profil de la voiture, créé au besoin. Voiture d'abord connue sans VIN, puis VIN appris :
+// le profil appris sous son nom passe sous le VIN.
+function profileFor(store, vehicle, ecuVin = '', create = true) {
+  if (!store.driveProfiles || typeof store.driveProfiles !== 'object') store.driveProfiles = {};
+  const all = store.driveProfiles;
+  const { vinKey, nameKey } = vehicleKeys(vehicle, ecuVin);
+  const key = vinKey || nameKey;
+  if (!key) return null;
+  if (!all[key] && vinKey && nameKey && all[nameKey] && (!ecuVin || ecuVin === vehicle.vin)) {
+    all[vinKey] = all[nameKey];
+    delete all[nameKey];
+  }
+  if (!all[key]) {
+    if (!create) return null;
+    all[key] = emptyProfile([vehicle.make, vehicle.model, vehicle.year].filter(known).join(' '));
+    const keys = Object.keys(all);
+    if (keys.length > MAX_PROFILES) {
+      keys.sort((a, b) => String(all[a].updatedAt).localeCompare(String(all[b].updatedAt)));
+      keys.slice(0, keys.length - MAX_PROFILES).forEach((k) => delete all[k]);
+    }
+  }
+  return { key, profile: all[key] };
+}
+
+// ─── Apprentissage des rapports ────────────────────────────────────────────────
+
+// Une lecture : apprise si régime ÷ vitesse est stable depuis la lecture précédente
+// (embrayage relâché, pas de changement de rapport). mem : état en mémoire de la voiture.
+function learnRatio(profile, mem, rpm, speed, now) {
+  if (!(speed >= LEARN_MIN_SPEED && rpm >= MIN_RPM)) {
+    mem.prevK = null;
+    return false;
+  }
+  const k = rpm / speed;
+  const prev = mem.prevK, prevAt = mem.prevAt;
+  mem.prevK = k;
+  mem.prevAt = now;
+  // Vitesse au km/h près : tolérance plus large à basse vitesse
+  const tol = Math.max(STABLE, 0.6 / speed);
+  if (prev == null || now - prevAt > SAMPLE_GAP_MS || Math.abs(k - prev) > prev * tol) return false;
+
+  const cl = profile.clusters;
+  let best = null;
+  for (const c of cl) {
+    const d = Math.abs(Math.log(k / c.k));
+    if (d <= Math.log(1 + Math.max(SAME_GEAR, tol)) && (!best || d < best.d)) best = { c, d };
+  }
+  if (best) {
+    best.c.n += 1;
+    best.c.k = Math.round((best.c.k + (k - best.c.k) / Math.min(best.c.n, 50)) * 1000) / 1000;
+  } else {
+    cl.push({ k: Math.round(k * 1000) / 1000, n: 1 });
+  }
+  // Deux groupes devenus voisins : un seul rapport
+  cl.sort((a, b) => b.k - a.k);
+  for (let i = cl.length - 1; i > 0; i--) {
+    if (Math.abs(Math.log(cl[i - 1].k / cl[i].k)) <= Math.log(1 + SAME_GEAR)) {
+      const a = cl[i - 1], b = cl[i], n = a.n + b.n;
+      a.k = Math.round(((a.k * a.n + b.k * b.n) / n) * 1000) / 1000;
+      a.n = n;
+      cl.splice(i, 1);
+    }
+  }
+  // Trop de groupes : on oublie les moins vus
+  while (cl.length > MAX_CLUSTERS) {
+    let weakest = 0;
+    cl.forEach((c, i) => { if (c.n < cl[weakest].n) weakest = i; });
+    cl.splice(weakest, 1);
+  }
+  profile.updatedAt = new Date().toISOString();
+  return true;
+}
+
+// Combinaisons croissantes de m places parmi n
+function* combos(n, m, start = 0, acc = []) {
+  if (acc.length === m) { yield acc; return; }
+  for (let i = start; i <= n - (m - acc.length); i++) yield* combos(n, m, i + 1, [...acc, i]);
+}
+
+// Table des rapports de la voiture : régime ÷ vitesse pour chaque rapport, appris ou estimé.
+// gearsSetting : nombre de rapports renseigné (0 = inconnu).
+function gearTable(profile, gearsSetting = 0) {
+  const n0 = Number(gearsSetting) >= 4 && Number(gearsSetting) <= 10 ? Number(gearsSetting) : 0;
+  let pool = (profile?.clusters || []).filter((c) => c.n >= CONFIRM_N);
+  if (!pool.length) return { gears: [], total: n0, learned: 0, confidence: 'none', gearsKnown: Boolean(n0) };
+  if (n0 && pool.length > n0) pool = [...pool].sort((a, b) => b.n - a.n).slice(0, n0);
+  pool = [...pool].sort((a, b) => b.k - a.k);   // 1re = régime ÷ vitesse le plus grand
+  // Nombre de rapports inconnu : 5 ou 6 (boîtes manuelles courantes), celui qui colle le mieux
+  const totals = n0 ? [n0] : [...new Set([5, 6, Math.min(pool.length, 10)])].filter((n) => n >= pool.length && n >= 4);
+
+  // Meilleur placement des rapports vus ; « second » = meilleur placement qui les numérote autrement
+  let best = null;
+  const byNumbering = new Map();
+  for (const total of totals) {
+    const t = template(total);
+    for (const slots of combos(total, pool.length)) {
+      const r = slots.map((s, j) => Math.log(pool[j].k) - Math.log(t[s]));
+      const mean = r.reduce((a, x) => a + x, 0) / r.length;
+      const score = r.reduce((a, x) => a + (x - mean) ** 2, 0);
+      const key = slots.join(',');
+      if (!(byNumbering.get(key) <= score)) byNumbering.set(key, score);
+      if (!best || score < best.score) best = { total, slots: [...slots], scale: mean, score };
+    }
+  }
+  let second = Infinity;
+  for (const [key, score] of byNumbering) if (key !== best.slots.join(',')) second = Math.min(second, score);
+  const total = best.total;
+  const t = template(total);
+
+  const gears = t.map((ti, g) => {
+    const j = best.slots.indexOf(g);
+    return j >= 0
+      ? { gear: g + 1, k: pool[j].k, learned: true, n: pool[j].n }
+      : { gear: g + 1, k: Math.round(Math.exp(best.scale) * ti * 1000) / 1000, learned: false, n: 0 };
+  });
+  let confidence;
+  if (pool.length === total && n0) confidence = 'exact';
+  else if (pool.length >= 2 && second - best.score > 0.01) confidence = 'probable';
+  else confidence = 'incertain';
+  return { gears, total, learned: pool.length, confidence, gearsKnown: Boolean(n0) };
+}
+
+// Rapport engagé d'après régime ÷ vitesse
+function gearFromRatio(table, rpm, speed) {
+  if (!(speed >= 0) || !(rpm >= 0)) return { state: 'unknown' };
+  if (speed < 5) return { state: 'stopped' };
+  if (!table.gears.length) return { state: 'learning' };
+  const k = rpm / speed;
+  const tol = Math.log(1 + Math.max(MATCH, 1 / speed));
+  let best = null;
+  for (const g of table.gears) {
+    const d = Math.abs(Math.log(k / g.k));
+    if (d <= tol && (!best || d < best.d)) best = { g, d };
+  }
+  if (best) return { state: 'gear', gear: best.g.gear, estimated: !best.g.learned };
+  if (rpm < 1100) return { state: 'neutral' };   // ralenti en roulant : point mort ou débrayé
+  return { state: 'slipping' };                   // changement de rapport, embrayage
+}
+
+// Régime dans chaque rapport à cette vitesse ; optimal = le plus haut qui garde le régime
+// au-dessus du bas de la plage économique (sinon la 1re)
+function optimalGear(table, speed, band) {
+  if (!table.gears.length || !(speed >= 10)) return null;
+  const rows = table.gears.map((g) => ({ gear: g.gear, rpm: round(g.k * speed, 10), learned: g.learned }));
+  let opt = rows[0];
+  for (const r of rows) if (r.rpm >= band.lo) opt = r;
+  return { gear: opt.gear, rpm: opt.rpm, rows };
+}
+
+// Voiture sans rapports : électrique (un seul rapport de réduction), boîte à variation continue
+function noGearsOf(vehicle = {}) {
+  if (vehicle.fuel === 'electric') return 'single';
+  if (/(?<![a-z])(?:e-?cvt|cvt|multitronic|xtronic|lineartronic)(?![a-z])/i.test(`${vehicle.engine || ''} ${vehicle.model || ''}`)) return 'cvt';
+  return '';
+}
+
+// ─── Trame reçue ───────────────────────────────────────────────────────────────
+
+const memory = new Map();   // clé voiture → { prevK, prevAt } (lectures précédentes)
+
+// Calcule frame.drive. learn = false pour le simulateur (rien n'est appris).
+// Renvoie true si le profil a changé (à enregistrer).
+function onFrame(frame, store, { learn = true } = {}) {
+  const vehicle = store.activeVehicle || {};
+  const specs = cleanSpecs(vehicle);
+  const rpm = num(frame.rpm), speed = num(frame.speed);
+  const tqPct = num(frame.tq), tqRef = num(frame.tq_ref);
+  const a4 = decodeA4(frame.a4_raw);
+  const slot = profileFor(store, vehicle, frame.ecu_vin, learn);
+  const profile = slot?.profile || null;
+  const noGears = noGearsOf(vehicle);
+  let changed = false;
+
+  // Couple et puissance instantanés (calculateur moteur)
+  const refNm = tqRef >= 20 && tqRef <= 3000 ? tqRef : (profile?.refTorqueNm || 0);
+  const torqueNm = refNm && tqPct >= -125 && tqPct <= 130 ? Math.round((tqPct / 100) * refNm) : null;
+  const powerKw = torqueNm !== null && torqueNm >= 0 && rpm > 0 ? Math.round((torqueNm * rpm / 9549) * 10) / 10 : null;
+
+  if (learn && profile) {
+    if (tqRef >= 20 && tqRef <= 3000 && profile.refTorqueNm !== tqRef) { profile.refTorqueNm = tqRef; changed = true; }
+    if (a4 && !profile.a4Seen) { profile.a4Seen = true; changed = true; }
+    if (!noGears && a4?.gear == null) {
+      const mem = memory.get(slot.key) || {};
+      memory.set(slot.key, mem);
+      if (learnRatio(profile, mem, rpm, speed, frame.ts || Date.now())) changed = true;
+    }
+    // Pics mesurés (pied au plancher) : couple et puissance les plus hauts, avec leur régime
+    if (torqueNm !== null && rpm >= 800) {
+      const p = profile.peak || {};
+      let up = false;
+      if (!(p.torqueNm >= torqueNm)) { p.torqueNm = torqueNm; p.torqueRpm = round(rpm, 50); up = true; }
+      if (powerKw !== null && !(p.powerKw >= powerKw)) { p.powerKw = powerKw; p.powerRpm = round(rpm, 50); up = true; }
+      if (up) {
+        p.at = frame.isoTime || new Date().toISOString();
+        profile.peak = p;
+        changed = true;
+      }
+    }
+  }
+
+  const table = noGears ? gearTable(null) : gearTable(profile, vehicle.gears);
+  const band = rpmBand(vehicle.fuel, specs);
+  let gear = null, gearState, gearSource = '', estimated = false, confidence = table.confidence;
+  if (noGears) {
+    gearState = noGears;
+  } else if (a4 && a4.gear !== null && speed >= 0) {
+    gear = a4.gear || null;
+    gearState = a4.gear === 0 ? 'neutral' : 'gear';
+    gearSource = 'obd';
+    confidence = 'exact';
+  } else if (table.confidence === 'incertain') {
+    // Pas assez de rapports vus pour les numéroter : pas de numéro faux
+    gearState = speed < 5 ? 'stopped' : 'learning';
+  } else {
+    const r = gearFromRatio(table, rpm, speed);
+    gearState = r.state;
+    if (r.state === 'gear') {
+      gear = r.gear;
+      estimated = r.estimated;
+      gearSource = 'ratio';
+    }
+  }
+  const opt = table.confidence === 'incertain' ? null : optimalGear(table, speed, band);
+
+  frame.drive = {
+    gear,
+    gear_state: gearState,                 // gear | neutral | slipping | stopped | learning | unknown
+    gear_source: gearSource,               // obd (PID A4) | ratio (régime ÷ vitesse)
+    gear_confidence: confidence,           // exact | probable | incertain | none
+    gear_estimated: estimated,             // rapport pas encore vu, placé d'après l'étagement habituel
+    gear_ratio: a4?.ratio ?? null,         // rapport de boîte lu (PID A4)
+    gears_learned: table.learned,
+    gears_total: table.total,
+    gears_known: table.gearsKnown,
+    optimal_gear: opt ? opt.gear : null,
+    optimal_rpm: opt ? opt.rpm : null,
+    rpm_by_gear: opt ? opt.rows : [],
+    band,
+    torque_nm: torqueNm,
+    torque_pct: tqPct >= -125 && tqPct <= 130 ? tqPct : null,
+    power_kw: powerKw,
+    ref_torque_nm: refNm || null
+  };
+  return changed;
+}
+
+// Vue complète pour la page : caractéristiques, rapports appris, pics mesurés
+function profileView(store, vehicle = store.activeVehicle || {}) {
+  const slot = profileFor(store, vehicle, '', false);
+  const profile = slot?.profile || null;
+  const specs = cleanSpecs(vehicle);
+  const noGears = noGearsOf(vehicle);
+  const table = noGears ? gearTable(null) : gearTable(profile, vehicle.gears);
+  return {
+    key: slot?.key || '',
+    noGears,
+    specs,
+    catalogPower: catalogPower(vehicle.engine) || catalogPower(vehicle.model),
+    band: rpmBand(vehicle.fuel, specs),
+    table,
+    clusters: profile?.clusters || [],
+    peak: profile?.peak || null,
+    refTorqueNm: profile?.refTorqueNm || 0,
+    a4Seen: Boolean(profile?.a4Seen),
+    updatedAt: profile?.updatedAt || null
+  };
+}
+
+// Réapprendre la boîte de la voiture active (rapports, et pics mesurés si all)
+function resetProfile(store, vehicle, all = false) {
+  const slot = profileFor(store, vehicle, '', false);
+  if (!slot) return false;
+  slot.profile.clusters = [];
+  if (all) {
+    slot.profile.peak = null;
+    slot.profile.refTorqueNm = 0;
+  }
+  slot.profile.updatedAt = new Date().toISOString();
+  memory.delete(slot.key);
+  return true;
+}
+
+module.exports = {
+  onFrame,
+  profileView,
+  resetProfile,
+  cleanSpecs,
+  powerKwFromText,
+  catalogPower,
+  rpmBand,
+  decodeA4,
+  gearTable,
+  gearFromRatio,
+  learnRatio,
+  KW_PER_CH
+};

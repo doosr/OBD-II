@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
-import { RefreshCw, Search, Trash2 } from 'lucide-react';
+import { CheckSquare, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
 import ClearDtcDialog from './ClearDtcDialog';
+import ClearResultCard from './ClearResultCard';
+import { requestClear } from '../lib/clear';
 import { fmtNum, hasNum } from '../lib/pids';
 
 const FREEZE_FIELDS = [
@@ -66,13 +68,44 @@ function FreezeFrameCard({ liveData }) {
   );
 }
 
-export default function DtcSection({ liveData, activeVehicle, onSendCommand, onOpenActiveReport }) {
-  const [confirmClear, setConfirmClear] = useState(false);
+const dtcKey = (d) => `${d.code}|${d.ecu || ''}`;
+
+export default function DtcSection({ liveData, activeVehicle, onSendCommand, onOpenActiveReport, clearState, notify }) {
+  // null | 'all' (mode 04, tous les codes moteur) | 'selection' (codes cochés, UDS 14)
+  const [confirmClear, setConfirmClear] = useState(null);
+  const [selected, setSelected] = useState(() => new Set());
   const [searchCode, setSearchCode] = useState('');
   const [lookupResult, setLookupResult] = useState(null);
   const [lookupLoading, setLookupLoading] = useState(false);
 
   const dtcs = liveData?.dtc || [];
+  const chosen = dtcs.filter((d) => selected.has(dtcKey(d)));
+  const clearBusy = Boolean(clearState?.pending && !clearState?.expired);
+
+  function toggle(d) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      const k = dtcKey(d);
+      if (next.has(k)) next.delete(k);
+      else next.add(k);
+      return next;
+    });
+  }
+
+  // Effacement dans la voiture (UDS 14) : les codes cochés, ou tous les codes d'un calculateur
+  async function clearItems(items) {
+    try {
+      const json = await requestClear(items);
+      const refused = (json.rejected || []).map((r) => `${r.label} : ${r.reason}`);
+      notify?.(
+        refused.length ? `Envoyé au boîtier. Non envoyé — ${refused.join(' ; ')}` : 'Effacement envoyé au boîtier : résultat dès que la voiture a répondu',
+        refused.length ? 'error' : 'ok'
+      );
+      setSelected(new Set());
+    } catch (e) {
+      notify?.(e.message || 'Effacement non envoyé', 'error');
+    }
+  }
 
   async function handleLookup(e) {
     e?.preventDefault();
@@ -92,6 +125,8 @@ export default function DtcSection({ liveData, activeVehicle, onSendCommand, onO
 
   return (
     <div>
+      <ClearResultCard clearState={clearState} liveData={liveData} onClearItems={clearItems} />
+
       <div className="card">
         <div className="card-header">
           <div className="card-title">⚠️ Codes Défauts Actifs ({dtcs.length})</div>
@@ -99,8 +134,21 @@ export default function DtcSection({ liveData, activeVehicle, onSendCommand, onO
             <button className="action-btn" onClick={() => onSendCommand('RESCAN_DTC')}>
               <RefreshCw size={15} /> Rescanner
             </button>
-            <button className="action-btn danger" onClick={() => setConfirmClear(true)} disabled={dtcs.length === 0}>
-              <Trash2 size={15} /> Effacer DTC
+            <button
+              className="action-btn danger"
+              onClick={() => setConfirmClear('selection')}
+              disabled={chosen.length === 0 || clearBusy}
+              title="Efface dans la voiture les codes cochés (UDS 14)"
+            >
+              <CheckSquare size={15} /> Effacer la sélection ({chosen.length})
+            </button>
+            <button
+              className="action-btn danger"
+              onClick={() => setConfirmClear('all')}
+              disabled={dtcs.length === 0 || clearBusy}
+              title="Efface tous les codes moteur / émissions dans la voiture (mode 04)"
+            >
+              <Trash2 size={15} /> Tout effacer
             </button>
           </div>
         </div>
@@ -117,6 +165,13 @@ export default function DtcSection({ liveData, activeVehicle, onSendCommand, onO
                 <div key={`${d.code}-${idx}`} className={`dtc-item ${sev}`}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                     <div>
+                      <input
+                        type="checkbox"
+                        className="dtc-check"
+                        checked={selected.has(dtcKey(d))}
+                        onChange={() => toggle(d)}
+                        title="Choisir ce code pour l’effacer dans la voiture"
+                      />
                       <span className="dtc-code">{d.code}</span>
                       <strong style={{ marginLeft: 10, fontSize: '0.9rem' }}>{d.desc}</strong>
                     </div>
@@ -219,15 +274,22 @@ export default function DtcSection({ liveData, activeVehicle, onSendCommand, onO
       </div>
 
       <ClearDtcDialog
-        open={confirmClear}
-        count={dtcs.length}
-        onCancel={() => setConfirmClear(false)}
+        open={Boolean(confirmClear)}
+        mode={confirmClear || 'all'}
+        count={confirmClear === 'selection' ? chosen.length : dtcs.length}
+        codes={chosen.map((d) => d.code)}
+        onCancel={() => setConfirmClear(null)}
         onConfirm={() => {
-          setConfirmClear(false);
-          onSendCommand('CLEAR_DTC');
+          const mode = confirmClear;
+          setConfirmClear(null);
+          if (mode === 'selection') {
+            clearItems(chosen.map((d) => ({ ecu: d.ecu, code: d.code, ftb: d.ftb, name: d.ecu_name })));
+          } else {
+            onSendCommand('CLEAR_DTC');
+          }
         }}
         onOpenReport={() => {
-          setConfirmClear(false);
+          setConfirmClear(null);
           onOpenActiveReport();
         }}
       />

@@ -45,6 +45,9 @@ mode 06 et les valeurs en direct. Il envoie ensuite ces données :
 - **Les données vont directement dans Warsha**, sans ressaisie.
 - **Conseil d'éco-conduite.** Le boîtier conseille quand monter ou descendre un rapport, pour une
   boîte manuelle (4 à 7 vitesses) ou automatique.
+- **Rapport engagé, rapport optimal, couple et puissance.** L'application affiche le rapport
+  engagé, le meilleur rapport à cette vitesse avec son régime, le couple et la puissance du moment,
+  et la puissance et le couple maxi de chaque voiture.
 - **Un coût faible.** Une carte ESP32 avec un SparkFun OBD-II UART ou un dongle ELM327. Le serveur
   (Render) et l'IA (Groq) tournent sur des offres gratuites.
 
@@ -75,10 +78,29 @@ Projet PlatformIO (Arduino, ESP32).
 | 06 | autotests des moniteurs (CAN seulement) | au branchement, au premier démarrage du moteur, « Rescanner » |
 | 01 | valeurs en direct | chaque seconde moteur tournant, toutes les 2 s contact mis |
 | 01 PID A6 | **kilométrage** (compteur), surtout sur les voitures de 2019 et après | au branchement, puis toutes les 10 s |
-| 04 | **effacement** des défauts | **seulement** sur demande (« Effacer DTC ») |
+| 01 PID 62 · 63 | **couple** réel (% du couple de référence) et couple de référence (N·m), si la voiture les annonce | chaque seconde (62), toutes les 10 s (63) |
+| 01 PID A4 | **rapport engagé**, si la voiture l'annonce (voitures récentes, surtout boîtes automatiques) | chaque seconde moteur tournant |
+| UDS `19 02` · `22 F113` | **calculateurs du véhicule** (ECM, ABS, SRS, BCM, IPC… 26 modules Ford) : répond ou non, défauts, référence | au branchement d'une Ford (VIN), bouton « Lire les calculateurs » |
+| 04 | **effacement** de tous les codes moteur | **seulement** sur demande (« Tout effacer ») |
+| UDS `14` | **effacement** d'un ou plusieurs codes choisis, ou de tous les codes d'un calculateur | **seulement** sur demande (« Effacer la sélection », « Effacer ses codes ») |
 
-Tous les modes sauf le 04 se contentent de **lire** : on peut les utiliser moteur tournant, sans
-risque pour la voiture.
+Tous les modes sauf le 04 et l'UDS `14` se contentent de **lire** : on peut les utiliser moteur
+tournant, sans risque pour la voiture.
+
+### Effacer des codes dans la voiture
+L'effacement est toujours fait **par le boîtier, dans la voiture** : la page ne retire un code
+qu'après la réponse de la voiture, puis le boîtier relit les défauts.
+
+- **Tout effacer** (page Codes Défauts) : mode 04, tous les codes moteur / émissions.
+- **Effacer la sélection** : on coche un ou plusieurs codes (page Codes Défauts, ou carte
+  « Calculateurs du véhicule » de la page Moniteurs). Le boîtier envoie l'UDS `14` au calculateur de
+  chaque code. Beaucoup de calculateurs **n'effacent pas un code seul** (refus « NRC 31 ») : le
+  résultat le dit, avec un bouton pour effacer tous les codes de ce calculateur.
+- **Effacer ses codes** (carte d'un calculateur) : tous les codes de ce seul calculateur.
+- Le résultat s'affiche code par code. Un code effacé qui **revient** à la relecture signale une
+  panne toujours présente. Une voiture en ligne K n'accepte que « Tout effacer ».
+- Contact mis, moteur à l'arrêt. Une demande que le boîtier ne reçoit pas en 2 minutes (débranché)
+  est abandonnée : rien n'est effacé.
 
 ### VIN : lu dans la voiture, envoyé à l'application web
 Le VIN fait tout seul ce trajet, sans rien taper :
@@ -99,11 +121,54 @@ Dans l'onglet « Sélection Véhicule », on peut garder la **détection automat
 boîtier) ou passer en **saisie** pour taper le VIN à la main. En détection automatique, une autre
 voiture branchée est reconnue toute seule grâce à son VIN.
 
+### Calculateurs du véhicule (modules)
+Comme l'outil de diagnostic de l'atelier, le boîtier interroge un par un les calculateurs de la
+voiture : ECM, TCCM, ABS, SRS, BCM, ACM, APIM, BECM-B, DCDC, DDM, DSM, DSP, FCIM, GPSM, GWM, IPC,
+OCSM, PAM, PDM, PSCM, RTM, SCCM, TRM, IPM-A, IPM-B, C-CM. Pour chacun, il lit :
+
+- s'il **répond** ;
+- ses **codes défaut** (UDS `19 02`), notés comme chez Ford : `B1317-1C` ;
+- sa **référence** (`22 F113`, sinon `F111`).
+
+Les adresses sont celles de **Ford** (manuel atelier Ranger 2019 et table FORScan ; GPSM `701` et
+IPM-B `7B1` ne sont pas confirmés). La table est dans `obd-firmware/src/dtc_scanner.cpp`
+(`kModules`) et `obd-backend/ecu_modules.js`. La lecture dure environ 10 s, en **lecture seule**,
+sur CAN 11 bits uniquement. Un module branché sur un autre réseau de la voiture (MS-CAN) n'est pas
+joignable par la prise OBD avec cet adaptateur : il apparaît « pas de réponse ». Le résultat
+s'affiche dans l'onglet « Moniteurs OBD » et dans le rapport ; il n'est jamais envoyé à Warsha.
+
 ### Éco-conduite
 Moteur tournant, le boîtier conseille de **monter** ou de **descendre** un rapport, ou
 d'**accélérer plus doucement**. Le conseil dépend du régime, de la charge, du papillon, de la
 vitesse, du carburant, du type de boîte et du nombre de rapports, réglés par voiture. Ce conseil est
 affiché sur la page locale, dans l'application et sur le port série. Il n'est jamais envoyé à Warsha.
+
+### Rapport engagé, rapport optimal, couple et puissance
+Calculés par le serveur (`drive_profile.js`), affichés dans la carte « Rapport engagé &
+performances » de la vue d'ensemble :
+
+- **Rapport engagé.** Si la voiture donne le PID A4, il est **lu dans la voiture**. La norme fixe
+  le rapport de boîte, (256C+D)/1000. Le numéro du rapport vient de relevés de terrain : il reste
+  à vérifier sur une voiture qui l'annonce. Sinon le rapport est **calculé** : régime ÷ vitesse
+  est fixe pour chaque rapport quand l'embrayage est relâché. Le serveur apprend ces valeurs
+  pour chaque voiture en roulant (deux lectures stables de suite, au-dessus de 15 km/h et de
+  1 000 tr/min). Le rapport est **exact** quand tous les rapports ont été vus et que le nombre de
+  rapports est renseigné. Il est « probable » quand certains rapports n'ont pas encore été vus :
+  ils sont alors placés d'après l'étagement habituel des boîtes. Avec trop peu de rapports
+  vus, l'application affiche « apprentissage » plutôt qu'un numéro faux. Point mort ou
+  embrayage enfoncé : « N ». Électrique et CVT : sans rapports.
+- **Rapport optimal.** C'est le plus haut rapport qui garde le moteur dans sa plage économique :
+  diesel 1 300-2 000 tr/min, essence 1 500-2 500 tr/min. Si le couple maxi est connu, le bas de la
+  plage suit son régime. L'application affiche aussi le régime de chaque rapport à la vitesse
+  actuelle. En boîte automatique, seul le rapport engagé est affiché.
+- **Couple et puissance maintenant.** Couple = PID 62 × PID 63, puissance = couple × régime ÷ 9 549
+  (kW). Ce sont les valeurs calculées par le moteur. Le serveur garde, pour chaque voiture, les
+  **pics mesurés** (couple et puissance avec leur régime). Pour approcher le maxi, il faut une
+  accélération franche, pied au plancher.
+- **Puissance et couple maxi de chaque voiture.** Ils viennent de l'onglet Véhicule (fiche
+  constructeur ; carte grise : P.2 = puissance en kW, P.4 = régime) ou du décodage VIN pour la
+  puissance. Sinon, l'application affiche la plage du catalogue (« 155-180 ch selon version ») ou
+  le couple de référence lu dans le calculateur (PID 63).
 
 ### Envois
 - **Warsha** : un envoi par seconde, seulement moteur tournant (voir le contrat plus bas).
@@ -173,14 +238,23 @@ serveur et l'application, utilisable sur téléphone comme sur PC.
 
 | Onglet | Contenu |
 |---|---|
-| Vue d'ensemble | état de la voiture, **kilométrage**, **diagnostic IA**, **autotests mode 06**, éco-conduite, score de santé |
+| Vue d'ensemble | état de la voiture, **kilométrage**, **diagnostic IA**, **autotests mode 06**, éco-conduite, **rapport engagé / optimal, couple, puissance**, score de santé |
 | Capteurs Live / Graphiques PID | jauges et courbes des valeurs en direct |
 | Codes Défauts | défauts de chaque calculateur, statut, description, « Rescanner » |
-| Moniteurs OBD | moniteurs de préparation (ratés, catalyseur, sondes, EGR, EVAP…) |
+| Moniteurs OBD | moniteurs de préparation (ratés, catalyseur, sondes, EGR, EVAP…), **calculateurs du véhicule** (ABS, airbags, BCM… : répond, défauts, référence), bouton « Lire les calculateurs » |
 | Historique / Rapports Voitures | diagnostics enregistrés (avec le kilométrage), recherche par nom du client, immatriculation ou VIN, rapport par voiture (avec le client) et pour le parc |
 | Sélection Véhicule | VIN automatique ou saisi, **client (nom du titulaire de la carte grise, immatriculation)**, marque, modèle, moteur, carburant, boîte, nombre de rapports |
 | Décodeur VIN / Catalogue 98 marques | décodage d'un VIN, catalogue des marques et modèles |
 | Contrôles | mode de connexion du boîtier, effacer, rescanner, redémarrer, simulateur Warsha |
+
+**Test en cours.** Chaque voiture diagnostiquée est un « test » (bandeau en haut des pages Vue
+d'ensemble, Codes Défauts, Moniteurs et Véhicule). Quand la voiture change (autre VIN lu par le
+boîtier, VIN saisi, ou autre marque / modèle choisi avec la case « C'est une autre voiture »), le
+diagnostic de la voiture précédente est enregistré dans l'historique (« Fin du test … ») et un
+nouveau test commence : courbes remises à zéro, défauts enregistrés sous le nouveau numéro de test.
+Le bandeau permet de couper ce comportement ou de faire « Enregistrer et nouveau test » à la main
+(par exemple après une réparation). Une voiture dont le VIN ne se lit pas n'est pas reconnue toute
+seule : la choisir dans l'onglet Véhicule.
 
 ---
 
@@ -354,8 +428,14 @@ render.yaml       déploiement Render
   données fictives.
 - Le nouveau firmware (envoi à Render, décodeur VIN, mode 06, éco-conduite) compile, mais il **reste
   à flasher et à tester sur une voiture**.
-- La mémoire flash de l'ESP32 est pleine à 99,5 % : il faut surveiller la taille avant d'ajouter du
-  code.
+- La mémoire flash de l'ESP32 est pleine à 99,9 % (environ 1,7 Ko libres depuis la lecture du
+  couple et du rapport engagé ; l'indentation des pages locales a été retirée pour gagner 3 Ko).
+  Avant d'ajouter du code, il faudra retirer la table des descriptions de codes du boîtier (le
+  serveur a les siennes).
+- Le rapport engagé, le couple et la puissance n'ont pas encore été essayés sur une voiture. Le
+  numéro de rapport du PID A4 reste à vérifier : le brut est gardé dans la trame (`a4_raw`).
+- La lecture des calculateurs utilise les adresses Ford ; elle n'a pas encore été essayée sur une
+  voiture, pas plus que l'effacement ciblé (UDS 14).
 - Le mode 06 ne marche qu'en CAN, en général sur les voitures de 2008 et après. Certains tests
   constructeur s'affichent en valeur brute.
 - Sur l'offre gratuite, Render met le service en veille après 15 minutes sans trafic : le premier

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from './api';
 import { buildPath, parseLocation } from './routes';
 import { useObdSocket } from './hooks/useObdSocket';
@@ -17,6 +17,7 @@ import VehicleSection from './components/VehicleSection';
 import VinSection from './components/VinSection';
 import CatalogueSection from './components/CatalogueSection';
 import ControlsSection from './components/ControlsSection';
+import TestBanner from './components/TestBanner';
 
 export default function App() {
   const initialRoute = parseLocation();
@@ -39,6 +40,8 @@ export default function App() {
     stats,
     aiState,
     setAiState,
+    testState,
+    clearState,
     reconnect,
     refreshHistory
   } = useObdSocket();
@@ -47,6 +50,22 @@ export default function App() {
     setToast({ text, type });
     setTimeout(() => setToast(null), 2800);
   }, []);
+
+  // Nouveau test (autre voiture) : la voiture précédente vient d'être enregistrée dans l'historique
+  const testIdRef = useRef(null);
+  useEffect(() => {
+    if (!testState?.id) return;
+    const prev = testIdRef.current;
+    testIdRef.current = testState.id;
+    if (!prev || prev === testState.id) return;
+    const car = [testState.make, testState.model].filter(Boolean).join(' ') || 'nouvelle voiture';
+    notify(
+      testState._saved
+        ? `Voiture précédente enregistrée dans l’historique · nouveau test pour ${car}`
+        : `Nouveau test pour ${car}`,
+      'ok'
+    );
+  }, [testState?.id]);
 
   const navigateTo = useCallback((nextSection, queryParams = null, replace = false) => {
     const targetUrl = buildPath(nextSection, queryParams);
@@ -85,8 +104,10 @@ export default function App() {
         body: JSON.stringify({ action })
       });
       notify(`Commande ${action} envoyée ${json.relayedToBridge ? '(relayée ESP32)' : '(en file)'}`, 'ok');
+      return true;
     } catch (e) {
       notify(e.message || 'Erreur envoi commande', 'error');
+      return false;
     }
   }
 
@@ -127,6 +148,10 @@ export default function App() {
         <Sidebar activeSection={section} onSelect={(id) => navigateTo(id)} dtcCount={dtcCount} />
 
         <main className="main-content">
+          {['dashboard', 'dtc', 'systems', 'vehicle'].includes(section) && (
+            <TestBanner testState={testState} notify={notify} />
+          )}
+
           {section === 'dashboard' && (
             <DashboardSection
               liveData={liveData}
@@ -151,10 +176,20 @@ export default function App() {
               activeVehicle={activeVehicle}
               onSendCommand={handleSendCommand}
               onOpenActiveReport={openActiveReport}
+              clearState={clearState}
+              notify={notify}
             />
           )}
 
-          {section === 'systems' && <SystemsSection liveData={liveData} />}
+          {section === 'systems' && (
+            <SystemsSection
+              liveData={liveData}
+              activeVehicle={activeVehicle}
+              onSendCommand={handleSendCommand}
+              clearState={clearState}
+              notify={notify}
+            />
+          )}
 
           {section === 'history' && (
             <HistorySection

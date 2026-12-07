@@ -549,6 +549,36 @@ code, .mono {
 .sys-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .sys-item { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius2); padding: 14px; text-align: center; }
 
+/* Test en cours (TestBanner) et effacement dans la voiture (ClearResultCard) */
+.test-banner { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--bg3); border: 1px solid var(--border); border-left: 3px solid var(--cyan); border-radius: var(--radius2); padding: 10px 14px; margin-bottom: 14px; font-size: 0.84rem; }
+.clear-row { background: var(--bg3); border: 1px solid var(--border); border-left: 3px solid var(--green); border-radius: var(--radius2); padding: 8px 12px; font-size: 0.8rem; }
+.clear-row.ko { border-left-color: var(--red); }
+.dtc-check { margin-right: 8px; width: 15px; height: 15px; vertical-align: -2px; cursor: pointer; accent-color: var(--red); }
+
+/* Rapport engagé & performances (DriveCard) */
+.drive-grid { display: grid; grid-template-columns: minmax(150px, 0.8fr) repeat(3, minmax(160px, 1fr)); gap: 10px; align-items: stretch; }
+.drive-gear { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius2); padding: 10px; text-align: center; }
+.drive-gear-value { font-size: 2.6rem; font-weight: 800; line-height: 1.1; font-family: 'JetBrains Mono', monospace; }
+.drive-gear-label { font-size: 0.8rem; color: var(--text2); margin-top: 2px; }
+.drive-gear-src { font-size: 0.68rem; color: var(--text3); margin-top: 4px; line-height: 1.3; }
+.drive-rows { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 12px; font-size: 0.78rem; }
+.drive-row { background: var(--bg3); border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; font-family: 'JetBrains Mono', monospace; }
+.drive-row.opt { border-color: var(--green); color: var(--green); }
+.drive-row.cur { background: rgba(0, 229, 255, 0.12); }
+.drive-specs { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 0.8rem; display: flex; flex-direction: column; gap: 3px; }
+.drive-specs-title { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text3); margin-bottom: 2px; }
+.drive-dim { color: var(--text3); font-size: 0.74rem; }
+.link-btn { background: none; border: none; color: var(--cyan); cursor: pointer; font-size: 0.74rem; text-decoration: underline; margin-left: 8px; padding: 0; }
+@media (max-width: 900px) { .drive-grid { grid-template-columns: 1fr 1fr; } }
+
+/* Calculateurs du véhicule (ModulesCard) */
+.mod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.mod-item { background: var(--bg3); border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: var(--radius2); padding: 10px 12px; }
+.mod-item.ok { border-left-color: var(--green); }
+.mod-item.fault { border-left-color: var(--red); }
+.mod-item.no_dtc { border-left-color: var(--orange); }
+.mod-item.absent, .mod-item.unread { opacity: 0.55; }
+
 .chart-container { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius2); padding: 14px; height: 220px; }
 .chart-canvas { width: 100%; height: 100%; display: block; }
 
@@ -734,7 +764,8 @@ code, .mono {
   .report-section-title { break-after: avoid; }
   .history-table th, .history-table td { border-bottom: 1px solid #e2e8f0 !important; }
   .freeze-box { background: #fff7ed !important; border-color: #fdba74 !important; break-inside: avoid; }
-  .stat-card, .vin-detail-row, .history-table tr { break-inside: avoid; }
+  .stat-card, .vin-detail-row, .history-table tr, .mod-item { break-inside: avoid; }
+  .mod-item { background: #fff !important; opacity: 1 !important; }
   .report-notes::placeholder { color: transparent; }
   .report-notes { resize: none; }
   .topbar, .sidebar, .mobile-nav, .no-print { display: none !important; }

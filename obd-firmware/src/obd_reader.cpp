@@ -13,12 +13,13 @@
 static const uint8_t MISS_LIMIT = 3;
 
 // ─── Groupe rapide ───────────────────────────────────────────
-static const uint8_t kFast[] = {0x0C, 0x0D, 0x11, 0x04, 0x10};
+// 62 = couple réel (%) : seulement si la voiture l’annonce (CAN : 6 PID par requête au plus)
+static const uint8_t kFast[] = {0x0C, 0x0D, 0x11, 0x04, 0x10, 0x62};
 
 static int fastLen(uint8_t pid) {
   switch (pid) {
     case 0x0C: case 0x10: return 2;
-    case 0x0D: case 0x11: case 0x04: return 1;
+    case 0x0D: case 0x11: case 0x04: case 0x62: return 1;
     default: return 0;
   }
 }
@@ -30,6 +31,7 @@ static float* fastField(LiveData& d, uint8_t pid) {
     case 0x11: return &d.throttle;
     case 0x04: return &d.engineLoad;
     case 0x10: return &d.mafGrams;
+    case 0x62: return &d.torquePct;
     default: return nullptr;
   }
 }
@@ -41,6 +43,7 @@ static void decodeFast(uint8_t pid, const uint8_t* b, LiveData& d) {
     case 0x11: d.throttle   = b[0] * 100.0f / 255.0f;         break;
     case 0x04: d.engineLoad = b[0] * 100.0f / 255.0f;         break;
     case 0x10: d.mafGrams   = ((b[0] * 256) + b[1]) / 100.0f; break;
+    case 0x62: d.torquePct  = b[0] - 125.0f;                  break;
   }
 }
 
@@ -48,7 +51,7 @@ static void decodeFast(uint8_t pid, const uint8_t* b, LiveData& d) {
 // Éléments qui ne sont pas un PID unique
 static const uint8_t SLOW_VOLT = 0xF0;   // ATRV
 static const uint8_t SLOW_RAIL = 0xF1;   // PID 23, sinon 22
-static const uint8_t kSlow[] = {0x05, SLOW_VOLT, 0x0B, 0x0E, 0x06, 0x07, 0x14, 0x2F, 0x5C, 0x46, SLOW_RAIL, 0xA6};
+static const uint8_t kSlow[] = {0x05, SLOW_VOLT, 0x0B, 0x0E, 0x06, 0x07, 0x14, 0x2F, 0x5C, 0x46, SLOW_RAIL, 0xA6, 0x63};
 static const uint8_t kSlowCount = sizeof(kSlow);
 
 OBDReader::OBDReader(ELM327& elm) : _elm(elm) {}
@@ -139,7 +142,7 @@ void OBDReader::_noteMiss(uint8_t pid) {
 
 // ─── Groupe rapide ───────────────────────────────────────────
 void OBDReader::readFast(LiveData& d) {
-  d.rpm = d.speed = d.throttle = d.engineLoad = d.mafGrams = NAN;
+  d.rpm = d.speed = d.throttle = d.engineLoad = d.mafGrams = d.torquePct = NAN;
 
   if (_elm.isCan() && _multi != MULTI_OFF) {
     const int got = _readFastMulti(d);   // -1 = requête groupée inutile (moins de 2 PID)
@@ -224,6 +227,15 @@ int OBDReader::_readFastMulti(LiveData& d) {
   return got;
 }
 
+// Rapport engagé (01 A4) : seulement si la voiture l’annonce, moteur tournant. Brut, décodé
+// par le serveur : rapport de boîte = (256C+D)/1000 ; n° du rapport à confirmer sur voiture.
+void OBDReader::readGear(LiveData& d) {
+  d.gearA4 = 0;
+  uint8_t b[4];
+  if (_pidsKnown && _rpmOk && _pid(0xA4, b, 4))
+    d.gearA4 = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | b[3];
+}
+
 float OBDReader::readRpm() {
   uint8_t b[2];
   if (_pid(0x0C, b, 2)) return ((b[0] * 256) + b[1]) / 4.0f;
@@ -305,6 +317,7 @@ bool OBDReader::_readSlowItem(uint8_t item, LiveData& d) {
     case 0x2F: f = &d.fuelLevel;   break;
     case 0x5C: f = &d.oilTemp;     break;
     case 0x46: f = &d.ambientTemp; break;
+    case 0x63: f = &d.refTorque; n = 2; break;
     default: return false;
   }
   *f = NAN;
@@ -322,6 +335,7 @@ bool OBDReader::_readSlowItem(uint8_t item, LiveData& d) {
     case 0x06: case 0x07:            *f = (A - 128.0f) * 100.0f / 128.0f; break;
     case 0x14:                       *f = A * 0.005f;                  break;
     case 0x2F:                       *f = A * 100.0f / 255.0f;         break;
+    case 0x63:                       *f = A * 256.0f + b[1];           break;
   }
   return true;
 }

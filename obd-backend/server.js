@@ -17,6 +17,9 @@ const supabaseService = require('./supabase_service');
 const warshaSim = require('./warsha_simulator');
 const { decodeMode06 } = require('./mode06');
 const ai = require('./ai_diagnosis');
+const ecuModules = require('./ecu_modules');
+const dtcClear = require('./dtc_clear');
+const driveProfile = require('./drive_profile');
 
 const PORT = process.env.PORT || 3001;
 const app = express();
@@ -26,6 +29,7 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 
 const store = loadStore();
 fillGearbox(store.activeVehicle);   // store sans type de boîte : déduit du moteur (« 7DCT »…)
+if (!store.currentTest) store.currentTest = newTestFor(store.activeVehicle);   // test (voiture diagnostiquée) en cours
 
 // Analyse IA du diagnostic (Groq) : lancée quand le boîtier a fini son diagnostic complet
 ai.init({
@@ -174,6 +178,11 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     oil_temp: numOrNull(payload.oil_temp, payload.oilTemp),
     frp: numOrNull(payload.frp, payload.fuelRailPres),
     odometer: odometerOrNull(payload.odometer),
+    // Couple moteur (calculateur) : réel en % (PID 62), de référence en N·m (PID 63)
+    tq: numOrNull(payload.tq),
+    tq_ref: numOrNull(payload.tq_ref),
+    // Rapport engagé lu dans la voiture (PID A4), brut : décodé par drive_profile.js
+    a4_raw: /^[0-9A-F]{8}$/i.test(String(payload.a4 || '')) ? String(payload.a4).toUpperCase() : '',
     ff_rpm: numOrNull(payload.ff_rpm),
     ff_spd: numOrNull(payload.ff_spd),
     ff_tmp: numOrNull(payload.ff_tmp),
@@ -199,6 +208,14 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     mode06: decodeMode06(payload.m06),
     // +1 à chaque diagnostic complet du boîtier (connexion, rescan) : déclenche l'analyse IA
     diag_seq: Number.isInteger(payload.diag_seq) ? payload.diag_seq : null,
+    // Calculateurs lus par le boîtier (ECM, ABS, SRS, BCM… adresses Ford) : présence, défauts, référence
+    modules: ecuModules.decodeModules(payload.mods, vehicleMake, catalog.resolveDtc),
+    mod_seq: Number.isInteger(payload.mod_seq) ? payload.mod_seq : null,
+    mod_err: String(payload.mod_err || '').slice(0, 200),
+    // Dernier effacement fait par le boîtier dans la voiture : résultat par code / calculateur
+    clr_seq: Number.isInteger(payload.clr_seq) ? payload.clr_seq : null,
+    clr_msg: String(payload.clr_msg || '').slice(0, 200),
+    clear_results: dtcClear.decodeResults(payload.clr),
     make: vehicleMake,
     model: vehicleModel,
     year: vehicleYear,
@@ -223,16 +240,25 @@ function broadcastWs(message) {
   });
 }
 
-function recordDiagnosticSession(frame, manual = false, notes = '') {
-  const entry = {
-    id: Date.now() + Math.floor(Math.random() * 1000),
-    created_at: new Date().toISOString(),
-    source: frame ? frame.source : 'manual',
+// vehicle : identité imposée (voiture précédente, enregistrée quand un nouveau test commence)
+function recordDiagnosticSession(frame, manual = false, notes = '', vehicle = null) {
+  const who = vehicle || {
     vin: frame?.vin || store.activeVehicle.vin || '',
     make: frame?.make || store.activeVehicle.make,
     model: frame?.model || store.activeVehicle.model,
     year: frame?.year || store.activeVehicle.year,
-    engine: frame?.engine || store.activeVehicle.engine,
+    engine: frame?.engine || store.activeVehicle.engine
+  };
+  const entry = {
+    id: Date.now() + Math.floor(Math.random() * 1000),
+    created_at: new Date().toISOString(),
+    source: frame ? frame.source : 'manual',
+    test_id: store.currentTest?.id || '',   // test (voiture diagnostiquée) auquel appartient la session
+    vin: who.vin || '',
+    make: who.make,
+    model: who.model,
+    year: who.year,
+    engine: who.engine,
     protocol: frame?.proto || 'OBD-II CAN',
     // null = non lu par le boîtier au moment de l'enregistrement
     rpm: frame?.rpm ?? null,
@@ -342,7 +368,11 @@ function queueVehicleForBox() {
 
 // Nouveau véhicule actif : enregistré, envoyé au boîtier et à l'application
 function setActiveVehicle(vehicle) {
+  const prev = store.activeVehicle;
   store.activeVehicle = vehicle;
+  // Autre voiture (autre VIN, autre marque) : la précédente est enregistrée, nouveau test
+  if (store.autoNewTest && isOtherCar(prev, vehicle)) startNewTest('changement de véhicule', prev);
+  else if (store.currentTest) Object.assign(store.currentTest, testIdentity(vehicle));   // même voiture : VIN appris…
   autoVehicle.syncedAt = Date.now();
   queueVehicleForBox();
   saveStore(store);
@@ -389,6 +419,10 @@ async function vehicleFromVin(vin, frame = {}) {
       gears: keepManual && validGears(prev.gears)
         ? validGears(prev.gears)
         : (validGears(v.transmissionSpeeds) || gearsFrom(`${v.transmission || ''} ${vEngine}`)),
+      // Puissance du décodage (NHTSA, tables PSA) ; couple : saisi ou lu dans la voiture
+      ...driveProfile.cleanSpecs(keepManual
+        ? { powerKw: prev.powerKw || driveProfile.powerKwFromText(v.power), powerRpm: prev.powerRpm, torqueNm: prev.torqueNm, torqueRpm: prev.torqueRpm }
+        : { powerKw: driveProfile.powerKwFromText(v.power) }),
       vin
     }
   };
@@ -435,13 +469,196 @@ async function syncVehicleWithBox(rawBody, frame) {
   const sameCar = vinMode() === 'manual' || (vin && vin === activeVin);
   // Boîte ou nombre de rapports différents (boîtier redémarré, ancien firmware) : conseil éco faux
   const gearboxDiffers = (['auto', 'manual'].includes(p.gearbox) && p.gearbox !== store.activeVehicle.gearbox)
-    || (p.gears !== undefined && validGears(p.gears) !== validGears(store.activeVehicle.gears));
+    || (p.gears !== undefined && validGears(p.gears) !== Math.min(validGears(store.activeVehicle.gears), 7));   // boîtier : 7 au plus
   if (sameCar && (!knownValue(boxMake) || gearboxDiffers) && knownValue(store.activeVehicle.make) && now - autoVehicle.syncedAt > 60000) {
     autoVehicle.syncedAt = now;
     queueVehicleForBox();
     saveStore(store);
   }
 }
+
+// ─── Lecture des calculateurs (modules) envoyée par le boîtier ────────────────
+// Une lecture = un nouveau "mod_seq". Gardée par véhicule (store.moduleScans, la plus
+// récente en premier) pour la page Moniteurs et le rapport atelier.
+let lastModSeq = null;
+function recordModuleScan(frame) {
+  const seq = frame.mod_seq;
+  if (!Number.isInteger(seq) || seq <= 0) { lastModSeq = seq; return; }
+  if (seq === lastModSeq) return;
+  const firstSinceStart = lastModSeq === null;
+  lastModSeq = seq;
+  const scan = {
+    id: Date.now(),
+    seq,
+    scannedAt: frame.isoTime,
+    vin: frame.vin || '',
+    make: frame.make,
+    model: frame.model,
+    year: frame.year,
+    error: frame.mod_err,
+    modules: frame.modules
+  };
+  // Backend redémarré : la lecture déjà enregistrée n'est pas dupliquée
+  const prev = store.moduleScans[0];
+  if (firstSinceStart && prev && prev.seq === seq && prev.vin === scan.vin &&
+      prev.error === scan.error && JSON.stringify(prev.modules) === JSON.stringify(scan.modules)) return;
+  store.moduleScans.unshift(scan);
+  if (store.moduleScans.length > 50) store.moduleScans.length = 50;
+  saveStore(store);
+  const sum = ecuModules.summarize(scan.modules);
+  console.log(`[MODULES] Lecture n°${seq} : ${scan.error || `${sum.answering}/${sum.total} répondent, ${sum.faulty} en défaut`}`);
+  broadcastWs({ type: 'modules_updated', scan });
+}
+
+// Dernière lecture des calculateurs pour un véhicule (VIN, sinon marque / modèle)
+function latestModuleScan(targetVin, targetMakeLc, targetModelLc) {
+  return store.moduleScans.find(s => matchesVehicle(s, targetVin, targetMakeLc, targetModelLc)) || null;
+}
+
+// ─── Test = diagnostic d'une voiture ─────────────────────────────────────────
+// Quand la voiture change (VIN lu par le boîtier, VIN saisi, véhicule choisi), le test en
+// cours est fermé : la dernière trame de la voiture précédente est enregistrée dans
+// l'historique (« Fin du test »), puis un nouveau test commence pour la nouvelle voiture
+// (courbes remises à zéro, défauts enregistrés sous le nouveau test). store.autoNewTest
+// coupe ce comportement ; « Nouveau test » sur le site le fait à la demande.
+let testLastFrame = null;    // dernière trame reçue pendant le test en cours (voiture du test)
+let testFrameCount = 0;
+
+function testIdentity(v = {}) {
+  return { vin: v.vin || '', make: v.make || '', model: v.model || '', year: v.year || '' };
+}
+
+function newTestFor(vehicle) {
+  const now = new Date();
+  const id = `T-${now.toISOString().slice(0, 16).replace(/[-:T]/g, '')}-${Math.floor(100 + Math.random() * 900)}`;
+  return { id, startedAt: now.toISOString(), ...testIdentity(vehicle) };
+}
+
+function isOtherCar(a = {}, b = {}) {
+  const va = String(a.vin || '').toUpperCase();
+  const vb = String(b.vin || '').toUpperCase();
+  if (VIN_RE.test(va) && VIN_RE.test(vb)) return va !== vb;
+  const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const ma = norm(a.make);
+  const mb = norm(b.make);
+  if (ma && mb && !ma.includes(mb) && !mb.includes(ma)) return true;   // autre marque
+  // Ni l'un ni l'autre n'a de VIN : un autre modèle est une autre voiture
+  if (!VIN_RE.test(va) && !VIN_RE.test(vb)) {
+    const oa = norm(a.model);
+    const ob = norm(b.model);
+    return Boolean(oa && ob && oa !== ob);
+  }
+  return false;   // un VIN vient d'être appris pour la même marque : même voiture
+}
+
+// La trame appartient-elle à la voiture du test ? VIN lu dans la voiture = VIN du test.
+// Sans VIN lu (voiture ancienne) ou VIN saisi à la main : oui. Test sans VIN et trame avec
+// VIN : voiture pas encore identifiée (décodage en cours), pas comptée.
+function frameBelongsToTest(frame) {
+  if (vinMode() === 'manual' || !frame.ecu_vin) return true;
+  return frame.ecu_vin === String(store.currentTest?.vin || '').toUpperCase();
+}
+
+function testView() {
+  return { ...(store.currentTest || {}), frames: testFrameCount, autoNewTest: store.autoNewTest !== false };
+}
+
+// Ferme le test en cours (voiture prevVehicle) et en ouvre un pour store.activeVehicle
+function startNewTest(reason, prevVehicle = store.activeVehicle) {
+  const prevTest = store.currentTest;
+  let saved = null;
+  if (testLastFrame) {
+    saved = recordDiagnosticSession(testLastFrame, false,
+      `Fin du test ${prevTest?.id || ''} — ${reason}`.trim(),
+      { vin: prevVehicle?.vin || '', make: prevVehicle?.make, model: prevVehicle?.model, year: prevVehicle?.year, engine: prevVehicle?.engine });
+  }
+  store.currentTest = newTestFor(store.activeVehicle);
+  // La trame du moment compte pour le nouveau test si elle vient de la nouvelle voiture (même VIN)
+  const newVin = String(store.activeVehicle.vin || '').toUpperCase();
+  testLastFrame = latestTelemetry && newVin && latestTelemetry.ecu_vin === newVin ? latestTelemetry : null;
+  testFrameCount = testLastFrame ? 1 : 0;
+  telemetryStream.length = 0;   // courbes du nouveau test
+  lastDtcSignature = '';        // ses défauts seront enregistrés sous le nouveau test
+  store.lastClear = null;       // le résultat d'effacement de la voiture précédente ne la suit pas
+  saveStore(store);
+  const p = prevVehicle || {};
+  console.log(`[TEST] ${prevTest?.id || '—'} (${[p.make, p.model].filter(Boolean).join(' ')}) enregistré${saved ? '' : ' (aucune donnée du boîtier)'} → ${store.currentTest.id} (${[store.activeVehicle.make, store.activeVehicle.model].filter(Boolean).join(' ')}) — ${reason}`);
+  broadcastWs({ type: 'test_started', test: testView(), saved, reason, previous: prevTest || null });
+  broadcastWs({ type: 'clear_state', clear: clearView() });
+  return { test: store.currentTest, saved };
+}
+
+// ─── Effacement des codes défaut (dtc_clear.js) ──────────────────────────────
+// Le site n'efface rien lui-même : la demande part au boîtier, qui efface dans la voiture,
+// relit les défauts et renvoie le résultat (clr_seq). Jusque-là, l'effacement est « en cours ».
+function clearView() {
+  const p = store.clearPending;
+  // Demande jamais reçue par le boîtier (débranché, hors ligne) : abandonnée après 2 min
+  const expired = Boolean(p && !p.deliveredAt && Date.now() - Date.parse(p.at) > COMMAND_TTL_MS);
+  return { pending: p || null, expired, last: store.lastClear || null };
+}
+
+async function requestClear({ targets = null, sessionId = null, label = '' } = {}) {
+  const now = new Date().toISOString();
+  const items = targets
+    ? targets.map(t => ({ addr: t.tx, all: t.all, code: t.code, ftb: t.ftb, name: t.name }))
+    : [{ addr: '*', all: true, full: true }];
+  // Effacement complet via le pont HTTP local : résultat connu tout de suite
+  if (!targets && bridgeState.active) {
+    try {
+      const r = await fetch(`${bridgeState.espUrl.replace(/\/+$/, '')}/cleardtc`, { signal: AbortSignal.timeout(20000) });
+      const text = (await r.text()).slice(0, 200);
+      store.lastClear = { seq: null, at: now, msg: text, requested: items,
+        results: [{ addr: '*', all: true, full: true, label: 'Tous les codes moteur (mode 04)', res: r.ok ? 1 : 0, ok: r.ok, nrc: 0, text: text || (r.ok ? 'Codes effacés' : 'Refusé') }] };
+      store.clearPending = null;
+      if (r.ok && sessionId) markSessionCleared(sessionId);
+      saveStore(store);
+      broadcastWs({ type: 'clear_state', clear: clearView() });
+      return { relayedToBridge: true };
+    } catch (e) { /* pont injoignable : la commande passe par la file */ }
+  }
+  // Une seule demande d'effacement en attente : la nouvelle remplace l'ancienne
+  store.pendingCommands = store.pendingCommands.filter(c => c.action !== 'CLEAR_DTC');
+  const cmd = { id: Date.now(), action: 'CLEAR_DTC', payload: targets ? dtcClear.payloadFor(targets) : null, createdAt: now };
+  store.pendingCommands.push(cmd);
+  store.clearPending = { at: now, label, items, sessionId: sessionId || null, deliveredAt: null };
+  saveStore(store);
+  broadcastWs({ type: 'clear_state', clear: clearView() });
+  return { relayedToBridge: false, command: cmd };
+}
+
+function markSessionCleared(id) {
+  const item = store.diagnostics.find(d => d.id === id);
+  if (!item) return;
+  item.cleared = true;
+  item.cleared_at = new Date().toISOString();
+  supabaseService.markDiagnosticCleared(id).catch(() => {});
+  broadcastWs({ type: 'diagnostics_updated', diagnostics: store.diagnostics.slice(0, 50) });
+}
+
+// Résultat d'un effacement renvoyé par le boîtier (nouveau clr_seq)
+let lastClrSeq = null;
+function recordClearResult(frame) {
+  const seq = frame.clr_seq;
+  if (!Number.isInteger(seq) || seq <= 0) { lastClrSeq = seq; return; }
+  if (seq === lastClrSeq) return;
+  const firstSinceStart = lastClrSeq === null;
+  lastClrSeq = seq;
+  // Backend redémarré : un ancien résultat déjà connu, ou sans demande en cours, est ignoré
+  if (firstSinceStart && (store.lastClear?.seq === seq || !store.clearPending)) return;
+  const pending = store.clearPending;
+  // Effacement complet (mode 04) : le message du boîtier dit pourquoi (moteur tournant, pas de réponse…)
+  const results = frame.clear_results.map(r => (r.full && frame.clr_msg ? { ...r, text: frame.clr_msg } : r));
+  store.lastClear = { seq, at: frame.isoTime, msg: frame.clr_msg, requested: pending?.items || [], results };
+  store.clearPending = null;
+  if (pending?.sessionId && results.length && results.every(r => r.ok)) markSessionCleared(pending.sessionId);
+  saveStore(store);
+  const okCount = results.filter(r => r.ok).length;
+  console.log(`[CLEAR] Résultat n°${seq} : ${okCount}/${results.length} effacé(s)${frame.clr_msg ? ` — ${frame.clr_msg}` : ''}`);
+  broadcastWs({ type: 'clear_state', clear: clearView() });
+}
+
+let lastDriveSave = 0;
 
 function processIncomingFrame(rawBody, source = 'esp32') {
   // Un vrai boîtier (ESP32, pont) parle : le simulateur s'arrête pour ne pas mélanger les données
@@ -450,7 +667,16 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     stopSimulator();
   }
   const frame = normalizeObdFrame(rawBody, source);
+  // Rapport engagé / optimal, couple, puissance (frame.drive) ; le simulateur n'apprend rien
+  if (driveProfile.onFrame(frame, store, { learn: source !== 'simulator' }) && Date.now() - lastDriveSave > 30000) {
+    lastDriveSave = Date.now();
+    saveStore(store);
+  }
   latestTelemetry = frame;
+  if (frameBelongsToTest(frame)) {
+    testLastFrame = frame;
+    testFrameCount += 1;
+  }
   lastIngestTimestamp = Date.now();
   totalFramesIngested += 1;
 
@@ -485,6 +711,8 @@ function processIncomingFrame(rawBody, source = 'esp32') {
   } else {
     syncVehicleWithBox(rawBody, frame).catch(() => {});
     ai.onFrame(frame);
+    recordModuleScan(frame);
+    recordClearResult(frame);
   }
 
   // Enregistrement auto si nouveaux DTC détectés (hors doublons consécutifs)
@@ -527,7 +755,9 @@ wss.on('connection', (ws, req) => {
     simulator: { active: simState.active, scenario: simState.scenario },
     deviceOnline: isDeviceOnline(),
     stats: { totalFrames: totalFramesIngested, wsClients: wss.clients.size },
-    ai: ai.view()
+    ai: ai.view(),
+    test: testView(),
+    clear: clearView()
   };
   ws.send(JSON.stringify(initPayload));
 
@@ -781,6 +1011,10 @@ app.post('/api/obd/ingest', (req, res) => {
   // redémarrage demandé il y a longtemps ne doit pas s'exécuter au prochain branchement.
   const pending = store.pendingCommands.splice(0, store.pendingCommands.length);
   const commandsToDeliver = pending.filter(isCommandFresh);
+  if (store.clearPending && commandsToDeliver.some(c => c.action === 'CLEAR_DTC')) {
+    store.clearPending.deliveredAt = new Date().toISOString();
+    broadcastWs({ type: 'clear_state', clear: clearView() });
+  }
   if (pending.length > 0) saveStore(store);
   if (pending.length > commandsToDeliver.length) {
     console.log(`[CMD] ${pending.length - commandsToDeliver.length} commande(s) périmée(s) ignorée(s)`);
@@ -803,7 +1037,9 @@ app.get('/api/obd/live', (req, res) => {
     simulator: { active: simState.active, scenario: simState.scenario },
     vehicle: vehicleView(),
     live: latestTelemetry,
-    stream: telemetryStream
+    stream: telemetryStream,
+    test: testView(),
+    clear: clearView()
   });
 });
 
@@ -836,20 +1072,9 @@ app.patch('/api/obd/diagnostics/:id/clear', requireAdmin, async (req, res) => {
   const item = store.diagnostics.find(d => d.id === id);
   if (!item) return res.status(404).json({ success: false, error: 'Session introuvable.' });
 
-  item.cleared = true;
-  item.cleared_at = new Date().toISOString();
-  store.pendingCommands.push({ id: Date.now(), action: 'CLEAR_DTC', createdAt: new Date().toISOString() });
-  saveStore(store);
-  supabaseService.markDiagnosticCleared(id).catch(() => {});
-
-  if (bridgeState.active) {
-    try {
-      await fetch(`${bridgeState.espUrl.replace(/\/+$/, '')}/cleardtc`, { signal: AbortSignal.timeout(2500) });
-    } catch (e) {}
-  }
-
-  broadcastWs({ type: 'diagnostics_updated', diagnostics: store.diagnostics.slice(0, 50) });
-  res.json({ success: true, data: item });
+  // Marquée « effacée » seulement quand le boîtier confirme l'effacement dans la voiture
+  const r = await requestClear({ sessionId: id, label: 'tous les codes (mode 04), depuis l’historique' });
+  res.json({ success: true, data: item, relayedToBridge: r.relayedToBridge, clear: clearView() });
 });
 
 app.delete('/api/obd/diagnostics/:id', requireAdmin, (req, res) => {
@@ -908,6 +1133,10 @@ app.get('/api/obd/vehicle', (req, res) => {
 
 app.post('/api/obd/vehicle', requireAdmin, async (req, res) => {
   const b = req.body || {};
+  const prevVehicle = store.activeVehicle;
+  // Autre voiture choisie sur le site : le VIN de la précédente ne la suit pas
+  const forceNew = b.newTest === true;
+  if (forceNew && b.vin === undefined) b.vin = '';
   store.activeVehicle = {
     make: b.make || store.activeVehicle.make,
     model: b.model || store.activeVehicle.model,
@@ -920,6 +1149,16 @@ app.post('/api/obd/vehicle', requireAdmin, async (req, res) => {
     gears: b.gears !== undefined ? validGears(b.gears) : validGears(store.activeVehicle.gears),
     vin: b.vin !== undefined ? String(b.vin).toUpperCase() : store.activeVehicle.vin
   };
+  // Puissance / couple maxi (fiche constructeur, carte grise P.2) : ceux de la voiture précédente
+  // ne suivent pas une autre voiture
+  const keepSpecs = !forceNew && !isOtherCar(prevVehicle, store.activeVehicle);
+  Object.assign(store.activeVehicle, driveProfile.cleanSpecs(Object.fromEntries(
+    ['powerKw', 'powerRpm', 'torqueNm', 'torqueRpm'].map(k => [k, b[k] !== undefined ? b[k] : (keepSpecs ? prevVehicle[k] : '')])
+  )));
+  // Nouveau test : demandé (case cochée), ou automatique si la voiture a changé (sauf case décochée)
+  const newTest = forceNew || (b.newTest !== false && store.autoNewTest !== false && isOtherCar(prevVehicle, store.activeVehicle));
+  if (newTest) startNewTest('changement de véhicule', prevVehicle);
+  else if (store.currentTest) Object.assign(store.currentTest, testIdentity(store.activeVehicle));
   autoVehicle.syncedAt = Date.now();
   queueVehicleForBox();
   saveStore(store);
@@ -974,10 +1213,70 @@ app.post('/api/obd/vehicle/vin', requireAdmin, async (req, res) => {
   res.json({ success: true, decoded: Boolean(result), data: vehicleView() });
 });
 
-// 5. Commandes ESP32 (CLEAR_DTC, RESCAN_DTC, REBOOT)
+// 4 ter. Effacement dans la voiture : un ou plusieurs codes, ou tous les codes d'un calculateur
+// body.items : [{ ecu: "7E8" | addr: "760", code: "P0133", ftb: "1C" | 28, all: false, name }]
+app.post('/api/obd/dtc/clear', requireAdmin, async (req, res) => {
+  const { targets, rejected } = dtcClear.buildTargets(req.body?.items);
+  if (!targets.length) {
+    return res.status(400).json({ success: false, error: rejected[0]?.reason || 'Aucun code à effacer.', rejected });
+  }
+  const label = targets.map(t => t.all ? `tous les codes ${t.name || t.tx}` : t.code).join(', ');
+  const r = await requestClear({ targets, label });
+  res.json({ success: true, targets, rejected, command: r.command || null, clear: clearView() });
+});
+
+app.get('/api/obd/dtc/clear', (req, res) => {
+  res.json({ success: true, data: clearView() });
+});
+
+// 4 quater. Test en cours (voiture diagnostiquée) : nouveau test, option automatique
+app.get('/api/obd/test', (req, res) => {
+  res.json({ success: true, data: testView() });
+});
+
+app.post('/api/obd/test/new', requireAdmin, (req, res) => {
+  const reason = String(req.body?.reason || 'nouveau test demandé').slice(0, 120);
+  const r = startNewTest(reason, store.activeVehicle);
+  res.json({ success: true, data: testView(), saved: r.saved });
+});
+
+app.post('/api/obd/test/auto', requireAdmin, (req, res) => {
+  store.autoNewTest = Boolean(req.body?.enabled);
+  saveStore(store);
+  broadcastWs({ type: 'test_started', test: testView(), saved: null, reason: '' });
+  res.json({ success: true, data: testView() });
+});
+
+// 4 bis. Calculateurs (modules) : liste connue + dernière lecture du boîtier
+app.get('/api/obd/modules', (req, res) => {
+  const a = store.activeVehicle || {};
+  const scan = latestModuleScan(String(a.vin || '').toUpperCase(), String(a.make || '').toLowerCase(), String(a.model || '').toLowerCase());
+  res.json({
+    success: true,
+    catalog: ecuModules.MODULES,
+    scan,
+    summary: scan ? ecuModules.summarize(scan.modules) : null,
+    // Lecture demandée, pas encore partie vers le boîtier
+    pending: store.pendingCommands.some(c => c.action === 'SCAN_MODULES')
+  });
+});
+
+// 4 quater. Conduite : rapports appris, rapport optimal, puissance et couple de la voiture active
+app.get('/api/obd/drive', (req, res) => {
+  res.json({ success: true, data: driveProfile.profileView(store) });
+});
+
+// Réapprendre la boîte (rapports) ; all = true : aussi les pics de couple / puissance mesurés
+app.post('/api/obd/drive/reset', requireAdmin, (req, res) => {
+  const done = driveProfile.resetProfile(store, store.activeVehicle, req.body?.all === true);
+  if (done) saveStore(store);
+  res.json({ success: true, reset: done, data: driveProfile.profileView(store) });
+});
+
+// 5. Commandes ESP32 (CLEAR_DTC, RESCAN_DTC, SCAN_MODULES, REBOOT)
 app.post('/api/obd/commands', requireAdmin, async (req, res) => {
   const action = String(req.body?.action || '').toUpperCase();
-  if (!['CLEAR_DTC', 'RESCAN_DTC', 'REBOOT', 'SET_CONN_MODE'].includes(action)) {
+  if (!['CLEAR_DTC', 'RESCAN_DTC', 'SCAN_MODULES', 'REBOOT', 'SET_CONN_MODE'].includes(action)) {
     return res.status(400).json({ success: false, error: 'Action invalide.' });
   }
   // Mode de connexion ESP32 ↔ voiture : câble (SparkFun), Bluetooth (ELM327) ou auto
@@ -986,20 +1285,14 @@ app.post('/api/obd/commands', requireAdmin, async (req, res) => {
     return res.status(400).json({ success: false, error: 'Mode inconnu (uart, bt ou auto).' });
   }
 
-  let relayedToBridge = false;
+  // Effacement : fait par le boîtier dans la voiture ; la page change quand il a répondu
   if (action === 'CLEAR_DTC') {
-    if (latestTelemetry) {
-      latestTelemetry.dtc = [];
-      lastDtcSignature = '';
-      broadcastWs({ type: 'telemetry', data: latestTelemetry });
-    }
-    if (bridgeState.active) {
-      try {
-        await fetch(`${bridgeState.espUrl.replace(/\/+$/, '')}/cleardtc`, { signal: AbortSignal.timeout(2500) });
-        relayedToBridge = true;
-      } catch (e) {}
-    }
-  } else if (action === 'REBOOT' && bridgeState.active) {
+    const r = await requestClear({ label: 'tous les codes (mode 04)' });
+    return res.json({ success: true, relayedToBridge: r.relayedToBridge, command: r.command || null, clear: clearView() });
+  }
+
+  let relayedToBridge = false;
+  if (action === 'REBOOT' && bridgeState.active) {
     try {
       await fetch(`${bridgeState.espUrl.replace(/\/+$/, '')}/reboot`, { signal: AbortSignal.timeout(2500) });
       relayedToBridge = true;
@@ -1493,7 +1786,7 @@ function matchesVehicle(entry, targetVin, targetMake, targetModel) {
   return false;
 }
 
-function evaluateVehicleChecks(telemetry, dtcs, sessions) {
+function evaluateVehicleChecks(telemetry, dtcs, sessions, moduleScan = null) {
   const checks = [];
   let score = 100;
 
@@ -1585,6 +1878,22 @@ function evaluateVehicleChecks(telemetry, dtcs, sessions) {
       value: 'Non connectée',
       detail: 'Connectez l\'ESP32 ou activez le simulateur pour inclure les mesures capteurs'
     });
+  }
+
+  // Calculateurs du véhicule (dernière lecture du boîtier : ABS, airbags, BCM…)
+  if (moduleScan && !moduleScan.error && Array.isArray(moduleScan.modules)) {
+    const sum = ecuModules.summarize(moduleScan.modules);
+    const faulty = moduleScan.modules.filter(m => m.state === 'fault');
+    const when = new Date(moduleScan.scannedAt).toLocaleDateString('fr-FR');
+    if (sum.critical.length > 0) {
+      score -= 15;
+      checks.push({ system: 'Calculateurs du véhicule', status: 'critical', value: `${sum.faulty} module(s) en défaut`, detail: `Défaut confirmé sur ${sum.critical.join(', ')} — lecture du ${when}` });
+    } else if (faulty.length > 0) {
+      score -= Math.min(10, faulty.length * 3);
+      checks.push({ system: 'Calculateurs du véhicule', status: 'warn', value: `${sum.faulty} module(s) en défaut`, detail: `${faulty.map(m => m.id).join(', ')} — lecture du ${when}` });
+    } else {
+      checks.push({ system: 'Calculateurs du véhicule', status: 'ok', value: `${sum.answering}/${sum.total} répondent`, detail: `Aucun défaut dans les calculateurs — lecture du ${when}` });
+    }
   }
 
   score = Math.max(5, Math.min(100, Math.round(score)));
@@ -1703,7 +2012,8 @@ app.get('/api/reports/vehicle', async (req, res) => {
   });
 
   const aggregatedDtcs = Array.from(dtcMap.values());
-  const evaluation = evaluateVehicleChecks(liveSnap, aggregatedDtcs, sessions);
+  const moduleScan = latestModuleScan(targetVin, targetMakeLc, targetModelLc);
+  const evaluation = evaluateVehicleChecks(liveSnap, aggregatedDtcs, sessions, moduleScan);
 
   // Dernier kilométrage lu dans la voiture : en direct, sinon la session la plus récente qui en a un
   const odoSession = sessions.find(s => s.odometer != null);
@@ -1755,6 +2065,14 @@ app.get('/api/reports/vehicle', async (req, res) => {
       ff_load: liveSnap.ff_load
     } : null,
     dtcs: aggregatedDtcs,
+    // Calculateurs du véhicule (dernière lecture du boîtier), null si jamais lus
+    modules: moduleScan ? {
+      scannedAt: moduleScan.scannedAt,
+      error: moduleScan.error,
+      modules: moduleScan.modules,
+      summary: ecuModules.summarize(moduleScan.modules)
+    } : null,
+    moduleCatalog: ecuModules.MODULES,
     sessions: sessions.slice(0, 25),
     sessionsTotal: sessions.length,
     maintenancePlan: vinDecoded?.maintenancePlan || buildMaintenancePlan({ fuelType: baseFuel, year: baseYear })

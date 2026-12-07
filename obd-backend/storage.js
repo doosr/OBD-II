@@ -16,6 +16,11 @@ const DEFAULT_STORE = {
     // Conseil éco du boîtier. '' / 0 = non renseigné : déduit du moteur / modèle au démarrage
     gearbox: '',   // 'manual' | 'auto'
     gears: 0,      // boîte manuelle : nombre de rapports (4 à 7)
+    // Puissance / couple maxi (fiche constructeur) : kW, N·m, régimes « 4000 » ou « 1750-2500 »
+    powerKw: 0,
+    powerRpm: '',
+    torqueNm: 0,
+    torqueRpm: '',
     vin: ''
   },
   // 'auto' = VIN lu par le boîtier au branchement ; 'manual' = VIN saisi dans l'application
@@ -24,6 +29,16 @@ const DEFAULT_STORE = {
   aiAuto: true,
   aiDiagnoses: [],
   diagnostics: [],
+  // Lectures des calculateurs envoyées par le boîtier (ecu_modules.js), la plus récente en premier
+  moduleScans: [],
+  // Test en cours (voiture diagnostiquée) ; nouveau test automatique quand la voiture change
+  currentTest: null,
+  autoNewTest: true,
+  // Effacement des codes : demande en attente du boîtier, dernier résultat renvoyé par la voiture
+  clearPending: null,
+  lastClear: null,
+  // Conduite, par voiture (drive_profile.js) : rapports appris, pics de couple / puissance mesurés
+  driveProfiles: {},
   pendingCommands: [],
   telemetryLogsCount: 0
 };
@@ -48,6 +63,7 @@ function loadStore() {
       ...parsed,
       activeVehicle: { ...DEFAULT_STORE.activeVehicle, ...(parsed.activeVehicle || {}) },
       diagnostics: Array.isArray(parsed.diagnostics) ? parsed.diagnostics : [],
+      moduleScans: Array.isArray(parsed.moduleScans) ? parsed.moduleScans : [],
       pendingCommands: Array.isArray(parsed.pendingCommands) ? parsed.pendingCommands : []
     };
   } catch (err) {

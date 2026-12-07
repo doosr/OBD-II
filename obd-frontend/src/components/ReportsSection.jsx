@@ -3,6 +3,7 @@ import { Copy, Download, FileText, Printer, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../api';
 import { fmtKm, fmtNum, hasNum } from '../lib/pids';
 import { getClient, useClients } from '../lib/clients';
+import { ModulesGrid } from './ModulesCard';
 
 function DetailRows({ pairs }) {
   return (
@@ -122,6 +123,15 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
     const dtcLine = (report.dtcs || []).length
       ? report.dtcs.map((d) => `- ${d.code}: ${d.desc}`).join('\n')
       : '- Aucun code défaut';
+    const m = report.modules;
+    const modLine = !m
+      ? ''
+      : m.error
+        ? `Calculateurs : ${m.error}`
+        : [
+            `Calculateurs (${new Date(m.scannedAt).toLocaleDateString('fr-FR')}) : ${m.summary.answering}/${m.summary.total} répondent, ${m.summary.faulty} en défaut`,
+            ...m.modules.filter((x) => x.state === 'fault').map((x) => `- ${x.id} : ${x.dtcs.map((d) => d.full).join(', ')}`)
+          ].join('\n');
     const text = [
       `RAPPORT ATELIER INOVARIA OBD II (${report.reportId})`,
       `Véhicule : ${v.make || ''} ${v.model || ''} ${v.year || ''}`.trim(),
@@ -131,6 +141,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
       `Motorisation : ${v.engine || 'N/A'} (${v.fuel || 'N/A'})`,
       `Indice Santé : ${h.score}/100 — ${h.verdict?.label || ''}`,
       `Codes Défauts :\n${dtcLine}`,
+      modLine,
       techNotes ? `Observations Technicien : ${techNotes}` : ''
     ]
       .filter(Boolean)
@@ -159,6 +170,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
   const dtcs = report?.dtcs || [];
   const sessions = report?.sessions || [];
   const maint = report?.maintenancePlan || [];
+  const mods = report?.modules || null;
   const scoreColor = h.score >= 85 ? 'var(--green)' : h.score >= 60 ? 'var(--orange)' : 'var(--red)';
   const verdictBadge = h.verdict?.code === 'ok' ? 'ok' : h.verdict?.code === 'warn' ? 'warn' : 'error';
 
@@ -353,7 +365,28 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
             ))}
           </div>
 
-          <div className="report-section-title">3. Relevé Télémétrie Capteurs</div>
+          <div className="report-section-title">
+            3. Calculateurs du Véhicule
+            {mods && !mods.error ? ` (${mods.summary.answering}/${mods.summary.total} répondent, ${mods.summary.faulty} en défaut)` : ''}
+          </div>
+          {!mods ? (
+            <div style={{ color: 'var(--text3)', fontSize: '0.82rem', marginBottom: 12 }}>
+              Calculateurs non lus pour ce véhicule (page Moniteurs, « Lire les calculateurs », voiture branchée).
+            </div>
+          ) : (
+            <div style={{ marginBottom: 12 }}>
+              <div style={{ fontSize: '0.76rem', color: 'var(--text3)', marginBottom: 8 }}>
+                Lecture du {new Date(mods.scannedAt).toLocaleString('fr-FR')} par le boîtier (UDS, adresses Ford)
+              </div>
+              {mods.error ? (
+                <div style={{ color: 'var(--red)', fontSize: '0.82rem' }}>⚠ {mods.error}</div>
+              ) : (
+                <ModulesGrid catalog={report.moduleCatalog || []} scan={mods} compact />
+              )}
+            </div>
+          )}
+
+          <div className="report-section-title">4. Relevé Télémétrie Capteurs</div>
           {t ? (
             <div className="stats-row">
               <div className="stat-card">
@@ -405,7 +438,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
             </div>
           )}
 
-          <div className="report-section-title">4. Analyse Détaillée des Codes Défauts ({dtcs.length})</div>
+          <div className="report-section-title">5. Analyse Détaillée des Codes Défauts ({dtcs.length})</div>
           {dtcs.length === 0 ? (
             <div style={{ color: 'var(--green)', fontSize: '0.84rem', padding: '6px 0' }}>
               ✅ Aucun code défaut enregistré pour ce véhicule.
@@ -434,7 +467,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
             ))
           )}
 
-          <div className="report-section-title">5. Plan d&apos;Entretien &amp; Préconisations Atelier</div>
+          <div className="report-section-title">6. Plan d&apos;Entretien &amp; Préconisations Atelier</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: 8 }}>
             {maint.map((m, idx) => (
               <div
@@ -462,7 +495,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
             ))}
           </div>
 
-          <div className="report-section-title">6. Historique des Interventions sur ce Véhicule ({report.sessionsTotal || 0})</div>
+          <div className="report-section-title">7. Historique des Interventions sur ce Véhicule ({report.sessionsTotal || 0})</div>
           {sessions.length === 0 ? (
             <div style={{ color: 'var(--text3)', fontSize: '0.82rem' }}>
               Aucune session enregistrée dans l&apos;historique pour ce véhicule.
@@ -498,7 +531,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
             </div>
           )}
 
-          <div className="report-section-title">7. Observations &amp; Visa Technicien</div>
+          <div className="report-section-title">8. Observations &amp; Visa Technicien</div>
           <textarea
             className={`report-notes ${techNotes ? 'no-print' : ''}`}
             value={techNotes}

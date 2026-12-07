@@ -19,7 +19,10 @@ struct LiveData {
   float  throttle     = NAN;  // %        (0111)
   float  engineLoad   = NAN;  // %        (0104)
   float  mafGrams     = NAN;  // g/s      (0110)
+  float  torquePct    = NAN;  // %        (0162 : couple réel, en % du couple de référence)
+  uint32_t gearA4     = 0;    // 01A4 brut (octets A B C D) : rapport engagé, 0 = non lu
   // Groupe lent (toutes les 10 s)
+  float  refTorque    = NAN;  // N·m      (0163 : couple de référence du moteur)
   float  coolantTemp  = NAN;  // °C       (0105)
   float  battVolt     = NAN;  // V        (ATRV)
   float  mapKpa       = NAN;  // kPa      (010B)
@@ -109,6 +112,30 @@ struct Mode06Test {
   }
 };
 
+// Lecture des calculateurs (modules Ford : ABS, airbags, BCM…) en UDS sur CAN 11 bits.
+// Jamais envoyé à Warsha : application web (backend), page locale et port série seulement.
+struct ModuleDtc {
+  String  code;          // "B1317"
+  uint8_t ftb = 0;       // Failure Type Byte (précision constructeur, "B1317-1C")
+  uint8_t status = 0;    // octet de statut UDS (0x08 confirmé, 0x04 en attente…)
+};
+
+struct ModuleResult {
+  const char* id = "";   // "ABS" (table kModules de dtc_scanner.cpp)
+  uint16_t    tx = 0;    // adresse de requête (0x760) ; le module répond à tx + 8
+  uint8_t     st = 0;    // 0 pas de réponse | 1 défauts lus | 2 répond mais refuse la lecture des défauts
+  String      part;      // référence du module (DID F113, sinon F111), vide si non lue
+  std::vector<ModuleDtc> dtcs;
+};
+
+// Effacement ciblé demandé par le site (UDS 14) : un code, ou tous les codes d'un calculateur
+struct ClearTarget {
+  uint32_t tx  = 0;          // adresse de requête (0x760, 0x7E0, 0x18DA10F1) ; 0 = tout (mode 04)
+  uint32_t dtc = 0xFFFFFF;   // code UDS sur 3 octets (code + sous-code) ; 0xFFFFFF = tous ses codes
+  int8_t   res = -1;         // 1 effacé | 0 refusé (nrc) | -1 pas de réponse | -2 impossible (bus, adaptateur)
+  uint8_t  nrc = 0;          // motif du refus (0x31 : code seul non effaçable, 0x22 : conditions…)
+};
+
 struct OBDState {
   LiveData      live;
   FreezeFrame   freeze;
@@ -121,6 +148,12 @@ struct OBDState {
   String        ecuVin;              // VIN lu dans la voiture (09 02), vide sinon — seul envoyé à Warsha
   std::vector<Mode06Test> mode06;    // autotests (mode 06), lus à la connexion et au rescan
   uint16_t      diagSeq = 0;         // +1 à chaque diagnostic complet (connexion, rescan) : le backend lance l'analyse IA
+  std::vector<ModuleResult> modules; // dernière lecture des calculateurs (vide = pas encore lue)
+  uint16_t      modSeq = 0;          // +1 à chaque lecture des calculateurs : le backend l'enregistre
+  String        modError;            // lecture impossible (bus, adaptateur, pas de réponse), vide sinon
+  std::vector<ClearTarget> clearRes; // résultat du dernier effacement demandé par le site
+  uint16_t      clearSeq = 0;        // +1 à chaque effacement : le site affiche le résultat
+  String        clearMsg;            // message de l'effacement complet (mode 04), vide sinon
   int           protoNum   = 0;      // ATDPN : 1…9 (6 = CAN 11b/500k, 5 = KWP2000 fast…)
   uint64_t      fastReadAtMs = 0;    // heure Unix (ms) de la dernière lecture rapide, 0 si horloge non synchronisée
   bool          milOn      = false;  // voyant moteur allumé (mode 01 PID 01)

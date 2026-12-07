@@ -33,6 +33,9 @@ public:
   bool slowSweepPending() const;
   void readSlowNext(LiveData& d);
 
+  // Rapport engagé (01 A4, voitures récentes) : gearA4 brut, 0 = non lu / non annoncé
+  void readGear(LiveData& d);
+
   // Régime seul (010C), pour attendre le démarrage du moteur. NAN si la voiture ne répond pas.
   float readRpm();
 

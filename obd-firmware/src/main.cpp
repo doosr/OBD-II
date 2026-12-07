@@ -16,6 +16,7 @@
 #include "cloud_push.h"
 #include "backend_push.h"
 #include "eco_drive.h"
+#include "vin_decode.h"
 #include <ArduinoJson.h>
 
 // ═══════════════════════════════════════════════════════════════
@@ -66,6 +67,7 @@ bool          bodyLogged    = false;  // premier corps du trajet affiché sur le
 bool          ntpStarted    = false;
 bool          dtcChanged    = false;  // force un envoi immédiat au backend
 bool          mode06OnStart = false;  // branché contact mis : mode 06 relu au premier démarrage
+bool          modScanPending = false; // lecture des calculateurs à faire (Ford branchée, demande du site)
 Preferences   prefs;                  // mémoire permanente (mode de connexion choisi)
 int           pendingMode   = -1;     // changement de mode demandé par le site
 
@@ -227,6 +229,22 @@ static void finishDiagnostic() {
   webServer.broadcastState(state);
 }
 
+// ─── Lecture des calculateurs (ECM, ABS, SRS, BCM, IPC… adresses Ford) ──
+// Bloque l'UART ~10 s : aucun envoi Warsha pendant ce temps. Le résultat va au
+// backend (application web), à la page locale et au port série, jamais à Warsha.
+static void runModuleScan() {
+  modScanPending = false;
+  if (state.obdReady) {
+    scanner.scanModules(state.modules, state.modError);
+  } else {
+    state.modules.clear();
+    state.modError = "Véhicule non connecté (contact mis ?)";
+  }
+  state.modSeq++;      // le backend enregistre cette lecture, même ratée (message affiché)
+  dtcChanged = true;   // envoi immédiat au backend
+  webServer.broadcastState(state);
+}
+
 // ─── VIN lu dans la voiture ──────────────────────────────────
 // Autre voiture que la précédente : on oublie sa marque et son modèle. Le backend
 // renvoie ceux du nouveau VIN (SET_VEHICLE) après l'avoir décodé.
@@ -275,6 +293,12 @@ static void onObdConnected() {
   if (state.dtcDetails.empty()) {
     history.record(state, "Connexion — " + uptimeStamp());
   }
+  // Ford (d'après le VIN lu dans la voiture) : calculateurs lus juste après la connexion.
+  // Autres marques : seulement à la demande du site (la table d'adresses est celle de Ford).
+  state.modules.clear();
+  state.modError = "";
+  const VinInfo vi = vin::decode(state.ecuVin, false);
+  modScanPending = vi.make && strcmp(vi.make, "Ford") == 0;
 }
 
 // ─── La voiture répond : moteur tournant ? ───────────────────
@@ -366,6 +390,43 @@ static void applyConnMode(int mode) {
 }
 
 #if ENABLE_BACKEND_PUSH
+// ─── Effacement demandé par le site ──────────────────────────
+// Sans cible : tout (mode 04, comme avant). Avec {"t":[["760",dtc],…]} : un code précis
+// (dtc = code + sous-code sur 3 octets) ou tous les codes d'un calculateur (dtc 0xFFFFFF),
+// en UDS 14. Puis relecture des défauts et des modules touchés : le site voit si le code
+// est vraiment parti de la voiture (ou revenu tout de suite, panne toujours là).
+static void runClear(const String& payload) {
+  std::vector<ClearTarget> list;
+  JsonDocument doc;
+  if (payload.length() && deserializeJson(doc, payload) == DeserializationError::Ok) {
+    for (JsonArrayConst a : doc["t"].as<JsonArrayConst>()) {
+      ClearTarget t;
+      t.tx  = strtoul(a[0] | "0", nullptr, 16);
+      t.dtc = a[1] | 0xFFFFFFUL;
+      if (t.tx) list.push_back(t);
+    }
+  }
+  state.clearMsg = "";
+  if (list.empty()) {
+    ClearTarget all;                      // tx 0 = effacement complet (mode 04)
+    all.res = clearDtcs(state.clearMsg) ? 1 : 0;
+    list.push_back(all);
+  } else if (!state.obdReady) {
+    state.clearMsg = "Véhicule non connecté";
+  } else {
+    history.record(state, "Avant effacement — " + uptimeStamp());
+    scanner.clearTargets(list);
+    delay(500);
+    runDiagnosticScan("Après effacement");
+    lastDtcScan = millis();
+    if (state.obdReady && scanner.refreshModules(state.modules, list)) state.modSeq++;
+  }
+  state.clearRes = list;
+  state.clearSeq++;
+  dtcChanged = true;   // résultat envoyé tout de suite au backend
+  webServer.broadcastState(state);
+}
+
 static void runBackendCommands(const std::vector<BackendCommand>& commands) {
   for (const auto& c : commands) {
     const String& cmd = c.action;
@@ -379,14 +440,15 @@ static void runBackendCommands(const std::vector<BackendCommand>& commands) {
         if (m >= 0) requestConnMode(m);
       }
     } else if (cmd == "CLEAR_DTC") {
-      String msg;
-      clearDtcs(msg);
+      runClear(c.payload);
     } else if (cmd == "RESCAN_DTC") {
       if (state.obdReady) {
         runDiagnosticScan("Rescan demandé");
         lastDtcScan = millis();
         if (state.obdReady) finishDiagnostic();
       }
+    } else if (cmd == "SCAN_MODULES") {
+      runModuleScan();
     } else if (cmd == "REBOOT") {
       delay(200);
       ESP.restart();
@@ -519,6 +581,7 @@ static void runFastCycle() {
   updateEcoAdvice();
 #endif
   const unsigned long gap = pushToWarsha(true);
+  reader.readGear(state.live);   // après l’envoi Warsha : ne le retarde pas
 
   // Groupe lent : un tour toutes les 10 s (le suivant ne commence qu'une fois le précédent
   // fini), lu dans le temps qui reste avant le cycle suivant. Au moins un élément par cycle
@@ -612,6 +675,12 @@ void loop() {
   // Commandes de l'application web, reçues par la tâche backend
   std::vector<BackendCommand> commands;
   if (backend.takeCommands(commands)) runBackendCommands(commands);
+#endif
+
+  // Lecture des calculateurs demandée à la connexion (Ford)
+  if (modScanPending && state.obdReady && pendingMode < 0) runModuleScan();
+
+#if ENABLE_BACKEND_PUSH
 
   // État complet vers le backend Node (envoyé par sa tâche, ne bloque pas la boucle)
   const unsigned long interval = state.obdReady ? BACKEND_PUSH_MS : BACKEND_IDLE_PUSH_MS;

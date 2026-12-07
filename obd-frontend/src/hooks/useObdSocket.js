@@ -24,10 +24,14 @@ export function useObdSocket() {
   const [stats, setStats] = useState({ totalFrames: 0, wsClients: 0 });
   // Analyse IA du diagnostic (backend ai_diagnosis.js) : état et dernier résultat
   const [aiState, setAiState] = useState(null);
+  // Test en cours (voiture diagnostiquée) et effacement des codes (demande, résultat de la voiture)
+  const [testState, setTestState] = useState(null);
+  const [clearState, setClearState] = useState(null);
 
   const wsRef = useRef(null);
   const retriesRef = useRef(0);
   const timerRef = useRef(null);
+  const testIdRef = useRef(null);
 
   const hydrateInitial = useCallback(async () => {
     try {
@@ -42,6 +46,11 @@ export function useObdSocket() {
       if (Array.isArray(liveRes.stream)) setStreamData(liveRes.stream);
       if (liveRes.simulator) setSimState(liveRes.simulator);
       if (liveRes.bridge) setBridgeState(liveRes.bridge);
+      if (liveRes.test) {
+        testIdRef.current = liveRes.test.id;
+        setTestState(liveRes.test);
+      }
+      if (liveRes.clear) setClearState(liveRes.clear);
       if (Array.isArray(diagRes.data)) setDiagnostics(diagRes.data);
     } catch {
       // Backend might still be waking up; WS reconnect handles retry
@@ -79,6 +88,24 @@ export function useObdSocket() {
             if (msg.bridge) setBridgeState(msg.bridge);
             if (msg.stats) setStats(msg.stats);
             if (msg.ai) setAiState(msg.ai);
+            if (msg.test) {
+              testIdRef.current = msg.test.id;
+              setTestState(msg.test);
+            }
+            if (msg.clear) setClearState(msg.clear);
+            break;
+
+          case 'test_started':
+            if (msg.test) {
+              // Nouvelle voiture / nouveau test : les courbes repartent de zéro
+              if (testIdRef.current && testIdRef.current !== msg.test.id) setStreamData([]);
+              testIdRef.current = msg.test.id;
+              setTestState({ ...msg.test, _saved: msg.saved || null, _reason: msg.reason || '', _previous: msg.previous || null });
+            }
+            break;
+
+          case 'clear_state':
+            if (msg.clear) setClearState(msg.clear);
             break;
 
           case 'ai_diagnosis':
@@ -162,6 +189,10 @@ export function useObdSocket() {
     stats,
     aiState,
     setAiState,
+    testState,
+    setTestState,
+    clearState,
+    setClearState,
     reconnect: connect,
     refreshHistory: hydrateInitial
   };

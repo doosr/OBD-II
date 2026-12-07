@@ -36,8 +36,17 @@ export default function VehicleSection({
   // Conseil éco du boîtier : type de boîte et nombre de rapports ('' = non renseigné → 5)
   const [gearbox, setGearbox] = useState('manual');
   const [gears, setGears] = useState('');
+  // Puissance / couple maxi (fiche constructeur, carte grise P.2 / P.4) : rapport optimal, performances
+  const [power, setPower] = useState('');
+  const [powerUnit, setPowerUnit] = useState('kW');
+  const [powerRpm, setPowerRpm] = useState('');
+  const [torqueNm, setTorqueNm] = useState('');
+  const [torqueRpm, setTorqueRpm] = useState('');
+  const [specsEdited, setSpecsEdited] = useState(false);
   const [vinInput, setVinInput] = useState('');
   const [vinBusy, setVinBusy] = useState(false);
+  // Marque / modèle changés : autre voiture (nouveau test, la précédente est enregistrée) ou simple correction
+  const [otherCar, setOtherCar] = useState(true);
 
   useEffect(() => {
     if (!activeVehicle) return;
@@ -48,7 +57,20 @@ export default function VehicleSection({
     if (activeVehicle.fuel) setFuel(activeVehicle.fuel);
     setGearbox(activeVehicle.gearbox === 'auto' ? 'auto' : 'manual');
     setGears(Number(activeVehicle.gears) >= 4 ? String(activeVehicle.gears) : '');
+    const kw = Number(activeVehicle.powerKw) || 0;
+    setPower(kw ? String(powerUnit === 'ch' ? Math.round(kw / 0.7355) : kw) : '');
+    setPowerRpm(activeVehicle.powerRpm || '');
+    setTorqueNm(Number(activeVehicle.torqueNm) ? String(activeVehicle.torqueNm) : '');
+    setTorqueRpm(activeVehicle.torqueRpm || '');
+    setSpecsEdited(false);
   }, [activeVehicle]);
+
+  const editSpec = (setter) => (e) => { setter(e.target.value); setSpecsEdited(true); };
+  function changePowerUnit(unit) {
+    const v = Number(String(power).replace(',', '.'));
+    if (v > 0 && unit !== powerUnit) setPower(String(unit === 'ch' ? Math.round(v / 0.7355) : Math.round(v * 0.7355 * 10) / 10));
+    setPowerUnit(unit);
+  }
 
   // VIN : détecté par le boîtier au branchement, ou saisi ici (choix gardé par le backend)
   const vinMode = activeVehicle?.vinMode === 'manual' ? 'manual' : 'auto';
@@ -131,14 +153,34 @@ export default function VehicleSection({
     return arr;
   }, [models, model]);
 
+  const norm = (x) => String(x || '').trim().toLowerCase();
+  const carChanged = Boolean(activeVehicle) &&
+    ((norm(make) && norm(make) !== norm(activeVehicle.make)) || (norm(model) && norm(model) !== norm(activeVehicle.model)));
+
+  function specsPayload() {
+    const p = Number(String(power).replace(',', '.')) || 0;
+    return {
+      powerKw: powerUnit === 'ch' ? Math.round(p * 0.7355 * 10) / 10 : p,
+      powerRpm: powerRpm.trim(),
+      torqueNm: Number(torqueNm) || 0,
+      torqueRpm: torqueRpm.trim()
+    };
+  }
+
   async function handleSave() {
     try {
       const json = await apiFetch('/api/obd/vehicle', {
         method: 'POST',
-        body: JSON.stringify({ make, model, year, engine, fuel, gearbox, gears: gears ? Number(gears) : 0 })
+        body: JSON.stringify({
+          make, model, year, engine, fuel, gearbox, gears: gears ? Number(gears) : 0,
+          // Autre voiture sans nouvelle saisie : les caractéristiques de la précédente ne la suivent pas
+          ...(carChanged && otherCar && !specsEdited ? {} : specsPayload()),
+          // true : la voiture précédente est enregistrée et un nouveau test commence ; false : correction
+          newTest: carChanged ? otherCar : false
+        })
       });
       onVehicleSaved(json.data);
-      notify('Véhicule enregistré ✓', 'ok');
+      notify(carChanged && otherCar ? 'Nouvelle voiture enregistrée · nouveau test ✓' : 'Véhicule enregistré ✓', 'ok');
     } catch (e) {
       notify(e.message || 'Erreur enregistrement véhicule', 'error');
     }
@@ -349,17 +391,53 @@ export default function VehicleSection({
             className="field-control"
             value={gears}
             onChange={(e) => setGears(e.target.value)}
-            disabled={gearbox === 'auto'}
-            title={gearbox === 'auto' ? 'Boîte automatique : elle choisit le rapport' : ''}
+            title="Sert au rapport engagé (apprentissage exact) et, en boîte manuelle, au conseil éco du boîtier"
           >
             <option value="">Non renseigné (5 par défaut)</option>
             <option value="4">4 vitesses</option>
             <option value="5">5 vitesses</option>
             <option value="6">6 vitesses</option>
             <option value="7">7 vitesses</option>
+            <option value="8">8 vitesses</option>
+            <option value="9">9 vitesses</option>
+            <option value="10">10 vitesses</option>
           </select>
         </div>
+
+        <div>
+          <label className="field-label">Puissance maxi (carte grise P.2 en kW)</label>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <input className="field-control" inputMode="decimal" value={power} onChange={editSpec(setPower)} placeholder={powerUnit === 'kW' ? '110' : '150'} />
+            <select className="field-control" style={{ width: 72 }} value={powerUnit} onChange={(e) => changePowerUnit(e.target.value)}>
+              <option value="kW">kW</option>
+              <option value="ch">ch</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label className="field-label">à (tr/min) — carte grise P.4</label>
+          <input className="field-control" inputMode="numeric" value={powerRpm} onChange={editSpec(setPowerRpm)} placeholder="4000" />
+        </div>
+
+        <div>
+          <label className="field-label">Couple maxi (N·m)</label>
+          <input className="field-control" inputMode="numeric" value={torqueNm} onChange={editSpec(setTorqueNm)} placeholder="320" />
+        </div>
+
+        <div>
+          <label className="field-label">à (tr/min) — ex. 1750-2500</label>
+          <input className="field-control" value={torqueRpm} onChange={editSpec(setTorqueRpm)} placeholder="1750-2500" />
+        </div>
       </div>
+
+      {carChanged && (
+        <label style={{ marginTop: 14, display: 'flex', gap: 8, alignItems: 'center', fontSize: '0.8rem', color: 'var(--text2)', cursor: 'pointer' }}>
+          <input type="checkbox" checked={otherCar} onChange={(e) => setOtherCar(e.target.checked)} />
+          C’est une autre voiture : enregistrer le diagnostic de {[activeVehicle?.make, activeVehicle?.model].filter(Boolean).join(' ') || 'la précédente'}{' '}
+          dans l’historique et commencer un nouveau test (décocher pour une simple correction)
+        </label>
+      )}
 
       <div style={{ marginTop: 14, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
         <button className="action-btn" onClick={handleSave}>

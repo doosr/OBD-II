@@ -29,6 +29,18 @@ public:
   // Effacement (mode 04) sur tous les calculateurs OBD. message = résultat lisible.
   bool clear(String& message);
 
+  // Lecture des calculateurs du véhicule (table Ford : ECM, ABS, SRS, BCM, IPC…, CAN 11 bits) :
+  // présence, défauts (UDS 19 02), référence (22 F113 / F111). Lecture seule, ~10 s.
+  // Renvoie false avec error si la lecture est impossible ou si aucun module ne répond.
+  bool scanModules(std::vector<ModuleResult>& out, String& error);
+
+  // Effacement ciblé (UDS 14, CAN) : un code précis ou tous les codes d'un calculateur.
+  // Résultat dans chaque cible (res, nrc). Beaucoup de calculateurs refusent un code seul (NRC 31).
+  void clearTargets(std::vector<ClearTarget>& list);
+
+  // Relit les modules touchés par un effacement (vérification)
+  bool refreshModules(std::vector<ModuleResult>& mods, const std::vector<ClearTarget>& touched);
+
   int  ecuCount() const { return (int)_ecus.size(); }
   void setUdsEnabled(bool on) { _udsEnabled = on; }
 
@@ -45,6 +57,8 @@ private:
                     std::vector<DtcDetail>& out, bool& anyAnswer);
   void _readUds(std::vector<DtcDetail>& out);
   void _restoreFunctionalHeader();
+  bool _target(uint32_t tx);              // en-tête + filtre de réception vers un calculateur
+  bool _readModule(ModuleResult& r);      // défauts + référence d'un module (r.tx)
 
   static String _ecuHex(uint32_t ecu, obd::Bus bus);
   static String _ecuName(uint32_t ecu, obd::Bus bus);

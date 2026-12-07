@@ -1,0 +1,6340 @@
+{
+ "source": "obd-firmware dtc_lookup.cpp + vehicle_dtc.cpp",
+ "generic": {
+  "P0001": {
+   "desc": "Controle debit carburant - Circuit ouvert",
+   "severity": "warning",
+   "system": "fuel"
+  },
+  "P0002": {
+   "desc": "Controle debit carburant - Plage/perf",
+   "severity": "warning",
+   "system": "fuel"
+  },
+  "P0003": {
+   "desc": "Controle debit carburant - Circuit faible",
+   "severity": "warning",
+   "system": "fuel"
+  },
+  "P0004": {
+   "desc": "Controle debit carburant - Circuit haut",
+   "severity": "warning",
+   "system": "fuel"
+  },
+  "P0005": {
+   "desc": "Vanne arret carburant - Circuit ouvert",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0006": {
+   "desc": "Vanne arret carburant - Circuit faible",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0007": {
+   "desc": "Vanne arret carburant - Circuit haut",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0008": {
+   "desc": "Position arbre a cames moteur A - Circuit",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0009": {
+   "desc": "Position arbre a cames moteur A - Plage",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0010": {
+   "desc": "Actionneur arbre a cames position A - Circuit",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0011": {
+   "desc": "Arbre a cames position A trop avance B1",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0012": {
+   "desc": "Arbre a cames position A trop retarde B1",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0013": {
+   "desc": "Arbre a cames position B actionneur circuit B1",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0014": {
+   "desc": "Arbre a cames position B trop avance B1",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0015": {
+   "desc": "Arbre a cames position B trop retarde B1",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0016": {
+   "desc": "Arbre a cames position A correlation vilebrequin B1",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0017": {
+   "desc": "Arbre a cames position B correlation vilebrequin B1",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0018": {
+   "desc": "Arbre a cames position A correlation vilebrequin B2",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0019": {
+   "desc": "Arbre a cames position B correlation vilebrequin B2",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0020": {
+   "desc": "Actionneur arbre a cames position A circuit B2",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0021": {
+   "desc": "Arbre a cames position A trop avance B2",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0022": {
+   "desc": "Arbre a cames position A trop retarde B2",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0100": {
+   "desc": "Capteur debit massique air - Dysfonctionnement",
+   "severity": "warning",
+   "system": "air"
+  },
+  "P0101": {
+   "desc": "Capteur debit massique air - Plage/performance",
+   "severity": "warning",
+   "system": "air"
+  },
+  "P0102": {
+   "desc": "Capteur debit massique air - Signal bas",
+   "severity": "warning",
+   "system": "air"
+  },
+  "P0103": {
+   "desc": "Capteur debit massique air - Signal haut",
+   "severity": "warning",
+   "system": "air"
+  },
+  "P0104": {
+   "desc": "Capteur debit massique air - Circuit intermittent",
+   "severity": "warning",
+   "system": "air"
+  },
+  "P0105": {
+   "desc": "Capteur pression absolue admission - Dysfonctionnement",
+   "severity": "warning",
+   "system": "air"
+  },
+  "P0106": {
+   "desc": "Capteur pression absolue admission - Plage/performance",
+   "severity": "warning",
+   "system": "air"
+  },
+  "P0107": {
+   "desc": "Capteur pression absolue admission - Signal bas",
+   "severity": "warning",
+   "system": "air"
+  },
+  "P0108": {
+   "desc": "Capteur pression absolue admission - Signal haut",
+   "severity": "warning",
+   "system": "air"
+  },
+  "P0109": {
+   "desc": "Capteur pression absolue admission - Intermittent",
+   "severity": "warning",
+   "system": "air"
+  },
+  "P0110": {
+   "desc": "Capteur temperature air admission - Dysfonctionnement",
+   "severity": "info",
+   "system": "air"
+  },
+  "P0111": {
+   "desc": "Capteur temperature air admission - Plage/performance",
+   "severity": "info",
+   "system": "air"
+  },
+  "P0112": {
+   "desc": "Capteur temperature air admission - Signal bas",
+   "severity": "info",
+   "system": "air"
+  },
+  "P0113": {
+   "desc": "Capteur temperature air admission - Signal haut",
+   "severity": "info",
+   "system": "air"
+  },
+  "P0114": {
+   "desc": "Capteur temperature air admission - Intermittent",
+   "severity": "info",
+   "system": "air"
+  },
+  "P0115": {
+   "desc": "Capteur temperature liquide moteur - Dysfonctionnement",
+   "severity": "warning",
+   "system": "cooling"
+  },
+  "P0116": {
+   "desc": "Capteur temperature liquide moteur - Plage/performance",
+   "severity": "warning",
+   "system": "cooling"
+  },
+  "P0117": {
+   "desc": "Capteur temperature liquide moteur - Signal bas",
+   "severity": "warning",
+   "system": "cooling"
+  },
+  "P0118": {
+   "desc": "Capteur temperature liquide moteur - Signal haut",
+   "severity": "warning",
+   "system": "cooling"
+  },
+  "P0119": {
+   "desc": "Capteur temperature liquide moteur - Intermittent",
+   "severity": "warning",
+   "system": "cooling"
+  },
+  "P0120": {
+   "desc": "Capteur papillon/pedale A - Dysfonctionnement",
+   "severity": "warning",
+   "system": "throttle"
+  },
+  "P0121": {
+   "desc": "Capteur papillon/pedale A - Plage/performance",
+   "severity": "warning",
+   "system": "throttle"
+  },
+  "P0122": {
+   "desc": "Capteur papillon/pedale A - Signal bas",
+   "severity": "warning",
+   "system": "throttle"
+  },
+  "P0123": {
+   "desc": "Capteur papillon/pedale A - Signal haut",
+   "severity": "warning",
+   "system": "throttle"
+  },
+  "P0124": {
+   "desc": "Capteur papillon/pedale A - Intermittent",
+   "severity": "warning",
+   "system": "throttle"
+  },
+  "P0125": {
+   "desc": "Temperature insuffisante boucle fermee carburant",
+   "severity": "warning",
+   "system": "fuel"
+  },
+  "P0126": {
+   "desc": "Temperature insuffisante thermostat",
+   "severity": "warning",
+   "system": "cooling"
+  },
+  "P0127": {
+   "desc": "Temperature air admission trop haute",
+   "severity": "warning",
+   "system": "air"
+  },
+  "P0128": {
+   "desc": "Temperature moteur en dessous plage thermostat",
+   "severity": "warning",
+   "system": "cooling"
+  },
+  "P0129": {
+   "desc": "Pression barometrique basse",
+   "severity": "info",
+   "system": "sensors"
+  },
+  "P0130": {
+   "desc": "Sonde O2 B1S1 - Dysfonctionnement",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0131": {
+   "desc": "Sonde O2 B1S1 - Circuit faible",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0132": {
+   "desc": "Sonde O2 B1S1 - Circuit haut",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0133": {
+   "desc": "Sonde O2 B1S1 - Reponse lente",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0134": {
+   "desc": "Sonde O2 B1S1 - Pas d activite",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0135": {
+   "desc": "Sonde O2 B1S1 - Rechauffeur defaillant",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0136": {
+   "desc": "Sonde O2 B1S2 - Circuit",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0137": {
+   "desc": "Sonde O2 B1S2 - Signal faible",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0138": {
+   "desc": "Sonde O2 B1S2 - Signal haut",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0139": {
+   "desc": "Sonde O2 B1S2 - Reponse lente",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0140": {
+   "desc": "Sonde O2 B1S2 - Pas d activite",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0141": {
+   "desc": "Sonde O2 B1S2 - Rechauffeur defaillant",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0142": {
+   "desc": "Sonde O2 B1S3 - Circuit",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0143": {
+   "desc": "Sonde O2 B1S3 - Signal faible",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0144": {
+   "desc": "Sonde O2 B1S3 - Signal haut",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0145": {
+   "desc": "Sonde O2 B1S3 - Reponse lente",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0146": {
+   "desc": "Sonde O2 B1S3 - Pas d activite",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0147": {
+   "desc": "Sonde O2 B1S3 - Rechauffeur defaillant",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0148": {
+   "desc": "Pression carburant - Defaillance",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0149": {
+   "desc": "Calage injection carburant",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0150": {
+   "desc": "Sonde O2 B2S1 - Dysfonctionnement",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0151": {
+   "desc": "Sonde O2 B2S1 - Circuit faible",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0152": {
+   "desc": "Sonde O2 B2S1 - Circuit haut",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0153": {
+   "desc": "Sonde O2 B2S1 - Reponse lente",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0154": {
+   "desc": "Sonde O2 B2S1 - Pas d activite",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0155": {
+   "desc": "Sonde O2 B2S1 - Rechauffeur defaillant",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0156": {
+   "desc": "Sonde O2 B2S2 - Circuit",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0157": {
+   "desc": "Sonde O2 B2S2 - Signal faible",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0158": {
+   "desc": "Sonde O2 B2S2 - Signal haut",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0159": {
+   "desc": "Sonde O2 B2S2 - Reponse lente",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0160": {
+   "desc": "Sonde O2 B2S2 - Pas d activite",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0161": {
+   "desc": "Sonde O2 B2S2 - Rechauffeur defaillant",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0170": {
+   "desc": "Adaptation carburant B1 - Defaillance",
+   "severity": "warning",
+   "system": "fuel"
+  },
+  "P0171": {
+   "desc": "Melange trop pauvre banque 1",
+   "severity": "warning",
+   "system": "fuel"
+  },
+  "P0172": {
+   "desc": "Melange trop riche banque 1",
+   "severity": "warning",
+   "system": "fuel"
+  },
+  "P0173": {
+   "desc": "Adaptation carburant B2 - Defaillance",
+   "severity": "warning",
+   "system": "fuel"
+  },
+  "P0174": {
+   "desc": "Melange trop pauvre banque 2",
+   "severity": "warning",
+   "system": "fuel"
+  },
+  "P0175": {
+   "desc": "Melange trop riche banque 2",
+   "severity": "warning",
+   "system": "fuel"
+  },
+  "P0440": {
+   "desc": "Systeme EVAP - Defaillance generale",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0441": {
+   "desc": "Systeme EVAP - Flux de purge incorrect",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0442": {
+   "desc": "Systeme EVAP - Fuite petite detectee",
+   "severity": "info",
+   "system": "emissions"
+  },
+  "P0443": {
+   "desc": "Vanne purge EVAP - Circuit",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0444": {
+   "desc": "Vanne purge EVAP - Circuit ouvert",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0445": {
+   "desc": "Vanne purge EVAP - Circuit court",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0446": {
+   "desc": "Vanne ventilation EVAP - Circuit",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0447": {
+   "desc": "Vanne ventilation EVAP - Circuit ouvert",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0448": {
+   "desc": "Vanne ventilation EVAP - Circuit court haut",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0449": {
+   "desc": "Vanne ventilation EVAP - Intermittent",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0450": {
+   "desc": "Capteur pression vapeur carburant - Defaillance",
+   "severity": "info",
+   "system": "emissions"
+  },
+  "P0451": {
+   "desc": "Capteur pression vapeur carburant - Plage",
+   "severity": "info",
+   "system": "emissions"
+  },
+  "P0452": {
+   "desc": "Capteur pression vapeur carburant - Signal bas",
+   "severity": "info",
+   "system": "emissions"
+  },
+  "P0453": {
+   "desc": "Capteur pression vapeur carburant - Signal haut",
+   "severity": "info",
+   "system": "emissions"
+  },
+  "P0454": {
+   "desc": "Capteur pression vapeur carburant - Intermittent",
+   "severity": "info",
+   "system": "emissions"
+  },
+  "P0455": {
+   "desc": "Systeme EVAP - Fuite importante detectee",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0456": {
+   "desc": "Systeme EVAP - Fuite tres petite detectee",
+   "severity": "info",
+   "system": "emissions"
+  },
+  "P0457": {
+   "desc": "Systeme EVAP - Fuite bouchon remplissage",
+   "severity": "info",
+   "system": "emissions"
+  },
+  "P0335": {
+   "desc": "Capteur position vilebrequin A - Circuit",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0336": {
+   "desc": "Capteur position vilebrequin A - Plage",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0337": {
+   "desc": "Capteur position vilebrequin A - Signal bas",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0338": {
+   "desc": "Capteur position vilebrequin A - Signal haut",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0339": {
+   "desc": "Capteur position vilebrequin A - Intermittent",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0340": {
+   "desc": "Capteur position arbre a cames A - Circuit",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0341": {
+   "desc": "Capteur position arbre a cames A - Plage",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0342": {
+   "desc": "Capteur position arbre a cames A - Signal bas",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0343": {
+   "desc": "Capteur position arbre a cames A - Signal haut",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0344": {
+   "desc": "Capteur position arbre a cames A - Intermittent",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0345": {
+   "desc": "Capteur position arbre a cames A B2 - Circuit",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0300": {
+   "desc": "Rates d allumage aleatoires/multiples",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0301": {
+   "desc": "Rate d allumage cylindre 1",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0302": {
+   "desc": "Rate d allumage cylindre 2",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0303": {
+   "desc": "Rate d allumage cylindre 3",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0304": {
+   "desc": "Rate d allumage cylindre 4",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0305": {
+   "desc": "Rate d allumage cylindre 5",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0306": {
+   "desc": "Rate d allumage cylindre 6",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0307": {
+   "desc": "Rate d allumage cylindre 7",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0308": {
+   "desc": "Rate d allumage cylindre 8",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0309": {
+   "desc": "Rate d allumage cylindre 9",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0310": {
+   "desc": "Rate d allumage cylindre 10",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0311": {
+   "desc": "Rate d allumage cylindre 11",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0312": {
+   "desc": "Rate d allumage cylindre 12",
+   "severity": "critical",
+   "system": "engine"
+  },
+  "P0351": {
+   "desc": "Bobine cylindre 1 - Circuit primaire/secondaire",
+   "severity": "warning",
+   "system": "ignition"
+  },
+  "P0352": {
+   "desc": "Bobine cylindre 2 - Circuit primaire/secondaire",
+   "severity": "warning",
+   "system": "ignition"
+  },
+  "P0353": {
+   "desc": "Bobine cylindre 3 - Circuit primaire/secondaire",
+   "severity": "warning",
+   "system": "ignition"
+  },
+  "P0354": {
+   "desc": "Bobine cylindre 4 - Circuit primaire/secondaire",
+   "severity": "warning",
+   "system": "ignition"
+  },
+  "P0355": {
+   "desc": "Bobine cylindre 5 - Circuit primaire/secondaire",
+   "severity": "warning",
+   "system": "ignition"
+  },
+  "P0356": {
+   "desc": "Bobine cylindre 6 - Circuit primaire/secondaire",
+   "severity": "warning",
+   "system": "ignition"
+  },
+  "P0357": {
+   "desc": "Bobine cylindre 7 - Circuit primaire/secondaire",
+   "severity": "warning",
+   "system": "ignition"
+  },
+  "P0358": {
+   "desc": "Bobine cylindre 8 - Circuit primaire/secondaire",
+   "severity": "warning",
+   "system": "ignition"
+  },
+  "P0200": {
+   "desc": "Circuit injecteur - Defaillance",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0201": {
+   "desc": "Injecteur cylindre 1 - Circuit",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0202": {
+   "desc": "Injecteur cylindre 2 - Circuit",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0203": {
+   "desc": "Injecteur cylindre 3 - Circuit",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0204": {
+   "desc": "Injecteur cylindre 4 - Circuit",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0205": {
+   "desc": "Injecteur cylindre 5 - Circuit",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0206": {
+   "desc": "Injecteur cylindre 6 - Circuit",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0207": {
+   "desc": "Injecteur cylindre 7 - Circuit",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0208": {
+   "desc": "Injecteur cylindre 8 - Circuit",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0500": {
+   "desc": "Capteur vitesse vehicule - Defaillance",
+   "severity": "warning",
+   "system": "sensors"
+  },
+  "P0501": {
+   "desc": "Capteur vitesse vehicule - Plage/performance",
+   "severity": "warning",
+   "system": "sensors"
+  },
+  "P0502": {
+   "desc": "Capteur vitesse vehicule - Signal bas",
+   "severity": "warning",
+   "system": "sensors"
+  },
+  "P0503": {
+   "desc": "Capteur vitesse vehicule - Intermittent/erratique/haut",
+   "severity": "warning",
+   "system": "sensors"
+  },
+  "P0504": {
+   "desc": "Interrupteur frein A/B correlation",
+   "severity": "warning",
+   "system": "brakes"
+  },
+  "P0505": {
+   "desc": "Systeme regulation ralenti - Defaillance",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0506": {
+   "desc": "Systeme regulation ralenti - Vitesse basse",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0507": {
+   "desc": "Systeme regulation ralenti - Vitesse haute",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0508": {
+   "desc": "Systeme regulation ralenti - Circuit faible",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0509": {
+   "desc": "Systeme regulation ralenti - Circuit haut",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0420": {
+   "desc": "Catalyseur efficacite sous seuil banque 1",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0421": {
+   "desc": "Catalyseur chauffe efficacite sous seuil banque 1",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0422": {
+   "desc": "Catalyseur principal efficacite sous seuil banque 1",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0423": {
+   "desc": "Catalyseur chauffe efficacite sous seuil banque 1 (2)",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0430": {
+   "desc": "Catalyseur efficacite sous seuil banque 2",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0431": {
+   "desc": "Catalyseur chauffe efficacite sous seuil banque 2",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0432": {
+   "desc": "Catalyseur principal efficacite sous seuil banque 2",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0400": {
+   "desc": "Debit EGR insuffisant",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0401": {
+   "desc": "Debit EGR insuffisant detecte",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0402": {
+   "desc": "Debit EGR excessif detecte",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0403": {
+   "desc": "Circuit solenoide vanne EGR",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0404": {
+   "desc": "Vanne EGR - Plage/performance",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0405": {
+   "desc": "Capteur EGR A - Signal bas",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0406": {
+   "desc": "Capteur EGR A - Signal haut",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0407": {
+   "desc": "Capteur EGR B - Signal bas",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0408": {
+   "desc": "Capteur EGR B - Signal haut",
+   "severity": "warning",
+   "system": "emissions"
+  },
+  "P0560": {
+   "desc": "Alimentation systeme - Plage/performance",
+   "severity": "warning",
+   "system": "electrical"
+  },
+  "P0561": {
+   "desc": "Alimentation systeme - Instable",
+   "severity": "warning",
+   "system": "electrical"
+  },
+  "P0562": {
+   "desc": "Alimentation systeme - Tension faible",
+   "severity": "critical",
+   "system": "electrical"
+  },
+  "P0563": {
+   "desc": "Alimentation systeme - Tension haute",
+   "severity": "critical",
+   "system": "electrical"
+  },
+  "P0600": {
+   "desc": "Communication CAN defaillante",
+   "severity": "critical",
+   "system": "network"
+  },
+  "P0087": {
+   "desc": "Pression carburant rail insuffisante",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0088": {
+   "desc": "Pression carburant rail excessive",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0089": {
+   "desc": "Regulateur pression carburant - Performance",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0090": {
+   "desc": "Vanne regulatrice pression carburant - Circuit",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0091": {
+   "desc": "Vanne regulatrice pression carburant - Signal bas",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0092": {
+   "desc": "Vanne regulatrice pression carburant - Signal haut",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0234": {
+   "desc": "Turbo - Surboost",
+   "severity": "critical",
+   "system": "boost"
+  },
+  "P0235": {
+   "desc": "Capteur pression turbo A - Circuit",
+   "severity": "warning",
+   "system": "boost"
+  },
+  "P0236": {
+   "desc": "Capteur pression turbo A - Plage/performance",
+   "severity": "warning",
+   "system": "boost"
+  },
+  "P0237": {
+   "desc": "Capteur pression turbo A - Signal bas",
+   "severity": "warning",
+   "system": "boost"
+  },
+  "P0238": {
+   "desc": "Capteur pression turbo A - Signal haut",
+   "severity": "warning",
+   "system": "boost"
+  },
+  "P0239": {
+   "desc": "Capteur pression turbo B - Circuit",
+   "severity": "warning",
+   "system": "boost"
+  },
+  "P0243": {
+   "desc": "Vanne bypass turbo A - Circuit",
+   "severity": "warning",
+   "system": "boost"
+  },
+  "P0244": {
+   "desc": "Vanne bypass turbo A - Plage",
+   "severity": "warning",
+   "system": "boost"
+  },
+  "P0245": {
+   "desc": "Vanne bypass turbo A - Signal bas",
+   "severity": "warning",
+   "system": "boost"
+  },
+  "P0246": {
+   "desc": "Vanne bypass turbo A - Signal haut",
+   "severity": "warning",
+   "system": "boost"
+  },
+  "P0247": {
+   "desc": "Vanne bypass turbo B - Circuit",
+   "severity": "warning",
+   "system": "boost"
+  },
+  "P0190": {
+   "desc": "Capteur pression rail carburant - Circuit",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0191": {
+   "desc": "Capteur pression rail carburant - Plage",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0192": {
+   "desc": "Capteur pression rail carburant - Signal bas",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0193": {
+   "desc": "Capteur pression rail carburant - Signal haut",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0194": {
+   "desc": "Capteur pression rail carburant - Intermittent",
+   "severity": "critical",
+   "system": "fuel"
+  },
+  "P0700": {
+   "desc": "Systeme controle boite automatique - Defaillance",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0701": {
+   "desc": "Systeme controle boite automatique - Plage",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0702": {
+   "desc": "Systeme controle boite automatique - Electrique",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0703": {
+   "desc": "Interrupteur frein B - Circuit",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0705": {
+   "desc": "Capteur position selecteur - Circuit",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0706": {
+   "desc": "Capteur position selecteur - Plage",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0710": {
+   "desc": "Capteur temperature fluide BV - Circuit",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0711": {
+   "desc": "Capteur temperature fluide BV - Plage",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0712": {
+   "desc": "Capteur temperature fluide BV - Signal bas",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0713": {
+   "desc": "Capteur temperature fluide BV - Signal haut",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0715": {
+   "desc": "Capteur vitesse turbine BV - Circuit",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0716": {
+   "desc": "Capteur vitesse turbine BV - Plage",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0717": {
+   "desc": "Capteur vitesse turbine BV - Pas de signal",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0720": {
+   "desc": "Capteur vitesse sortie BV - Circuit",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0721": {
+   "desc": "Capteur vitesse sortie BV - Plage",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0722": {
+   "desc": "Capteur vitesse sortie BV - Pas de signal",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0730": {
+   "desc": "Rapport incorrect",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0731": {
+   "desc": "Rapport 1 incorrect",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0732": {
+   "desc": "Rapport 2 incorrect",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0733": {
+   "desc": "Rapport 3 incorrect",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0734": {
+   "desc": "Rapport 4 incorrect",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0735": {
+   "desc": "Rapport 5 incorrect",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0740": {
+   "desc": "Embrayage convertisseur couple - Circuit",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0741": {
+   "desc": "Embrayage convertisseur couple - Performance",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0742": {
+   "desc": "Embrayage convertisseur couple - Bloque en marche",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P0743": {
+   "desc": "Embrayage convertisseur couple - Electrique",
+   "severity": "warning",
+   "system": "transmission"
+  },
+  "P2135": {
+   "desc": "Position papillon/pedale corrélation",
+   "severity": "warning",
+   "system": "throttle"
+  },
+  "P2122": {
+   "desc": "Capteur pedale accelerateur D - Signal bas",
+   "severity": "warning",
+   "system": "throttle"
+  },
+  "P2123": {
+   "desc": "Capteur pedale accelerateur D - Signal haut",
+   "severity": "warning",
+   "system": "throttle"
+  },
+  "P2127": {
+   "desc": "Capteur pedale accelerateur E - Signal bas",
+   "severity": "warning",
+   "system": "throttle"
+  },
+  "P2128": {
+   "desc": "Capteur pedale accelerateur E - Signal haut",
+   "severity": "warning",
+   "system": "throttle"
+  },
+  "P0660": {
+   "desc": "Collecteur admission - Vanne solenoide A B1 circuit ouvert",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0661": {
+   "desc": "Collecteur admission - Vanne solenoide A B1 signal bas",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "P0662": {
+   "desc": "Collecteur admission - Vanne solenoide A B1 signal haut",
+   "severity": "warning",
+   "system": "engine"
+  },
+  "C0035": {
+   "desc": "Vitesse roue avant gauche - Circuit",
+   "severity": "warning",
+   "system": "chassis"
+  },
+  "C0036": {
+   "desc": "Vitesse roue avant gauche - Plage",
+   "severity": "warning",
+   "system": "chassis"
+  },
+  "C0040": {
+   "desc": "Vitesse roue avant droite - Circuit",
+   "severity": "warning",
+   "system": "chassis"
+  },
+  "C0041": {
+   "desc": "Vitesse roue avant droite - Plage",
+   "severity": "warning",
+   "system": "chassis"
+  },
+  "C0045": {
+   "desc": "Vitesse roue arriere gauche - Circuit",
+   "severity": "warning",
+   "system": "chassis"
+  },
+  "C0046": {
+   "desc": "Vitesse roue arriere gauche - Plage",
+   "severity": "warning",
+   "system": "chassis"
+  },
+  "C0050": {
+   "desc": "Vitesse roue arriere droite - Circuit",
+   "severity": "warning",
+   "system": "chassis"
+  },
+  "C0051": {
+   "desc": "Vitesse roue arriere droite - Plage",
+   "severity": "warning",
+   "system": "chassis"
+  },
+  "C0060": {
+   "desc": "Modulateur pression frein avant gauche - Circuit",
+   "severity": "critical",
+   "system": "brakes"
+  },
+  "C0063": {
+   "desc": "Modulateur pression frein avant gauche - Performance",
+   "severity": "critical",
+   "system": "brakes"
+  },
+  "C0070": {
+   "desc": "Modulateur pression frein avant droit - Circuit",
+   "severity": "critical",
+   "system": "brakes"
+  },
+  "C0073": {
+   "desc": "Modulateur pression frein avant droit - Performance",
+   "severity": "critical",
+   "system": "brakes"
+  },
+  "C0080": {
+   "desc": "Modulateur pression frein arriere gauche - Circuit",
+   "severity": "critical",
+   "system": "brakes"
+  },
+  "C0083": {
+   "desc": "Modulateur pression frein arriere gauche - Performance",
+   "severity": "critical",
+   "system": "brakes"
+  },
+  "C0090": {
+   "desc": "Modulateur pression frein arriere droit - Circuit",
+   "severity": "critical",
+   "system": "brakes"
+  },
+  "C0093": {
+   "desc": "Modulateur pression frein arriere droit - Performance",
+   "severity": "critical",
+   "system": "brakes"
+  },
+  "C0110": {
+   "desc": "Moteur pompe ABS - Circuit",
+   "severity": "critical",
+   "system": "brakes"
+  },
+  "C0121": {
+   "desc": "Vanne solenoide ABS - Circuit",
+   "severity": "critical",
+   "system": "brakes"
+  },
+  "C0131": {
+   "desc": "Capteur pression ABS - Circuit",
+   "severity": "warning",
+   "system": "brakes"
+  },
+  "C0141": {
+   "desc": "Circuit solenoide frein arriere gauche - Signal bas",
+   "severity": "warning",
+   "system": "brakes"
+  },
+  "C0142": {
+   "desc": "Circuit solenoide frein arriere gauche - Signal haut",
+   "severity": "warning",
+   "system": "brakes"
+  },
+  "C0145": {
+   "desc": "Circuit solenoide frein arriere droit - Signal bas",
+   "severity": "warning",
+   "system": "brakes"
+  },
+  "C0146": {
+   "desc": "Circuit solenoide frein arriere droit - Signal haut",
+   "severity": "warning",
+   "system": "brakes"
+  },
+  "C0196": {
+   "desc": "Capteur angle direction - Performance",
+   "severity": "info",
+   "system": "chassis"
+  },
+  "C0197": {
+   "desc": "Capteur angle direction - Signal",
+   "severity": "info",
+   "system": "chassis"
+  },
+  "C0238": {
+   "desc": "Capteur pression frein - Circuit",
+   "severity": "warning",
+   "system": "brakes"
+  },
+  "C0244": {
+   "desc": "Capteur deceleration laterale - Circuit",
+   "severity": "warning",
+   "system": "chassis"
+  },
+  "C0245": {
+   "desc": "Capteur deceleration laterale - Plage/performance",
+   "severity": "warning",
+   "system": "chassis"
+  },
+  "C0550": {
+   "desc": "Module controle electronique - Defaillance",
+   "severity": "critical",
+   "system": "chassis"
+  },
+  "C0569": {
+   "desc": "Systeme controle traction - Defaillance",
+   "severity": "warning",
+   "system": "chassis"
+  },
+  "C0710": {
+   "desc": "Colonne de direction - Defaillance",
+   "severity": "warning",
+   "system": "steering"
+  },
+  "C0750": {
+   "desc": "Palier direction - Defaillance",
+   "severity": "warning",
+   "system": "steering"
+  },
+  "B0001": {
+   "desc": "Allumeur airbag conducteur - Circuit",
+   "severity": "critical",
+   "system": "safety"
+  },
+  "B0002": {
+   "desc": "Allumeur airbag conducteur - Signal bas",
+   "severity": "critical",
+   "system": "safety"
+  },
+  "B0003": {
+   "desc": "Allumeur airbag conducteur - Signal haut",
+   "severity": "critical",
+   "system": "safety"
+  },
+  "B0010": {
+   "desc": "Allumeur airbag passager - Circuit",
+   "severity": "critical",
+   "system": "safety"
+  },
+  "B0011": {
+   "desc": "Allumeur airbag passager - Signal bas",
+   "severity": "critical",
+   "system": "safety"
+  },
+  "B0012": {
+   "desc": "Allumeur airbag passager - Signal haut",
+   "severity": "critical",
+   "system": "safety"
+  },
+  "B0020": {
+   "desc": "Allumeur rideau avant gauche - Circuit",
+   "severity": "critical",
+   "system": "safety"
+  },
+  "B0030": {
+   "desc": "Allumeur rideau avant droit - Circuit",
+   "severity": "critical",
+   "system": "safety"
+  },
+  "B0051": {
+   "desc": "Module airbag - Defaillance memoire",
+   "severity": "critical",
+   "system": "safety"
+  },
+  "B0082": {
+   "desc": "Interrupteur desactivation airbag passager",
+   "severity": "info",
+   "system": "safety"
+  },
+  "B0084": {
+   "desc": "Capteur choc frontal - Circuit",
+   "severity": "critical",
+   "system": "safety"
+  },
+  "B0085": {
+   "desc": "Capteur choc lateral gauche - Circuit",
+   "severity": "critical",
+   "system": "safety"
+  },
+  "B0086": {
+   "desc": "Capteur choc lateral droit - Circuit",
+   "severity": "critical",
+   "system": "safety"
+  },
+  "B0092": {
+   "desc": "Circuit alimentation module airbag - Tension",
+   "severity": "warning",
+   "system": "safety"
+  },
+  "B0100": {
+   "desc": "Circuit boucle retracteur ceinture conducteur",
+   "severity": "warning",
+   "system": "safety"
+  },
+  "B0101": {
+   "desc": "Circuit boucle retracteur ceinture passager",
+   "severity": "warning",
+   "system": "safety"
+  },
+  "B1000": {
+   "desc": "Module commande carrosserie - Defaillance",
+   "severity": "warning",
+   "system": "body"
+  },
+  "B1001": {
+   "desc": "Interrupteur cle - Defaillance",
+   "severity": "info",
+   "system": "body"
+  },
+  "B1004": {
+   "desc": "Eclairage habitacle - Circuit",
+   "severity": "info",
+   "system": "body"
+  },
+  "B1200": {
+   "desc": "Module regulateur vitesse - Defaillance",
+   "severity": "warning",
+   "system": "body"
+  },
+  "B1206": {
+   "desc": "Interrupteur regulateur vitesse - Signal bas",
+   "severity": "warning",
+   "system": "body"
+  },
+  "B1207": {
+   "desc": "Interrupteur regulateur vitesse - Signal haut",
+   "severity": "warning",
+   "system": "body"
+  },
+  "B1300": {
+   "desc": "Systeme acces sans cle - Defaillance",
+   "severity": "info",
+   "system": "body"
+  },
+  "B1309": {
+   "desc": "Module cle - Defaillance",
+   "severity": "info",
+   "system": "body"
+  },
+  "U0001": {
+   "desc": "Bus CAN haute vitesse - Defaillance communication",
+   "severity": "critical",
+   "system": "network"
+  },
+  "U0002": {
+   "desc": "Bus CAN haute vitesse - Performance",
+   "severity": "critical",
+   "system": "network"
+  },
+  "U0010": {
+   "desc": "Bus CAN vitesse medium - Defaillance",
+   "severity": "warning",
+   "system": "network"
+  },
+  "U0100": {
+   "desc": "Communication perdue avec ECU moteur",
+   "severity": "critical",
+   "system": "network"
+  },
+  "U0101": {
+   "desc": "Communication perdue avec TCM boite auto",
+   "severity": "critical",
+   "system": "network"
+  },
+  "U0102": {
+   "desc": "Communication perdue avec module 4x4",
+   "severity": "warning",
+   "system": "network"
+  },
+  "U0103": {
+   "desc": "Communication perdue avec module boite vitesses",
+   "severity": "warning",
+   "system": "network"
+  },
+  "U0109": {
+   "desc": "Communication perdue avec module pompe carburant",
+   "severity": "warning",
+   "system": "network"
+  },
+  "U0110": {
+   "desc": "Communication perdue avec module gestion moteur",
+   "severity": "critical",
+   "system": "network"
+  },
+  "U0121": {
+   "desc": "Communication perdue avec module ABS/ESC",
+   "severity": "critical",
+   "system": "network"
+  },
+  "U0122": {
+   "desc": "Communication perdue avec module controle vehicule",
+   "severity": "critical",
+   "system": "network"
+  },
+  "U0123": {
+   "desc": "Communication perdue avec module capteur lacet",
+   "severity": "warning",
+   "system": "network"
+  },
+  "U0124": {
+   "desc": "Communication perdue avec module capteur lateral",
+   "severity": "warning",
+   "system": "network"
+  },
+  "U0125": {
+   "desc": "Communication perdue avec module multi-axe",
+   "severity": "warning",
+   "system": "network"
+  },
+  "U0126": {
+   "desc": "Communication perdue avec module angle direction",
+   "severity": "warning",
+   "system": "network"
+  },
+  "U0128": {
+   "desc": "Communication perdue avec module pression frein",
+   "severity": "warning",
+   "system": "network"
+  },
+  "U0131": {
+   "desc": "Communication perdue avec direction assistee",
+   "severity": "warning",
+   "system": "network"
+  },
+  "U0140": {
+   "desc": "Communication perdue avec module carrosserie BCM",
+   "severity": "warning",
+   "system": "network"
+  },
+  "U0141": {
+   "desc": "Communication perdue avec BCM module 2",
+   "severity": "warning",
+   "system": "network"
+  },
+  "U0142": {
+   "desc": "Communication perdue avec BCM module 3",
+   "severity": "warning",
+   "system": "network"
+  },
+  "U0151": {
+   "desc": "Communication perdue avec module airbag",
+   "severity": "critical",
+   "system": "network"
+  },
+  "U0155": {
+   "desc": "Communication perdue avec tableau de bord",
+   "severity": "warning",
+   "system": "network"
+  },
+  "U0159": {
+   "desc": "Communication perdue avec module stationnement",
+   "severity": "info",
+   "system": "network"
+  },
+  "U0164": {
+   "desc": "Communication perdue avec module climatisation",
+   "severity": "info",
+   "system": "network"
+  },
+  "U0168": {
+   "desc": "Communication perdue avec module vehicule securite",
+   "severity": "warning",
+   "system": "network"
+  },
+  "U0184": {
+   "desc": "Communication perdue avec module radio",
+   "severity": "info",
+   "system": "network"
+  },
+  "U0186": {
+   "desc": "Communication perdue avec module audio",
+   "severity": "info",
+   "system": "network"
+  },
+  "U0196": {
+   "desc": "Communication perdue avec module satellite",
+   "severity": "info",
+   "system": "network"
+  },
+  "U0300": {
+   "desc": "Incompatibilite logiciel ECU interne",
+   "severity": "critical",
+   "system": "network"
+  },
+  "U0301": {
+   "desc": "Incompatibilite logiciel module 2 interne",
+   "severity": "warning",
+   "system": "network"
+  }
+ },
+ "mfr": {
+  "OPEL": {
+   "P1100": {
+    "desc": "Capteur débit massique MAF — Intermittent",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1101": {
+    "desc": "Capteur débit massique MAF — Hors plage",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1105": {
+    "desc": "Pression absolue admission — Capteur dual",
+    "severity": "info",
+    "system": "air"
+   },
+   "P1111": {
+    "desc": "Capteur temp air admission — Intermittent",
+    "severity": "info",
+    "system": "air"
+   },
+   "P1112": {
+    "desc": "Capteur temp air admission — Circuit bas",
+    "severity": "info",
+    "system": "air"
+   },
+   "P1114": {
+    "desc": "Capteur temp eau — Intermittent bas",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1115": {
+    "desc": "Capteur temp eau — Intermittent haut",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1120": {
+    "desc": "Papillon électronique — Position hors plage",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1121": {
+    "desc": "Papillon électronique — Plage/performance",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1122": {
+    "desc": "Actionneur papillon — Circuit faible",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1123": {
+    "desc": "Actionneur papillon — Circuit élevé",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1125": {
+    "desc": "Papillon électronique — Panne détectée",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1133": {
+    "desc": "Sonde O2 B1S1 — Réponse insuffisante (riche)",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1134": {
+    "desc": "Sonde O2 B1S1 — Réponse insuffisante (pauvre)",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1153": {
+    "desc": "Sonde O2 B2S1 — Réponse insuffisante (riche)",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1154": {
+    "desc": "Sonde O2 B2S1 — Réponse insuffisante (pauvre)",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1171": {
+    "desc": "Adaptation carburant — Limite atteinte (pauvre)",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1172": {
+    "desc": "Adaptation carburant — Limite atteinte (riche)",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1189": {
+    "desc": "Pression carburant — Signal",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1191": {
+    "desc": "Pression rail carburant — Insuffisante",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1192": {
+    "desc": "Pression rail carburant — Excessive",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1220": {
+    "desc": "Actionneur papillon B — Circuit",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1221": {
+    "desc": "Actionneur papillon B — Plage/performance",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1270": {
+    "desc": "Moteur — Régime maximum dépassé",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1275": {
+    "desc": "Pédale accélérateur — Circuit coupé",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1276": {
+    "desc": "Pédale accélérateur — Plage/performance",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1280": {
+    "desc": "Pédale accélérateur B — Circuit",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1285": {
+    "desc": "Capteur pédale accélérateur — Plage",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1300": {
+    "desc": "Allumage — Défaut général",
+    "severity": "critical",
+    "system": "ignition"
+   },
+   "P1312": {
+    "desc": "Capteur claquetis cylindre 1 — Circuit",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1313": {
+    "desc": "Capteur claquetis cylindre 2 — Circuit",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1314": {
+    "desc": "Capteur claquetis cylindre 3 — Circuit",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1315": {
+    "desc": "Capteur claquetis cylindre 4 — Circuit",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1320": {
+    "desc": "Référence allumage — Panne",
+    "severity": "critical",
+    "system": "ignition"
+   },
+   "P1335": {
+    "desc": "Capteur vilebrequin — Plage",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1336": {
+    "desc": "Capteur vilebrequin — Plage (apprendre)",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1337": {
+    "desc": "Capteur vilebrequin — Pas de signal",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1340": {
+    "desc": "Capteur arbre à cames — Circuit",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1345": {
+    "desc": "Corrélation vilebrequin/arbre à cames",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1380": {
+    "desc": "Rate allumage — ABS actif",
+    "severity": "info",
+    "system": "engine"
+   },
+   "P1381": {
+    "desc": "Rate allumage — Pas de données ABS",
+    "severity": "info",
+    "system": "engine"
+   },
+   "P1400": {
+    "desc": "EGR — Débit froid insuffisant",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1404": {
+    "desc": "EGR — Fermeture retardée",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1406": {
+    "desc": "Capteur EGR — Plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1410": {
+    "desc": "Vanne EGR — Circuit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1415": {
+    "desc": "Pompe air secondaire — Circuit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1416": {
+    "desc": "Pompe air secondaire — Flux insuffisant",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1441": {
+    "desc": "Flux purge EVAP — Excessif",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1480": {
+    "desc": "Ventilateur refroidissement 1 — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1481": {
+    "desc": "Ventilateur refroidissement 2 — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1500": {
+    "desc": "Alternateur — Défaut charge",
+    "severity": "warning",
+    "system": "electrical"
+   },
+   "P1502": {
+    "desc": "Alternateur — Signal bas",
+    "severity": "warning",
+    "system": "electrical"
+   },
+   "P1508": {
+    "desc": "Régulation ralenti — Circuit faible",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1509": {
+    "desc": "Régulation ralenti — Circuit élevé",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1515": {
+    "desc": "Papillon — Désaccord commande/position",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1516": {
+    "desc": "Papillon — Module commande",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1517": {
+    "desc": "Papillon — Capteur redondant",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1518": {
+    "desc": "Papillon — Ressort retour défaillant",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1520": {
+    "desc": "Capteur position commande boîte vitesses",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1527": {
+    "desc": "Comparaison pression carburant estimée/mesurée",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1545": {
+    "desc": "Actionneur papillon — Circuit ouvert",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1550": {
+    "desc": "Capteur pression direction assistée — Circuit",
+    "severity": "info",
+    "system": "steering"
+   },
+   "P1600": {
+    "desc": "Module contrôle ECU — Panne interne",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1601": {
+    "desc": "Panne communication ECU/BCM",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1602": {
+    "desc": "Panne communication ECU/IMMO",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1603": {
+    "desc": "Panne communication ECU/BV auto",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1626": {
+    "desc": "Antivol — Données carburant",
+    "severity": "warning",
+    "system": "security"
+   },
+   "P1630": {
+    "desc": "Antivol — Apprentissage en cours",
+    "severity": "info",
+    "system": "security"
+   },
+   "P1631": {
+    "desc": "Antivol — Clé non reconnue",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1632": {
+    "desc": "Antivol — Désactivation carburant",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1633": {
+    "desc": "Antivol — Mémoire non valide",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1635": {
+    "desc": "Antivol — Données non valides",
+    "severity": "warning",
+    "system": "security"
+   },
+   "P1680": {
+    "desc": "Module commande moteur — Panne",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1700": {
+    "desc": "Boîte auto — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1740": {
+    "desc": "Embrayage convertisseur — Plage performance",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1800": {
+    "desc": "Variateur continu — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "VAG": {
+   "P1086": {
+    "desc": "Mélange trop pauvre — Plage partielle",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1087": {
+    "desc": "Mélange trop riche — Plage partielle",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1088": {
+    "desc": "Mélange trop pauvre — Plage complète",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1089": {
+    "desc": "Mélange trop riche — Plage complète",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1101": {
+    "desc": "Sonde O2 B1S1 — Circuit ouvert",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1102": {
+    "desc": "Sonde O2 B1S1 — Tension courte vers positif",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1105": {
+    "desc": "Sonde O2 B2S1 — Circuit ouvert",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1115": {
+    "desc": "Sonde O2 B1S1 — Rechauffeur court masse",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1116": {
+    "desc": "Sonde O2 B1S1 — Rechauffeur plage/perf",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1117": {
+    "desc": "Sonde O2 B1S1 — Rechauffeur circuit ouvert",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1127": {
+    "desc": "Rechauffeur O2 B2 — Court circuit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1128": {
+    "desc": "Adaptation trim carburant B1 — Limite min",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1129": {
+    "desc": "Adaptation trim carburant B1 — Limite max",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1130": {
+    "desc": "Adaptation trim carburant B2 — Limite min",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1136": {
+    "desc": "Activation pompe carburant — Circuit",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1137": {
+    "desc": "Pression carburant — Trop basse pendant coupure",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1138": {
+    "desc": "Pression carburant — Trop haute lors coupure",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1139": {
+    "desc": "Débit carburant — Adaptation mini",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1140": {
+    "desc": "Débit carburant — Adaptation maxi",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1141": {
+    "desc": "Débit carburant — Mélange pauvre non récupérable",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1142": {
+    "desc": "Débit carburant — Mélange riche non récupérable",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1176": {
+    "desc": "O2 après catalyseur — Trop pauvre",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1177": {
+    "desc": "O2 après catalyseur — Trop riche",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1196": {
+    "desc": "Sonde O2 B1S1 — Rechauffeur trop long",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1197": {
+    "desc": "Sonde O2 B2S1 — Rechauffeur trop long",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1198": {
+    "desc": "Sonde O2 B1S1 — Plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1213": {
+    "desc": "Injecteur cylindre 1 — Court positif",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1214": {
+    "desc": "Injecteur cylindre 2 — Court positif",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1215": {
+    "desc": "Injecteur cylindre 3 — Court positif",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1216": {
+    "desc": "Injecteur cylindre 4 — Court positif",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1217": {
+    "desc": "Injecteur cylindre 5 — Court positif",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1218": {
+    "desc": "Injecteur cylindre 6 — Court positif",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1225": {
+    "desc": "Injecteur cylindre 1 — Court masse",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1226": {
+    "desc": "Injecteur cylindre 2 — Court masse",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1227": {
+    "desc": "Injecteur cylindre 3 — Court masse",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1228": {
+    "desc": "Injecteur cylindre 4 — Court masse",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1229": {
+    "desc": "Injecteur cylindre 5 — Court masse",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1237": {
+    "desc": "Injecteur cylindre 1 — Circuit ouvert",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1238": {
+    "desc": "Injecteur cylindre 2 — Circuit ouvert",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1239": {
+    "desc": "Injecteur cylindre 3 — Circuit ouvert",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1240": {
+    "desc": "Injecteur cylindre 4 — Circuit ouvert",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1241": {
+    "desc": "Injecteur cylindre 5 — Circuit ouvert",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1242": {
+    "desc": "Injecteur cylindre 6 — Circuit ouvert",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1250": {
+    "desc": "Vanne EGR — Plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1286": {
+    "desc": "Carburant — Adaptation à froid trop pauvre",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1287": {
+    "desc": "Carburant — Adaptation à froid trop riche",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1295": {
+    "desc": "EGR — Limite coupure carburant",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1296": {
+    "desc": "Collecteur admission — Plage",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1297": {
+    "desc": "Résistance collecteur admission — Circuit",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1316": {
+    "desc": "Claquetis — Limitation active > 10 000 km",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1319": {
+    "desc": "Capteur claquetis 1 — Plage/performance",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1320": {
+    "desc": "Capteur claquetis 2 — Plage/performance",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1321": {
+    "desc": "Capteur claquetis 1 — Signal bas",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1322": {
+    "desc": "Capteur claquetis 1 — Signal haut",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1323": {
+    "desc": "Capteur claquetis 2 — Signal bas",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1324": {
+    "desc": "Capteur claquetis 2 — Signal haut",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1325": {
+    "desc": "Capteur claquetis 3 — Signal bas",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1326": {
+    "desc": "Capteur claquetis 4 — Signal bas",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1340": {
+    "desc": "Vilebrequin/arbre cames — Désynchronisation",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1386": {
+    "desc": "Test commande allumage — Cylindre 1 signal",
+    "severity": "info",
+    "system": "ignition"
+   },
+   "P1391": {
+    "desc": "Claquetis — Adaptation",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1411": {
+    "desc": "Pompe air secondaire — Pas de débit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1421": {
+    "desc": "Pompe air secondaire — Valve dépression",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1424": {
+    "desc": "Pompe air secondaire — Plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1425": {
+    "desc": "Pompe air secondaire — Circuit ouvert",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1426": {
+    "desc": "Pompe air secondaire — Court circuit bas",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1430": {
+    "desc": "Pompe air secondaire — Court circuit haut",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1432": {
+    "desc": "Résistance chauffage — Givre B1",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1433": {
+    "desc": "Résistance chauffage — Givre B2",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1450": {
+    "desc": "Concentration vapeur carburant — Trop haute",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1471": {
+    "desc": "EVAP — Vanne émissions plage",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1476": {
+    "desc": "EVAP — Vanne coupure trop petite",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1477": {
+    "desc": "EVAP — Plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1500": {
+    "desc": "Relais pompe carburant — Circuit court",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1501": {
+    "desc": "Relais pompe carburant — Circuit ouvert",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1502": {
+    "desc": "Relais pompe carburant — Court circuit haut",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1512": {
+    "desc": "Papillon électronique — Module comm défaillant",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1515": {
+    "desc": "Papillon électronique — Différence position",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1516": {
+    "desc": "Papillon électronique — Plage position",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1544": {
+    "desc": "Température gaz échappement — Trop haute",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1545": {
+    "desc": "Actionneur papillon — Position hors plage",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1548": {
+    "desc": "Climatisation — Coupure carburant",
+    "severity": "info",
+    "system": "hvac"
+   },
+   "P1550": {
+    "desc": "Capteur pression direction — Circuit",
+    "severity": "info",
+    "system": "steering"
+   },
+   "P1555": {
+    "desc": "Coefficient résistance aérodynamique",
+    "severity": "info",
+    "system": "ecu"
+   },
+   "P1556": {
+    "desc": "Adaptation distance codée — Limite min",
+    "severity": "info",
+    "system": "ecu"
+   },
+   "P1557": {
+    "desc": "Adaptation distance codée — Limite max",
+    "severity": "info",
+    "system": "ecu"
+   },
+   "P1570": {
+    "desc": "Antidémarrage — Non démarré",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1571": {
+    "desc": "Antidémarrage — Non démarré comm",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1572": {
+    "desc": "Antidémarrage — Défaut comm",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1575": {
+    "desc": "Interrupteur arrêt moteur — Circuit",
+    "severity": "warning",
+    "system": "ecu"
+   },
+   "P1580": {
+    "desc": "Circuit ralenti — Plage/performance",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1600": {
+    "desc": "Module moteur — Panne alimentation",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1602": {
+    "desc": "Communication ECU-BV perdue",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1603": {
+    "desc": "Communication ECU-ABS perdue",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1604": {
+    "desc": "Communication ECU-tableau de bord perdue",
+    "severity": "warning",
+    "system": "network"
+   },
+   "P1605": {
+    "desc": "Communication ECU-climatisation perdue",
+    "severity": "info",
+    "system": "network"
+   },
+   "P1606": {
+    "desc": "Communication ECU-servo direction perdue",
+    "severity": "warning",
+    "system": "network"
+   },
+   "P1611": {
+    "desc": "Module immo — Panne",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1612": {
+    "desc": "Module immo — Données invalides",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1613": {
+    "desc": "Module immo — Réponse incorrecte",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1614": {
+    "desc": "Module immo — Données absentes",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1620": {
+    "desc": "Mémoire programme — Défaillance",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1624": {
+    "desc": "Module immo — Pas de signal",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1625": {
+    "desc": "Module BV auto — Pas de signal",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1626": {
+    "desc": "Module immo — Données comm carburant",
+    "severity": "warning",
+    "system": "security"
+   },
+   "P1630": {
+    "desc": "Module ECU — Mode apprentissage actif",
+    "severity": "info",
+    "system": "ecu"
+   },
+   "P1640": {
+    "desc": "Module entrées/sorties — Défaillance",
+    "severity": "warning",
+    "system": "ecu"
+   },
+   "P1676": {
+    "desc": "Embrayage EGR — Circuit ouvert",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1677": {
+    "desc": "Embrayage EGR — Court circuit bas",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1686": {
+    "desc": "Module climatisation — Pas de signal",
+    "severity": "info",
+    "system": "hvac"
+   },
+   "P1693": {
+    "desc": "Compteur kilométrique — Plage/perf",
+    "severity": "info",
+    "system": "ecu"
+   },
+   "P1694": {
+    "desc": "Compteur kilométrique — Signal",
+    "severity": "info",
+    "system": "ecu"
+   },
+   "P1695": {
+    "desc": "Module BCM — Pas de signal",
+    "severity": "warning",
+    "system": "network"
+   },
+   "P1696": {
+    "desc": "Données EEPROM — Plage/performance",
+    "severity": "warning",
+    "system": "ecu"
+   },
+   "P1697": {
+    "desc": "Données EEPROM — Non valides",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1698": {
+    "desc": "Données EEPROM — Plage min",
+    "severity": "warning",
+    "system": "ecu"
+   },
+   "P1699": {
+    "desc": "Données EEPROM — Plage max",
+    "severity": "warning",
+    "system": "ecu"
+   },
+   "P1740": {
+    "desc": "BV auto — Adapation 3e rapport",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1741": {
+    "desc": "BV auto — Adaptation 4e rapport",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1742": {
+    "desc": "BV auto — Pression trop haute",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1743": {
+    "desc": "BV auto — Pression trop basse",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1744": {
+    "desc": "BV auto — Couple différent de demande",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1745": {
+    "desc": "BV auto — Pression solénoïde haute",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1746": {
+    "desc": "BV auto — Pression solénoïde faible",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1748": {
+    "desc": "BV auto — Pression solénoïde EDS circuit",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "BMW": {
+   "P1083": {
+    "desc": "Régulation lambda — Mélange trop riche B1 basse charge",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1084": {
+    "desc": "Régulation lambda — Mélange trop pauvre B1 basse charge",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1085": {
+    "desc": "Régulation lambda — Mélange trop riche B2 basse charge",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1086": {
+    "desc": "Régulation lambda — Mélange trop pauvre B2 basse charge",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1116": {
+    "desc": "Sonde O2 B1S1 — Rechauffeur plage",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1119": {
+    "desc": "Sonde O2 B1S2 — Plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1121": {
+    "desc": "Sonde O2 B2S1 — Plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1127": {
+    "desc": "Rechauffeur sonde O2 — Court circuit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1128": {
+    "desc": "Rechauffeur sonde O2 — Circuit ouvert",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1176": {
+    "desc": "Adaptation lambda B1 — Limite min",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1177": {
+    "desc": "Adaptation lambda B2 — Limite min",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1178": {
+    "desc": "Adaptation lambda B1 — Limite max",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1179": {
+    "desc": "Adaptation lambda B2 — Limite max",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1180": {
+    "desc": "Pression carburant — Trop basse démarrage",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1181": {
+    "desc": "Pression carburant — Trop haute démarrage",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1182": {
+    "desc": "Pression carburant — Trop basse charge",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1183": {
+    "desc": "Pression carburant — Trop haute charge",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1188": {
+    "desc": "Adaptation carburant basse charge — Limite min",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1189": {
+    "desc": "Adaptation carburant basse charge — Limite max",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1190": {
+    "desc": "Adaptation carburant haute charge — Limite min",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1191": {
+    "desc": "Adaptation carburant haute charge — Limite max",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1222": {
+    "desc": "Papillon — Différence tension",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1225": {
+    "desc": "Papillon — Plage/performance 1",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1227": {
+    "desc": "Papillon — Plage/performance 2",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1229": {
+    "desc": "Papillon — Position capteur A",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1319": {
+    "desc": "Capteur claquetis — Plage/performance B1",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1320": {
+    "desc": "Capteur claquetis — Plage/performance B2",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1340": {
+    "desc": "Désynchronisation vilebrequin/arbre cames",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1341": {
+    "desc": "Vilebrequin — Vitesse de rotation",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1343": {
+    "desc": "Arbre cames B1 — Désynchronisé",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1344": {
+    "desc": "Arbre cames B2 — Désynchronisé",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1349": {
+    "desc": "Désaccord avance allumage",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1361": {
+    "desc": "Capteur levée soupape (Valvetronic) — Position",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1362": {
+    "desc": "Capteur levée soupape (Valvetronic) — Plage",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1386": {
+    "desc": "Allumage — Désaccord couple/régime",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1397": {
+    "desc": "Capteur arbre cames B2 — Désynchronisé",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1413": {
+    "desc": "Pompe air secondaire — Plage/performance B1",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1415": {
+    "desc": "Pompe air secondaire — Pas de débit B1",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1416": {
+    "desc": "Pompe air secondaire — Pas de débit B2",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1421": {
+    "desc": "Vanne air secondaire B1 — Plage",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1423": {
+    "desc": "Vanne air secondaire B1 — Pas de réponse",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1430": {
+    "desc": "Vanne air secondaire B2 — Plage",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1432": {
+    "desc": "Vanne air secondaire B2 — Pas de réponse",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1500": {
+    "desc": "VANOS admission — Plage/performance",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1501": {
+    "desc": "VANOS admission — Circuit ouvert",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1502": {
+    "desc": "VANOS admission — Court circuit haut",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1503": {
+    "desc": "VANOS admission — Court circuit bas",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1507": {
+    "desc": "VANOS echappement — Plage/performance",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1508": {
+    "desc": "VANOS echappement — Circuit ouvert",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1512": {
+    "desc": "Papillon — Plage/performance 3",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1514": {
+    "desc": "Papillon — Position atteinte",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1515": {
+    "desc": "Papillon — Module contrôle",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1516": {
+    "desc": "Papillon — Différence position commande",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1545": {
+    "desc": "Actionneur papillon — Circuit ouvert",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1549": {
+    "desc": "Papillon — Module commande éteint",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1600": {
+    "desc": "Module DME — Défaillance",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1601": {
+    "desc": "Module DME — Mémoire",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1602": {
+    "desc": "Alimentation ECU — Circuit",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1611": {
+    "desc": "Antidémarrage EWS — Pas de signal",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1612": {
+    "desc": "Antidémarrage EWS — Données incorrectes",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1613": {
+    "desc": "Antidémarrage EWS — Délai",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1614": {
+    "desc": "Antidémarrage EWS — Moteur démarré par force",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1631": {
+    "desc": "Clé de démarrage — Plage",
+    "severity": "warning",
+    "system": "security"
+   },
+   "P1632": {
+    "desc": "Désactivation carburant par EWS",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1633": {
+    "desc": "EWS — Données incompatibles",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1634": {
+    "desc": "EWS — Données corrompues",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1680": {
+    "desc": "Communication BUS — Défaillance",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1689": {
+    "desc": "Couple demandé/réel — Désaccord",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1690": {
+    "desc": "Couple autorisé — Désaccord",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1700": {
+    "desc": "DSC — Couple demandé via CAN",
+    "severity": "info",
+    "system": "chassis"
+   },
+   "P1706": {
+    "desc": "Boite auto — Pas de signal",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "RENAULT": {
+   "P1100": {
+    "desc": "Capteur pression atmosphérique — Circuit",
+    "severity": "info",
+    "system": "sensors"
+   },
+   "P1101": {
+    "desc": "Capteur pression atmosphérique — Plage",
+    "severity": "info",
+    "system": "sensors"
+   },
+   "P1105": {
+    "desc": "Capteur pression atmosphérique — Hors plage",
+    "severity": "info",
+    "system": "sensors"
+   },
+   "P1120": {
+    "desc": "Pédale accélérateur — Circuit",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1121": {
+    "desc": "Pédale accélérateur — Plage/performance",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1130": {
+    "desc": "Adaptation trim lambda — Limite atteinte",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1131": {
+    "desc": "Adaptation trim lambda — Mélange pauvre",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1132": {
+    "desc": "Adaptation trim lambda — Mélange riche",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1150": {
+    "desc": "Sonde O2 — Réponse lente",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1176": {
+    "desc": "Adaptation lambda — Atteint limite min",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1177": {
+    "desc": "Adaptation lambda — Atteint limite max",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1178": {
+    "desc": "Adaptation lambda à froid",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1180": {
+    "desc": "Pression carburant — Insuffisante démarrage",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1182": {
+    "desc": "Pression carburant — Insuffisante charge",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1190": {
+    "desc": "Pression carburant — Capteur circuit",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1193": {
+    "desc": "Pression carburant — Trop haute",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1215": {
+    "desc": "Injecteur — Courant trop fort",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1216": {
+    "desc": "Injecteur — Désactivation",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1220": {
+    "desc": "Papillon électronique — Panne réducteur",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1225": {
+    "desc": "Papillon électronique — Dérive position",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1226": {
+    "desc": "Papillon électronique — Dérive fermeture",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1227": {
+    "desc": "Papillon électronique — Dérive ouverture",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1228": {
+    "desc": "Papillon électronique — Ressort retour",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1229": {
+    "desc": "Papillon — Butée butée physique",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1250": {
+    "desc": "Vanne EGR — Circuit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1251": {
+    "desc": "Vanne EGR — Plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1337": {
+    "desc": "Capteur vilebrequin — Perte signal (roulant)",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1338": {
+    "desc": "Capteur arbre cames — Perte signal",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1340": {
+    "desc": "Désynchronisation vilebrequin/arbre cames",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1351": {
+    "desc": "Module allumage 1 — Circuit",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1352": {
+    "desc": "Module allumage 2 — Circuit",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1353": {
+    "desc": "Module allumage 3 — Circuit",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1354": {
+    "desc": "Module allumage 4 — Circuit",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1480": {
+    "desc": "Ventilateur refroidissement 1 — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1481": {
+    "desc": "Ventilateur refroidissement 2 — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1484": {
+    "desc": "Ventilateur — Courant excessif",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1500": {
+    "desc": "Alternateur — Circuit",
+    "severity": "warning",
+    "system": "electrical"
+   },
+   "P1507": {
+    "desc": "Régulation ralenti — Vitesse basse",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1508": {
+    "desc": "Régulation ralenti — Vitesse haute",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1515": {
+    "desc": "Désaccord commande/position papillon",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1540": {
+    "desc": "Capteur pression direction — Circuit",
+    "severity": "info",
+    "system": "steering"
+   },
+   "P1600": {
+    "desc": "Module injection — Alimentation",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1602": {
+    "desc": "Communication UCE — Réseau CAN",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1611": {
+    "desc": "Antidémarrage — Défaut communication",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1612": {
+    "desc": "Antidémarrage — Clé non reconnue",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1613": {
+    "desc": "Antidémarrage — Données invalides",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1614": {
+    "desc": "Antidémarrage — Apprentissage impossible",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1620": {
+    "desc": "Mémoire EEPROM — Défaillance",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1630": {
+    "desc": "Mode dépannage — Actif",
+    "severity": "info",
+    "system": "ecu"
+   },
+   "P1660": {
+    "desc": "Capteur levée soupape — Circuit",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1680": {
+    "desc": "Communication CAN — Panne",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1690": {
+    "desc": "Communication UCE transmission — Panne",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1700": {
+    "desc": "Boite auto — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1710": {
+    "desc": "Rapport boite auto — Incorrect",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P0335": {
+    "desc": "Capteur PMH vilebrequin — Signal absent/incohérent [DF017/DF007 Symbol]",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P0505": {
+    "desc": "Régulateur ralenti pas-à-pas — Dérive régime [DF018 Symbol 1.4 K7J]",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P0087": {
+    "desc": "Pression rail insuffisante — Circuit Delphi [DF053 Symbol 1.5 dCi]",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P0089": {
+    "desc": "Régulateur pression rail IMV — Limaille pompe Delphi [DF137 Symbol dCi]",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P0105": {
+    "desc": "Capteur pression admission MAP — Circuit [DF004 Symbol D4F/K7J]",
+    "severity": "warning",
+    "system": "sensors"
+   },
+   "P0120": {
+    "desc": "Potentiomètre papillon piste 1 — Signal [DF008 Symbol]",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P0220": {
+    "desc": "Potentiomètre papillon piste 2 — Incohérence [DF008 Symbol]",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P0300": {
+    "desc": "Ratés allumage multiples — Bobines crayons [Symbol K4M/D4F]",
+    "severity": "critical",
+    "system": "ignition"
+   },
+   "P0301": {
+    "desc": "Ratés allumage cylindre 1 — Bobine/Bougie [Symbol]",
+    "severity": "critical",
+    "system": "ignition"
+   },
+   "P0302": {
+    "desc": "Ratés allumage cylindre 2 — Bobine/Bougie [Symbol]",
+    "severity": "critical",
+    "system": "ignition"
+   },
+   "P0303": {
+    "desc": "Ratés allumage cylindre 3 — Bobine/Bougie [Symbol]",
+    "severity": "critical",
+    "system": "ignition"
+   },
+   "P0304": {
+    "desc": "Ratés allumage cylindre 4 — Bobine/Bougie [Symbol]",
+    "severity": "critical",
+    "system": "ignition"
+   },
+   "P0400": {
+    "desc": "Vanne EGR recyclage gaz — Encrassage calamine [DF027 Symbol dCi]",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P0420": {
+    "desc": "Efficacité catalyseur sous seuil [DF110 Symbol Essence]",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P0670": {
+    "desc": "Boîtier commande bougies préchauffage [DF025 Symbol dCi]",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1000": {
+    "desc": "Autodiagnostic systèmes OBD — Cycle incomplet [Renault]",
+    "severity": "info",
+    "system": "ecu"
+   },
+   "P1004": {
+    "desc": "Débitmètre d'air massique — Signal hors plage [Renault dCi]",
+    "severity": "warning",
+    "system": "sensors"
+   },
+   "P1007": {
+    "desc": "Capteur pression turbo — Signal hors tolérance [Symbol dCi]",
+    "severity": "warning",
+    "system": "turbo"
+   },
+   "P1015": {
+    "desc": "Électrovanne régulation suralimentation turbo — Circuit [Symbol]",
+    "severity": "warning",
+    "system": "turbo"
+   },
+   "P1022": {
+    "desc": "Capteur température gazole — Signal anormal [Renault dCi]",
+    "severity": "info",
+    "system": "fuel"
+   },
+   "P1031": {
+    "desc": "Chauffage sonde lambda amont — Circuit [Symbol Essence]",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1032": {
+    "desc": "Chauffage sonde lambda aval — Circuit [Symbol Essence]",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1060": {
+    "desc": "Actuateur calage variable AAC (VVT) — Dérive [Symbol 1.6 K4M]",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1088": {
+    "desc": "Capteur de cliquetis — Signal absent/faible [Symbol K4M/D4F]",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1090": {
+    "desc": "Sonde température liquide de refroidissement ECT — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   }
+  },
+  "PSA": {
+   "P1100": {
+    "desc": "Capteur pression atmosphérique — Plage",
+    "severity": "info",
+    "system": "sensors"
+   },
+   "P1120": {
+    "desc": "Pédale accélérateur — Circuit",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1121": {
+    "desc": "Pédale accélérateur — Plage/performance",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1130": {
+    "desc": "Adaptation carburant — Limite atteinte",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1150": {
+    "desc": "Sonde O2 — Réponse insuffisante",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1170": {
+    "desc": "Adaptation lambda — Limite pauvre",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1172": {
+    "desc": "Adaptation lambda — Limite riche",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1180": {
+    "desc": "Pression carburant — Insuffisante au démarrage",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1181": {
+    "desc": "Pression carburant — Excessif",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1182": {
+    "desc": "Pression carburant — Défaillance démarrage à froid",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1190": {
+    "desc": "Capteur pression rail carburant — Circuit (HDi)",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1191": {
+    "desc": "Capteur pression rail carburant — Plage (HDi)",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1193": {
+    "desc": "Pression rampe commune — Trop haute (Partner HDi)",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1194": {
+    "desc": "Pression rampe commune — Trop basse (Partner HDi)",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1195": {
+    "desc": "Capteur pression rampe — Pas de signal (Partner)",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1210": {
+    "desc": "Injecteur 1 — Circuit ouvert (Partner HDi)",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1211": {
+    "desc": "Injecteur 2 — Circuit ouvert (Partner HDi)",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1212": {
+    "desc": "Injecteur 3 — Circuit ouvert (Partner HDi)",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1213": {
+    "desc": "Injecteur 4 — Circuit ouvert (Partner HDi)",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1215": {
+    "desc": "Alimentation injecteurs — Puissance haute",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1216": {
+    "desc": "Injecteur diesel — Désactivation de cylindre",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1220": {
+    "desc": "Papillon électronique — Panne motoréducteur",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1221": {
+    "desc": "Papillon électronique — Dérive fermeture",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1222": {
+    "desc": "Papillon électronique — Dérive ouverture",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1223": {
+    "desc": "Papillon — Ressort retour défaillant",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1230": {
+    "desc": "Pompe carburant — Faible débit (Partner essence)",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1250": {
+    "desc": "Vanne EGR — Circuit court (Partner)",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1251": {
+    "desc": "Vanne EGR — Circuit ouvert (Partner)",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1252": {
+    "desc": "Vanne EGR — Position anormale",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1253": {
+    "desc": "Recirculation gaz échappement — Flux insuffisant",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1261": {
+    "desc": "Préchauffage (bougies diesel) — Circuit 1",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1262": {
+    "desc": "Préchauffage (bougies diesel) — Circuit 2",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1263": {
+    "desc": "Préchauffage (bougies diesel) — Circuit 3",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1264": {
+    "desc": "Préchauffage (bougies diesel) — Circuit 4",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1265": {
+    "desc": "Module préchauffage bougies — Circuit",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1310": {
+    "desc": "Capteur vilebrequin — Plage (Partner 1.9D)",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1337": {
+    "desc": "Capteur vilebrequin — Perte signal",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1338": {
+    "desc": "Arbre cames — Perte signal",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1340": {
+    "desc": "Désynchronisation vilebrequin/arbre cames",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1351": {
+    "desc": "Bobine allumage 1 — Circuit (Partner essence)",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1352": {
+    "desc": "Bobine allumage 2 — Circuit (Partner essence)",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1353": {
+    "desc": "Bobine allumage 3 — Circuit (Partner essence)",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1354": {
+    "desc": "Bobine allumage 4 — Circuit (Partner essence)",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1380": {
+    "desc": "Pression rail — Insuffisante (Partner 1.6/2.0 HDi)",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1381": {
+    "desc": "Pression rail — Excessif (Partner HDi)",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1382": {
+    "desc": "Injecteur piézo 1 — Défaut (HDi)",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1383": {
+    "desc": "Injecteur piézo — Court circuit (HDi)",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1385": {
+    "desc": "Injecteur 1 — Fuite interne (Partner HDi)",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1386": {
+    "desc": "Injecteur 2 — Fuite interne (Partner HDi)",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1387": {
+    "desc": "Injecteur 3 — Fuite interne (Partner HDi)",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1388": {
+    "desc": "Injecteur 4 — Fuite interne (Partner HDi)",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1480": {
+    "desc": "Ventilateur refroidissement — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1485": {
+    "desc": "Volet air admission — Circuit (Partner HDi)",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1500": {
+    "desc": "Alternateur — Défaut charge",
+    "severity": "warning",
+    "system": "electrical"
+   },
+   "P1508": {
+    "desc": "Régulation ralenti — Plage/performance",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1515": {
+    "desc": "Désaccord commande/position papillon",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1545": {
+    "desc": "Actionneur papillon — Court circuit",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1600": {
+    "desc": "Module injection — Panne alimentation",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1601": {
+    "desc": "Communication BSI — Panne (Partner)",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1602": {
+    "desc": "Communication BSM — Panne",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1611": {
+    "desc": "Antivol BSI — Non reconnu",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1612": {
+    "desc": "Antivol BSI — Défaut comm",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1613": {
+    "desc": "Antivol BSI — Apprentissage impossible",
+    "severity": "warning",
+    "system": "security"
+   },
+   "P1620": {
+    "desc": "EEPROM — Défaillance mémoire ECU",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1630": {
+    "desc": "Mode dégradé — Calculateur en mode secours",
+    "severity": "warning",
+    "system": "ecu"
+   },
+   "P1660": {
+    "desc": "Dispositif VVTI — Circuit",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1680": {
+    "desc": "Bus réseau CAN — Défaillance",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1700": {
+    "desc": "Boite auto AL4 — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1710": {
+    "desc": "Calculateur BV auto — Panne comm",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1740": {
+    "desc": "Embrayage convertisseur BV — Plage",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "TOYOTA": {
+   "P1100": {
+    "desc": "Sonde O2 B1S1 — Pas de réponse boucle fermée",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1120": {
+    "desc": "Capteur pédale accélérateur — Circuit",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1121": {
+    "desc": "Capteur pédale accélérateur — Plage",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1125": {
+    "desc": "Actionneur papillon ETCS — Circuit",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1126": {
+    "desc": "Magnétique régulation thermostats — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1127": {
+    "desc": "Rechauffeur sonde O2 B1S1",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1128": {
+    "desc": "Rechauffeur sonde O2 B1S2",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1129": {
+    "desc": "Rechauffeur sonde O2 B2S1",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1130": {
+    "desc": "Rapport A/F — Désaccord B1",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1133": {
+    "desc": "Rapport A/F — Réponse insuffisante B1",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1135": {
+    "desc": "Rechauffeur capteur A/F B1S1",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1150": {
+    "desc": "Rapport A/F — Désaccord B2",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1153": {
+    "desc": "Rapport A/F — Réponse insuffisante B2",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1155": {
+    "desc": "Rechauffeur capteur A/F B2S1",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1200": {
+    "desc": "Relais injecteur — Circuit ouvert",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1300": {
+    "desc": "Allumage — Rate cylindre 1 (bobine)",
+    "severity": "critical",
+    "system": "ignition"
+   },
+   "P1305": {
+    "desc": "Allumage — Rate cylindre 2 (bobine)",
+    "severity": "critical",
+    "system": "ignition"
+   },
+   "P1310": {
+    "desc": "Allumage — Rate cylindre 3 (bobine)",
+    "severity": "critical",
+    "system": "ignition"
+   },
+   "P1315": {
+    "desc": "Allumage — Rate cylindre 4 (bobine)",
+    "severity": "critical",
+    "system": "ignition"
+   },
+   "P1320": {
+    "desc": "Allumage — Rate cylindre 5 (bobine)",
+    "severity": "critical",
+    "system": "ignition"
+   },
+   "P1325": {
+    "desc": "Allumage — Rate cylindre 6 (bobine)",
+    "severity": "critical",
+    "system": "ignition"
+   },
+   "P1340": {
+    "desc": "Capteur arbre cames — Désynchronisé",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1341": {
+    "desc": "Désynchronisation vilebrequin/arbre cames",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1346": {
+    "desc": "Désynchronisation VVT-i — Plage",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1349": {
+    "desc": "Actionneur VVT-i — Plage",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1400": {
+    "desc": "Pression moteur — Hors plage (diesel)",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1401": {
+    "desc": "Capteur pression rail — Plage",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1405": {
+    "desc": "Vanne EGR — Circuit amont",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1406": {
+    "desc": "Vanne EGR — Circuit aval",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1500": {
+    "desc": "Vitesse moteur démarreur — Circuit",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1510": {
+    "desc": "Contacteur inertie — Circuit",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1520": {
+    "desc": "Capteur position commande BV",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1565": {
+    "desc": "Régulateur de vitesse — Signal élevé",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1566": {
+    "desc": "Régulateur de vitesse — Panne circuit",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1600": {
+    "desc": "Module ECM — Alimentation",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1604": {
+    "desc": "Alimentation secousse — Module",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1605": {
+    "desc": "Module ETCS-i — Panne",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1633": {
+    "desc": "Mode secours papillon électronique",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1636": {
+    "desc": "Module ETCS-i — Données",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1645": {
+    "desc": "Corps papillon — Panne",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1650": {
+    "desc": "Module direction assistée — Panne comm",
+    "severity": "info",
+    "system": "steering"
+   },
+   "P1656": {
+    "desc": "Vanne OCV VVT-i — Circuit",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1663": {
+    "desc": "Vanne OCV VVT-i — Plage",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1700": {
+    "desc": "Boite auto — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1721": {
+    "desc": "Rapport 5 — Incorrect",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "FORD": {
+   "P1100": {
+    "desc": "MAF — Circuit intermittent",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1101": {
+    "desc": "MAF — Circuit hors plage",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1102": {
+    "desc": "MAF — Circuit court positif",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1103": {
+    "desc": "MAF — Plage/performance",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1116": {
+    "desc": "Capteur temp eau — Hors plage",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1117": {
+    "desc": "Capteur temp eau — Intermittent",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1120": {
+    "desc": "Capteur position papillon — Hors plage",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1121": {
+    "desc": "Capteur position papillon — Désaccord avec MAP",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1124": {
+    "desc": "Capteur position papillon — Hors plage maxi",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1125": {
+    "desc": "Capteur position papillon — Intermittent",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1130": {
+    "desc": "Plage/performance sonde O2 B1S1",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1131": {
+    "desc": "Mélange pauvre — sonde O2 B1S1",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1132": {
+    "desc": "Mélange riche — sonde O2 B1S1",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1137": {
+    "desc": "Mélange pauvre — sonde O2 B1S2",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1138": {
+    "desc": "Mélange riche — sonde O2 B1S2",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1150": {
+    "desc": "Plage/performance sonde O2 B2S1",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1151": {
+    "desc": "Mélange pauvre — sonde O2 B2S1",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1152": {
+    "desc": "Mélange riche — sonde O2 B2S1",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1157": {
+    "desc": "Mélange pauvre — sonde O2 B2S2",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1158": {
+    "desc": "Mélange riche — sonde O2 B2S2",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1181": {
+    "desc": "Pression carburant — Insuffisante lors demande",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1182": {
+    "desc": "Pression carburant — Excessif lors demande",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1183": {
+    "desc": "Pression carburant — Insuffisante haute charge",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1184": {
+    "desc": "Pression carburant — Excessif haute charge",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1193": {
+    "desc": "Capteur temp air admission — Hors plage",
+    "severity": "info",
+    "system": "air"
+   },
+   "P1211": {
+    "desc": "Module ABS/TC — Désaccord avec PCM",
+    "severity": "warning",
+    "system": "chassis"
+   },
+   "P1220": {
+    "desc": "Actionneur papillon B — Circuit",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1224": {
+    "desc": "Actionneur papillon B — Hors plage",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1229": {
+    "desc": "Alimentation capteur pression — Circuit",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1230": {
+    "desc": "Pompe carburant — Circuit faible",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1231": {
+    "desc": "Pompe carburant — Circuit secondaire bas",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1232": {
+    "desc": "Pompe carburant — Circuit primaire bas",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1233": {
+    "desc": "Pompe carburant — Désactivée ou hors ligne",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1234": {
+    "desc": "Pompe carburant — Module circuit hors ligne",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1235": {
+    "desc": "Pompe carburant — Circuit primaire hors plage",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1236": {
+    "desc": "Pompe carburant — Circuit primaire circuit ouvert",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1237": {
+    "desc": "Pompe carburant — Circuit secondaire circuit ouvert",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1238": {
+    "desc": "Pompe carburant — Circuit secondaire hors plage",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1260": {
+    "desc": "Antivol actif — Moteur désactivé",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1270": {
+    "desc": "Vitesse moteur max — Atteinte",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1285": {
+    "desc": "Capteur pédale accélérateur — Court à + V",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1288": {
+    "desc": "Capteur pédale accélérateur — Circuit coupé",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1289": {
+    "desc": "Capteur pédale accélérateur — Court à masse",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1290": {
+    "desc": "Désaccord commande/position papillon",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1309": {
+    "desc": "Rate — Circuit surveillance",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1336": {
+    "desc": "Capteur position vilebrequin — Plage",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1385": {
+    "desc": "Capteur arbre cames — Circuit intermittent",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1386": {
+    "desc": "Capteur arbre cames — Plage",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1400": {
+    "desc": "EGR — Capteur débit court bas",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1401": {
+    "desc": "EGR — Capteur débit circuit haut",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1403": {
+    "desc": "EGR — Plage/performance capteur",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1405": {
+    "desc": "EGR — Capteur amont circuit haut",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1406": {
+    "desc": "EGR — Capteur amont circuit bas",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1407": {
+    "desc": "EGR — Pas de débit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1408": {
+    "desc": "EGR — Débit hors plage",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1500": {
+    "desc": "Capteur vitesse véhicule — Intermittent",
+    "severity": "warning",
+    "system": "sensors"
+   },
+   "P1501": {
+    "desc": "Capteur vitesse véhicule — Hors plage",
+    "severity": "warning",
+    "system": "sensors"
+   },
+   "P1504": {
+    "desc": "Ralenti air — Circuit",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1507": {
+    "desc": "Ralenti air — Circuit intermittent",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1508": {
+    "desc": "Ralenti air — Circuit court",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1512": {
+    "desc": "Papillon — Fermé insuffisant",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1513": {
+    "desc": "Papillon — Fermé insuffisant 2",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1549": {
+    "desc": "Papillon — Module hors ligne",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1550": {
+    "desc": "Capteur pression direction — Circuit hors plage",
+    "severity": "info",
+    "system": "steering"
+   },
+   "P1600": {
+    "desc": "Module PCM — Alimentation défaillante",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1601": {
+    "desc": "Communication série — Module moteur/trans",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1602": {
+    "desc": "Module PATS — Non programmé",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1605": {
+    "desc": "Module PCM — Défaillance interne",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1621": {
+    "desc": "Module immo PATS — Non programmé",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1622": {
+    "desc": "Module immo PATS — Clé non programmée",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1624": {
+    "desc": "Module immo PATS — Pas de réponse",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1625": {
+    "desc": "Module immo PATS — Faux signal",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1626": {
+    "desc": "Module immo PATS — Fréquence signal",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1660": {
+    "desc": "Sortie commande allumage — Circuit haut",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1700": {
+    "desc": "Boite auto — Pas de signal retour",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1702": {
+    "desc": "Boite auto — Capteur position commutateur",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1703": {
+    "desc": "Interrupteur pédale frein — Hors plage",
+    "severity": "warning",
+    "system": "brakes"
+   },
+   "P1704": {
+    "desc": "Capteur position commutateur BV — Intermittent",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "FIAT": {
+   "P1100": {
+    "desc": "Capteur pression atmosphérique — Plage",
+    "severity": "info",
+    "system": "sensors"
+   },
+   "P1120": {
+    "desc": "Capteur pédale accélérateur — Circuit",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1121": {
+    "desc": "Capteur pédale accélérateur — Plage",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1130": {
+    "desc": "Adaptation carburant — Limite atteinte",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1172": {
+    "desc": "Mélange trop riche — Adaptation",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1180": {
+    "desc": "Pression carburant — Insuffisante",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1215": {
+    "desc": "Injecteurs — Puissance excessive",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1220": {
+    "desc": "Papillon électronique — Panne motoréducteur",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1221": {
+    "desc": "Papillon électronique — Dérive fermeture",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1222": {
+    "desc": "Papillon électronique — Dérive ouverture",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1337": {
+    "desc": "Capteur vilebrequin — Perte signal",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1338": {
+    "desc": "Capteur arbre cames — Perte signal",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1340": {
+    "desc": "Désynchronisation vilebrequin/arbre cames",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1351": {
+    "desc": "Bobine allumage 1 — Circuit",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1352": {
+    "desc": "Bobine allumage 2 — Circuit",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1353": {
+    "desc": "Bobine allumage 3 — Circuit",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1354": {
+    "desc": "Bobine allumage 4 — Circuit",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1480": {
+    "desc": "Ventilateur 1 — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1481": {
+    "desc": "Ventilateur 2 — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1600": {
+    "desc": "Module injection — Panne alimentation",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1601": {
+    "desc": "Réseau CAN — Panne communication",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1611": {
+    "desc": "Antivol — Non reconnu",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1612": {
+    "desc": "Antivol — Clé incorrecte",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1620": {
+    "desc": "EEPROM — Défaillance",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1700": {
+    "desc": "Boite auto — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "HKG": {
+   "P1115": {
+    "desc": "Capteur temp eau — Circuit intermittent",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1120": {
+    "desc": "Capteur pédale accélérateur — Circuit coupé",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1121": {
+    "desc": "Capteur pédale accélérateur — Court circuit",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1123": {
+    "desc": "Capteur pédale accélérateur — Plage",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1130": {
+    "desc": "Adaptation carburant — Limite",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1150": {
+    "desc": "Plage/performance O2 B2S1",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1166": {
+    "desc": "Rechauffeur O2 — Plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1170": {
+    "desc": "Adaptation lambda — Limite min",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1172": {
+    "desc": "Adaptation lambda — Limite max",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1215": {
+    "desc": "Alimentation injecteurs — Haute",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1220": {
+    "desc": "Papillon électronique — Plage/performance",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1221": {
+    "desc": "Papillon électronique — Panne détectée",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1225": {
+    "desc": "Papillon — Dérive fermeture",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1250": {
+    "desc": "Vanne EGR — Désaccord",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1308": {
+    "desc": "Rate allumage — Montée température catalyseur",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1309": {
+    "desc": "Rate allumage — Pas de signal retour",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1325": {
+    "desc": "Capteur claquetis — Circuit",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1326": {
+    "desc": "Capteur claquetis — Plage/performance",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1335": {
+    "desc": "Capteur vilebrequin — Plage performance",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1336": {
+    "desc": "Capteur vilebrequin — Plage (apprendre)",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1340": {
+    "desc": "Désynchronisation vilebrequin/arbre cames",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1341": {
+    "desc": "Désynchronisation B2",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1345": {
+    "desc": "CVVT — Hors plage",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1346": {
+    "desc": "CVVT — Plage/performance",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1349": {
+    "desc": "CVVT — Bloqué position avancée",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1480": {
+    "desc": "Ventilateur 1 — Circuit court",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1481": {
+    "desc": "Ventilateur 2 — Circuit court",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1500": {
+    "desc": "Alternateur — Circuit",
+    "severity": "warning",
+    "system": "electrical"
+   },
+   "P1507": {
+    "desc": "Ralenti air — Vitesse basse",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1508": {
+    "desc": "Ralenti air — Vitesse haute",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1515": {
+    "desc": "Désaccord commande/position papillon",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1529": {
+    "desc": "Contacteur démarrage — Circuit",
+    "severity": "warning",
+    "system": "ecu"
+   },
+   "P1600": {
+    "desc": "Module ECU — Panne alimentation",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1601": {
+    "desc": "Antivol — Données invalides",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1602": {
+    "desc": "Antivol — Clé non reconnue",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1611": {
+    "desc": "Module immo — Pas de signal",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1614": {
+    "desc": "Module immo — Données corrompues",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1620": {
+    "desc": "Module ECU — Défaillance interne",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1624": {
+    "desc": "Désactivation carburant par immo",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1700": {
+    "desc": "Boite auto — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "HONDA": {
+   "P1106": {
+    "desc": "Capteur MAP — Circuit intermittent",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1107": {
+    "desc": "Capteur MAP — Circuit intermittent bas",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1108": {
+    "desc": "Capteur MAP — Circuit intermittent haut",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1121": {
+    "desc": "Capteur position papillon — Circuit intermittent",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1122": {
+    "desc": "Capteur position papillon — Circuit intermittent bas",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1128": {
+    "desc": "Rechauffeur O2 B1S1 — Plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1129": {
+    "desc": "Rechauffeur O2 B1S2 — Plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1162": {
+    "desc": "Capteur rapport A/F B1S1 — Plage/performance",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1163": {
+    "desc": "Capteur rapport A/F B1S1 — Réponse lente",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1164": {
+    "desc": "Capteur rapport A/F B1S1 — Circuit intermittent",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1165": {
+    "desc": "Capteur rapport A/F B1S1 — Plage basse charge",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1166": {
+    "desc": "Capteur rapport A/F B1S1 — Plage haute charge",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1167": {
+    "desc": "Capteur rapport A/F B1S1 — Plage max",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1168": {
+    "desc": "Capteur rapport A/F B1S1 — Circuit court bas",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1169": {
+    "desc": "Capteur rapport A/F B1S1 — Circuit court haut",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1172": {
+    "desc": "Capteur rapport A/F B2S1 — Plage/performance",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1174": {
+    "desc": "Capteur rapport A/F B2S1 — Réponse lente",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1176": {
+    "desc": "Capteur rapport A/F B2S1 — Circuit intermittent",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1241": {
+    "desc": "Pompe carburant 1 — Circuit court haut",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1243": {
+    "desc": "Pompe carburant 2 — Circuit court haut",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1246": {
+    "desc": "Pompe carburant — Pression basse",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1247": {
+    "desc": "Pompe carburant — Pression haute",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1253": {
+    "desc": "VTEC — Circuit court bas",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1254": {
+    "desc": "VTEC — Court circuit haut",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1257": {
+    "desc": "VTEC — Pression huile insuffisante",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1258": {
+    "desc": "VTEC — Pas de réponse soupape",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1259": {
+    "desc": "VTEC — Pas de réponse capteur pression",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1297": {
+    "desc": "Capteur pression MAP — Différence avec sonde O2",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1298": {
+    "desc": "Capteur charge électrique — Circuit haut",
+    "severity": "warning",
+    "system": "electrical"
+   },
+   "P1300": {
+    "desc": "Panne aléatoire — Allumage",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1316": {
+    "desc": "Claquetis — Adaptation active > 10 000 km",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1324": {
+    "desc": "Capteur claquetis — Circuit intermittent",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1336": {
+    "desc": "CKF — Capteur vilebrequin plage",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1337": {
+    "desc": "TDC1 — Capteur PMH circuit",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1338": {
+    "desc": "TDC1 — Capteur PMH pas de signal",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1340": {
+    "desc": "Désynchronisation vilebrequin/arbre cames",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1359": {
+    "desc": "CKP/TDC — Pas de signal",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1361": {
+    "desc": "TDC1 — Signal intermittent",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1362": {
+    "desc": "TDC1 — Pas de signal",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1381": {
+    "desc": "Capteur arbre cames — Signal intermittent",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1382": {
+    "desc": "Capteur arbre cames — Pas de signal",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1399": {
+    "desc": "Rate cylindre — Sans cylindre identifié",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1406": {
+    "desc": "EGR — Plage/performance capteur",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1457": {
+    "desc": "EVAP — Fuite détectée côté boîte charbon",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1491": {
+    "desc": "EGR — Fuite capteur insuffisant",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1498": {
+    "desc": "Résistance EGR — Plage haute",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1508": {
+    "desc": "Ralenti air IAC — Vitesse basse",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1509": {
+    "desc": "Ralenti air IAC — Vitesse haute",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1519": {
+    "desc": "Module papillon — Panne interne",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1549": {
+    "desc": "Module papillon — Pas de réponse",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1600": {
+    "desc": "Module ECU — Panne alimentation",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1607": {
+    "desc": "Module ECU — Défaillance interne",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1624": {
+    "desc": "Désactivation carburant — Immo",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1630": {
+    "desc": "Mode dépannage — Actif",
+    "severity": "info",
+    "system": "ecu"
+   },
+   "P1660": {
+    "desc": "Sortie commande papillon — Circuit haut",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1700": {
+    "desc": "Boite auto — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1705": {
+    "desc": "Capteur pression hydraulique — Circuit",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1706": {
+    "desc": "Capteur position levier — Circuit",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1709": {
+    "desc": "Contacteur pédale frein — Circuit",
+    "severity": "warning",
+    "system": "brakes"
+   },
+   "P1740": {
+    "desc": "Embrayage convertisseur — Plage performance",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1753": {
+    "desc": "Solénoïde pression A — Circuit",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1758": {
+    "desc": "Solénoïde pression B — Circuit",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1768": {
+    "desc": "Solénoïde mode conduite — Circuit",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1773": {
+    "desc": "Solénoïde mode conduite — Plage",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "NISSAN": {
+   "P1065": {
+    "desc": "Module ECM — Alimentation",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1100": {
+    "desc": "Capteur débit MAF — Plage/performance",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1102": {
+    "desc": "Capteur MAF — Plage de tension bas",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1103": {
+    "desc": "Capteur MAF — Plage de tension haut",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1105": {
+    "desc": "Capteur pression atmosphérique — Circuit",
+    "severity": "info",
+    "system": "sensors"
+   },
+   "P1110": {
+    "desc": "Capteur temp air admission — Circuit intermittent",
+    "severity": "info",
+    "system": "air"
+   },
+   "P1120": {
+    "desc": "Capteur position papillon — Circuit",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1125": {
+    "desc": "Actionneur papillon ETCS — Circuit",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1126": {
+    "desc": "Désaccord capteur position papillon",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1130": {
+    "desc": "Adaptation carburant — Limite atteinte",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1148": {
+    "desc": "Boucle fermée O2 B1 — Pas de réponse",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1168": {
+    "desc": "Boucle fermée O2 B2 — Pas de réponse",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1210": {
+    "desc": "Injecteur — Courant non valide",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1220": {
+    "desc": "Actionneur papillon B — Circuit",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1221": {
+    "desc": "Actionneur papillon B — Plage",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1225": {
+    "desc": "Actionneur papillon — Panne module",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1335": {
+    "desc": "Capteur vilebrequin — Pas de signal démarrage",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1336": {
+    "desc": "Capteur vilebrequin — Plage",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1340": {
+    "desc": "Désynchronisation vilebrequin/arbre cames",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1345": {
+    "desc": "Capteur arbre cames — Circuit",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1400": {
+    "desc": "EGR — Pression différentielle circuit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1401": {
+    "desc": "EGR — Pression différentielle plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1402": {
+    "desc": "EGR — Pression différentielle circuit court",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1440": {
+    "desc": "EVAP — Vanne coupure circuit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1441": {
+    "desc": "EVAP — Fuite détectée",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1444": {
+    "desc": "EVAP — Capteur pression circuit court bas",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1445": {
+    "desc": "EVAP — Capteur pression plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1446": {
+    "desc": "EVAP — Vanne coupure fermée",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1447": {
+    "desc": "EVAP — Vanne coupure ouverte",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1448": {
+    "desc": "EVAP — Vanne coupure plage",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1491": {
+    "desc": "EGR — Pas de débit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1500": {
+    "desc": "Vitesse véhicule — Circuit",
+    "severity": "warning",
+    "system": "sensors"
+   },
+   "P1515": {
+    "desc": "Désaccord commande/position papillon",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1516": {
+    "desc": "Papillon — Module commande défaillant",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1545": {
+    "desc": "Actionneur papillon — Circuit ouvert",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1550": {
+    "desc": "Capteur pression direction — Circuit",
+    "severity": "info",
+    "system": "steering"
+   },
+   "P1600": {
+    "desc": "Module ECM — Défaillance",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1605": {
+    "desc": "Module ECM — Défaillance RAM",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1610": {
+    "desc": "Module immo NATS — Données verrou",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1611": {
+    "desc": "Module immo NATS — Mismatch clé",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1612": {
+    "desc": "Module immo NATS — Mémoire non valide",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1614": {
+    "desc": "Module immo NATS — Clé non enregistrée",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1700": {
+    "desc": "Boite auto — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1705": {
+    "desc": "Capteur position levier BV — Circuit",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1706": {
+    "desc": "Capteur position levier BV — Plage",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1800": {
+    "desc": "Variateur continu CVT — Défaut",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "MERCEDES": {
+   "P1100": {
+    "desc": "Sonde O2 — Pas de réponse boucle fermée",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1105": {
+    "desc": "Capteur MAP — Plage/performance",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1120": {
+    "desc": "Pédale accélérateur — Circuit coupé",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1121": {
+    "desc": "Pédale accélérateur — Court circuit",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1130": {
+    "desc": "Adaptation trim carburant — Limite max",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1136": {
+    "desc": "Adaptation trim carburant longue durée B1",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1137": {
+    "desc": "Adaptation trim carburant longue durée B2",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1140": {
+    "desc": "Capteur admission — Circuit",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1141": {
+    "desc": "Débit air calculé — Plage",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1143": {
+    "desc": "Adaptation carburant — Butée min",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1144": {
+    "desc": "Adaptation carburant — Butée max",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1165": {
+    "desc": "Adaptation trim O2 — Plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1176": {
+    "desc": "Adaptation lambda B1 — Butée min",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1177": {
+    "desc": "Adaptation lambda B2 — Butée min",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1180": {
+    "desc": "Pression carburant — Insuffisante",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1183": {
+    "desc": "Pression carburant — Excessif",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1193": {
+    "desc": "Capteur pression rail — Plage max",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1215": {
+    "desc": "Injecteur — Courant excessif",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1222": {
+    "desc": "Papillon électronique — Différence position",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1225": {
+    "desc": "Papillon — Module commande défaillant",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1230": {
+    "desc": "Pompe carburant — Circuit faible",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1234": {
+    "desc": "Pompe carburant — Désactivée",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1250": {
+    "desc": "Vanne EGR — Circuit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1316": {
+    "desc": "Claquetis — Limitation active",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1340": {
+    "desc": "Désynchronisation vilebrequin/arbre cames",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1395": {
+    "desc": "Capteur arbre cames — Pas de signal",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1399": {
+    "desc": "Rate cylindre — Dommages catalyseur",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1400": {
+    "desc": "Pression rail basse — Régulation",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1410": {
+    "desc": "Vanne EGR — Circuit court",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1480": {
+    "desc": "Ventilateur refroidissement — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1500": {
+    "desc": "Alternateur — Défaut charge",
+    "severity": "warning",
+    "system": "electrical"
+   },
+   "P1507": {
+    "desc": "Ralenti air — Vitesse basse",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1508": {
+    "desc": "Ralenti air — Vitesse haute",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1515": {
+    "desc": "Désaccord papillon commande/position",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1540": {
+    "desc": "Capteur pression direction — Circuit",
+    "severity": "info",
+    "system": "steering"
+   },
+   "P1600": {
+    "desc": "Module ME/CDI — Panne alimentation",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1601": {
+    "desc": "Communication ECU — Panne",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1602": {
+    "desc": "Communication BUS CAN — Panne",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1611": {
+    "desc": "Antivol EIS — Défaut communication",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1612": {
+    "desc": "Antivol EIS — Clé non reconnue",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1620": {
+    "desc": "EEPROM — Défaillance",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1700": {
+    "desc": "Boite auto 722 — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1740": {
+    "desc": "Embrayage convertisseur — Plage",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1800": {
+    "desc": "7G-Tronic — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "VOLVO": {
+   "P1086": {
+    "desc": "Mélange pauvre — Plage partielle",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1087": {
+    "desc": "Mélange riche — Plage partielle",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1100": {
+    "desc": "Capteur débit MAF — Circuit intermittent",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1120": {
+    "desc": "Capteur position papillon — Circuit",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1130": {
+    "desc": "Adaptation carburant — Limite",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1172": {
+    "desc": "Adaptation trim riche — Limite max",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1180": {
+    "desc": "Pression carburant — Insuffisante",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1181": {
+    "desc": "Pression carburant — Excessif",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1223": {
+    "desc": "Corps papillon ETM — Panne",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1224": {
+    "desc": "Corps papillon ETM — Plage position",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1225": {
+    "desc": "Corps papillon ETM — Dérive",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1227": {
+    "desc": "Corps papillon ETM — Module défaillant",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1228": {
+    "desc": "Corps papillon ETM — Circuit court bas",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1229": {
+    "desc": "Corps papillon ETM — Circuit court haut",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1250": {
+    "desc": "Vanne EGR — Circuit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1327": {
+    "desc": "Capteur claquetis B1 — Plage",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1328": {
+    "desc": "Capteur claquetis B2 — Plage",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1335": {
+    "desc": "Capteur vilebrequin — Plage",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1336": {
+    "desc": "Capteur vilebrequin — Plage (apprendre)",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1337": {
+    "desc": "Capteur vilebrequin — Pas de signal",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1340": {
+    "desc": "Désynchronisation vilebrequin/arbre cames",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1395": {
+    "desc": "Capteur arbre cames — Circuit intermittent",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1480": {
+    "desc": "Ventilateur refroidissement — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1507": {
+    "desc": "Ralenti air — Vitesse basse",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1508": {
+    "desc": "Ralenti air — Vitesse haute",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1515": {
+    "desc": "Désaccord commande/position papillon",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1600": {
+    "desc": "Module ECM — Panne alimentation",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1611": {
+    "desc": "Antivol IMMO — Défaut communication",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1612": {
+    "desc": "Antivol IMMO — Clé non reconnue",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1620": {
+    "desc": "EEPROM — Défaillance mémoire",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1700": {
+    "desc": "Boite auto — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "MAZDA": {
+   "P1100": {
+    "desc": "Capteur MAF — Intermittent",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1101": {
+    "desc": "Capteur MAF — Hors plage de tension",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1120": {
+    "desc": "Capteur position papillon — Circuit",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1121": {
+    "desc": "Capteur position papillon — Hors plage",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1125": {
+    "desc": "Actionneur papillon — Circuit",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1130": {
+    "desc": "Adaptation carburant — Limite atteinte",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1150": {
+    "desc": "O2 B2S1 — Plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1195": {
+    "desc": "Capteur O2 B1S1 — Rechauffeur plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1196": {
+    "desc": "Capteur O2 B2S1 — Rechauffeur plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1222": {
+    "desc": "Actionneur papillon — Désaccord position",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1250": {
+    "desc": "Vanne EGR — Plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1316": {
+    "desc": "Claquetis — Limitation active",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1335": {
+    "desc": "Capteur vilebrequin — Pas de signal",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1336": {
+    "desc": "Capteur vilebrequin — Plage",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1340": {
+    "desc": "Désynchronisation vilebrequin/arbre cames",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1345": {
+    "desc": "VICS — Désaccord position",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1349": {
+    "desc": "VVT-i — Plage/performance",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1480": {
+    "desc": "Ventilateur 1 — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1481": {
+    "desc": "Ventilateur 2 — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1507": {
+    "desc": "Ralenti air — Vitesse basse",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1508": {
+    "desc": "Ralenti air — Vitesse haute",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1600": {
+    "desc": "Module PCM — Panne alimentation",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1602": {
+    "desc": "Communication CAN — Panne",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1611": {
+    "desc": "Antivol — Défaut communication",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1700": {
+    "desc": "Boite auto — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "MITSUBISHI": {
+   "P1100": {
+    "desc": "Capteur MAF — Circuit",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1101": {
+    "desc": "Capteur MAF — Plage/performance",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1102": {
+    "desc": "Capteur pression turbo — Circuit court bas",
+    "severity": "critical",
+    "system": "air"
+   },
+   "P1103": {
+    "desc": "Capteur pression turbo — Circuit court haut",
+    "severity": "critical",
+    "system": "air"
+   },
+   "P1104": {
+    "desc": "Pression turbo — Plage/performance",
+    "severity": "critical",
+    "system": "air"
+   },
+   "P1105": {
+    "desc": "Capteur pression atmosphérique — Plage",
+    "severity": "info",
+    "system": "sensors"
+   },
+   "P1120": {
+    "desc": "Capteur position papillon — Circuit court bas",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1121": {
+    "desc": "Capteur position papillon — Plage",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1130": {
+    "desc": "Adaptation trim lambda — Limite atteinte",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1180": {
+    "desc": "Pression carburant — Insuffisante",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1215": {
+    "desc": "Injecteurs — Puissance excessive",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1220": {
+    "desc": "Papillon électronique — Panne",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1225": {
+    "desc": "Papillon électronique — Dérive position",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1250": {
+    "desc": "Vanne EGR — Circuit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1294": {
+    "desc": "Vilebrequin — Perte signal (panne)",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1295": {
+    "desc": "Capteur position arbre cames — Circuit",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1335": {
+    "desc": "Capteur vilebrequin — Pas de signal",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1340": {
+    "desc": "Désynchronisation vilebrequin/arbre cames",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1480": {
+    "desc": "Ventilateur refroidissement — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1500": {
+    "desc": "Alternateur — Circuit",
+    "severity": "warning",
+    "system": "electrical"
+   },
+   "P1507": {
+    "desc": "Ralenti IAC — Vitesse basse",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1508": {
+    "desc": "Ralenti IAC — Vitesse haute",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1600": {
+    "desc": "Module ECU — Panne alimentation",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1602": {
+    "desc": "Communication CAN — Panne",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1611": {
+    "desc": "Antivol — Défaut communication",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1700": {
+    "desc": "Boite auto — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   },
+   "P1750": {
+    "desc": "Embrayage F — Plage/performance",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "SUBARU": {
+   "P1086": {
+    "desc": "Mélange pauvre plage partielle B1",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1088": {
+    "desc": "Mélange pauvre plage complète B1",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1090": {
+    "desc": "Mélange pauvre plage partielle B2",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1092": {
+    "desc": "Mélange pauvre plage complète B2",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1094": {
+    "desc": "Désaccord adaptation carburant B1/B2",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1096": {
+    "desc": "Désaccord adaptation carburant charge",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1100": {
+    "desc": "Capteur MAF — Plage/performance",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1120": {
+    "desc": "Capteur position papillon — Circuit",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1130": {
+    "desc": "Capteur O2 B1 — Plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1131": {
+    "desc": "Capteur O2 B1 — Mélange pauvre",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1132": {
+    "desc": "Capteur O2 B1 — Mélange riche",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1134": {
+    "desc": "Capteur O2 B1 — Réponse insuffisante",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1150": {
+    "desc": "Capteur O2 B2 — Plage/performance",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1152": {
+    "desc": "Capteur O2 B2 — Mélange riche",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1154": {
+    "desc": "Capteur O2 B2 — Réponse insuffisante",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1230": {
+    "desc": "Pompe carburant — Circuit faible",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1234": {
+    "desc": "Pompe carburant — Désactivée",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1245": {
+    "desc": "Vanne purge EGR — Circuit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1250": {
+    "desc": "Vanne EGR — Circuit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1312": {
+    "desc": "Capteur claquetis cylindre 1 — Circuit",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1313": {
+    "desc": "Capteur claquetis cylindre 2 — Circuit",
+    "severity": "warning",
+    "system": "ignition"
+   },
+   "P1335": {
+    "desc": "Capteur vilebrequin — Pas de signal",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1336": {
+    "desc": "Capteur vilebrequin — Plage",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1340": {
+    "desc": "Désynchronisation vilebrequin/arbre cames",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1443": {
+    "desc": "EVAP — Vanne solénoïde circuit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1480": {
+    "desc": "Ventilateur 1 — Circuit court",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1481": {
+    "desc": "Ventilateur 2 — Circuit court",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1507": {
+    "desc": "Ralenti IAC — Vitesse basse",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1508": {
+    "desc": "Ralenti IAC — Vitesse haute",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1600": {
+    "desc": "Module ECU — Panne alimentation",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1611": {
+    "desc": "Antivol — Défaut communication",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1700": {
+    "desc": "Boite auto — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "SUZUKI": {
+   "P1100": {
+    "desc": "Capteur MAF — Hors plage",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1101": {
+    "desc": "Capteur MAF — Plage/performance",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1120": {
+    "desc": "Capteur position papillon — Circuit",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1130": {
+    "desc": "Adaptation carburant — Limite atteinte",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1172": {
+    "desc": "Adaptation trim riche B1",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1180": {
+    "desc": "Pression carburant — Insuffisante",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1215": {
+    "desc": "Injecteurs — Courant excessif",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1220": {
+    "desc": "Papillon électronique — Panne",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1225": {
+    "desc": "Papillon — Dérive position",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1335": {
+    "desc": "Capteur vilebrequin — Pas de signal",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1336": {
+    "desc": "Capteur vilebrequin — Plage",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1340": {
+    "desc": "Désynchronisation vilebrequin/arbre cames",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1480": {
+    "desc": "Ventilateur 1 — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1507": {
+    "desc": "Ralenti air — Vitesse basse",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1508": {
+    "desc": "Ralenti air — Vitesse haute",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1600": {
+    "desc": "Module ECM — Panne alimentation",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1611": {
+    "desc": "Antivol — Défaut communication",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1700": {
+    "desc": "Boite auto — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "LANDROVER": {
+   "P1100": {
+    "desc": "Capteur MAF — Circuit intermittent",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1120": {
+    "desc": "Capteur position papillon — Hors plage",
+    "severity": "warning",
+    "system": "throttle"
+   },
+   "P1125": {
+    "desc": "Actionneur papillon — Défaut",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1130": {
+    "desc": "Adaptation carburant — Limite",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1172": {
+    "desc": "Adaptation trim riche B1",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1173": {
+    "desc": "Adaptation trim riche B2",
+    "severity": "warning",
+    "system": "fuel"
+   },
+   "P1180": {
+    "desc": "Pression carburant — Insuffisante",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1222": {
+    "desc": "Papillon électronique — Différence position",
+    "severity": "critical",
+    "system": "throttle"
+   },
+   "P1250": {
+    "desc": "Vanne EGR — Circuit",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1335": {
+    "desc": "Capteur vilebrequin — Plage",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1340": {
+    "desc": "Désynchronisation vilebrequin/arbre cames",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1480": {
+    "desc": "Ventilateur 1 — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1600": {
+    "desc": "Module ECM — Panne alimentation",
+    "severity": "critical",
+    "system": "ecu"
+   },
+   "P1601": {
+    "desc": "Communication CAN — Panne",
+    "severity": "critical",
+    "system": "network"
+   },
+   "P1611": {
+    "desc": "Antivol — Défaut communication",
+    "severity": "critical",
+    "system": "security"
+   },
+   "P1700": {
+    "desc": "Boite auto — Défaut général",
+    "severity": "warning",
+    "system": "transmission"
+   }
+  },
+  "CHRYSLER": {
+   "P1103": {
+    "desc": "Capteur MAP — Signal trop élevé",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1105": {
+    "desc": "Capteur solénoïde dépression — Circuit",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1192": {
+    "desc": "Capteur temp air admission — Tension trop basse",
+    "severity": "info",
+    "system": "air"
+   },
+   "P1193": {
+    "desc": "Capteur temp air admission — Tension trop haute",
+    "severity": "info",
+    "system": "air"
+   },
+   "P1195": {
+    "desc": "Sonde O2 1/1 — Réponse lente",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1196": {
+    "desc": "Sonde O2 2/1 — Réponse lente",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1197": {
+    "desc": "Sonde O2 1/2 — Réponse lente",
+    "severity": "warning",
+    "system": "emissions"
+   },
+   "P1198": {
+    "desc": "Température radiateur — Trop basse pour régulation",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1281": {
+    "desc": "Moteur — Trop froid trop longtemps",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1282": {
+    "desc": "Relais pompe à carburant — Circuit commande",
+    "severity": "critical",
+    "system": "fuel"
+   },
+   "P1288": {
+    "desc": "Solénoïde tubulure admission courte — Circuit",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1289": {
+    "desc": "Solénoïde tubulure admission longue — Circuit",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1296": {
+    "desc": "Alimentation 5V capteurs — Circuit défaillant",
+    "severity": "critical",
+    "system": "electrical"
+   },
+   "P1297": {
+    "desc": "Pas de changement MAP entre contact et démarrage",
+    "severity": "warning",
+    "system": "air"
+   },
+   "P1388": {
+    "desc": "Relais arrêt automatique (ASD) — Circuit commande",
+    "severity": "critical",
+    "system": "electrical"
+   },
+   "P1391": {
+    "desc": "Perte intermittente CMP ou CKP (arbre à cames/vilebrequin)",
+    "severity": "critical",
+    "system": "engine"
+   },
+   "P1489": {
+    "desc": "Relais ventilateur haute vitesse — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1490": {
+    "desc": "Relais ventilateur basse vitesse — Circuit",
+    "severity": "warning",
+    "system": "cooling"
+   },
+   "P1492": {
+    "desc": "Capteur temp batterie — Tension trop haute",
+    "severity": "info",
+    "system": "electrical"
+   },
+   "P1493": {
+    "desc": "Capteur temp batterie — Tension trop basse",
+    "severity": "info",
+    "system": "electrical"
+   },
+   "P1594": {
+    "desc": "Système de charge batterie — Tension trop haute",
+    "severity": "critical",
+    "system": "electrical"
+   },
+   "P1595": {
+    "desc": "Solénoïde régulateur vitesse — Circuit",
+    "severity": "warning",
+    "system": "engine"
+   },
+   "P1684": {
+    "desc": "Batterie déconnectée dans les 50 derniers démarrages",
+    "severity": "info",
+    "system": "electrical"
+   },
+   "P1687": {
+    "desc": "Pas de communication bus avec Combiné Instruments",
+    "severity": "warning",
+    "system": "network"
+   },
+   "P1698": {
+    "desc": "Pas de message bus de la Boîte de Vitesses (TCM)",
+    "severity": "critical",
+    "system": "network"
+   }
+  }
+ }
+}

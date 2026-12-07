@@ -1,4 +1,5 @@
 #include "vehicle_dtc.h"
+#include "config.h"
 
 // ═══════════════════════════════════════════════════════════════
 //  vehicle_dtc.cpp — Codes P1xxx spécifiques par constructeur
@@ -7,6 +8,7 @@
 //  Autodata, Ross-Tech, iCarsoft documentation
 // ═══════════════════════════════════════════════════════════════
 
+#if DTC_DESCRIPTIONS
 // ─── OPEL / VAUXHALL ─────────────────────────────────────────
 static const MfrDtcRecord OPEL_P1[] = {
   {"P1100","Capteur débit massique MAF — Intermittent","warning","air"},
@@ -1102,6 +1104,13 @@ static void getMfrTable(const String& make,
     table = nullptr; count = 0;
   }
 }
+#else
+// Tables retirées (DTC_DESCRIPTIONS 0) : aucun code constructeur connu du boîtier
+static void getMfrTable(const String&, const MfrDtcRecord*& table, size_t& count) {
+  table = nullptr;
+  count = 0;
+}
+#endif
 
 String getMfrDtcDescription(const String& make, const String& code) {
   const MfrDtcRecord* table = nullptr; size_t count = 0;

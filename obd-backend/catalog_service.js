@@ -58,6 +58,45 @@ const GENERIC_DTC = {
   'U0100': { desc: 'Perte communication bus CAN avec calculateur moteur (ECM/PCM)', severity: 'critical', system: 'Réseau Multiplexé CAN', causes: ['Fusible ECU/CAN grillé', 'Coupure fil CAN-H / CAN-L'], symptoms: ['Non-démarrage', 'Défauts multiples simultanés'], solutions: ['Vérifier fusibles et résistance 60 Ohms broches 6-14 OBD'] }
 };
 
+// Descriptions en français reprises du boîtier (tools/import_box_dtc.js) : 322 codes génériques et
+// 937 codes P1xxx par constructeur. Le boîtier ne les a plus depuis le 2026-12-07 (flash plein).
+const BOX_DTC = (() => {
+  try { return require('./box_dtc_fr.json'); } catch (e) { return { generic: {}, mfr: {} }; }
+})();
+const BOX_SYSTEM_FR = {
+  fuel: 'Alimentation carburant', engine: 'Moteur', air: 'Admission d\x27air', cooling: 'Refroidissement',
+  throttle: 'Papillon / accélérateur', sensors: 'Capteurs', emissions: 'Émissions / dépollution',
+  ignition: 'Allumage', brakes: 'Freinage / ABS', electrical: 'Circuit électrique',
+  network: 'Réseau CAN / Communication', boost: 'Suralimentation', transmission: 'Transmission / boîte',
+  chassis: 'Châssis / ABS / ESP', steering: 'Direction', safety: 'Sécurité / airbags', body: 'Carrosserie',
+  ecu: 'Calculateur', security: 'Antidémarrage / sécurité', hvac: 'Climatisation / chauffage', turbo: 'Turbocompresseur'
+};
+// Même choix de table que le boîtier (vehicle_dtc.cpp, getMfrTable)
+function boxMfrGroup(make) {
+  const m = String(make || '').toLowerCase();
+  const has = (...w) => w.some((x) => m.includes(x));
+  if (has('opel', 'vauxhall')) return 'OPEL';
+  if (has('volkswagen', 'vw', 'audi', 'skoda', 'seat')) return 'VAG';
+  if (has('bmw', 'mini')) return 'BMW';
+  if (has('renault', 'dacia', 'symbol')) return 'RENAULT';
+  if (has('peugeot', 'citro', 'ds ')) return 'PSA';
+  if (has('toyota', 'lexus')) return 'TOYOTA';
+  if (has('ford')) return 'FORD';
+  if (has('fiat', 'alfa', 'lancia', 'abarth')) return 'FIAT';
+  if (has('hyundai', 'kia')) return 'HKG';
+  if (has('honda', 'acura')) return 'HONDA';
+  if (has('nissan', 'infiniti')) return 'NISSAN';
+  if (has('mercedes', 'smart', 'benz')) return 'MERCEDES';
+  if (has('volvo')) return 'VOLVO';
+  if (has('mazda')) return 'MAZDA';
+  if (has('mitsubishi')) return 'MITSUBISHI';
+  if (has('subaru')) return 'SUBARU';
+  if (has('suzuki')) return 'SUZUKI';
+  if (has('land rover', 'landrover', 'jaguar', 'range rover')) return 'LANDROVER';
+  if (has('jeep', 'chrysler', 'dodge', 'ram')) return 'CHRYSLER';
+  return '';
+}
+
 function getAllBrands() {
   return ctx.VEHICLES_CATALOG || [];
 }
@@ -77,6 +116,21 @@ function resolveDtc(code, make) {
 
   if (prefix && SPECIFIC_DTC[prefix + c]) return { code: c, ...SPECIFIC_DTC[prefix + c], source: 'Constructeur' };
   if (GENERIC_DTC[c]) return { code: c, ...GENERIC_DTC[c], source: 'Diagnostic Avancé' };
+
+  // Base française du boîtier : P1xxx du constructeur, puis codes génériques
+  const boxHit = (c.startsWith('P1') && (BOX_DTC.mfr[boxMfrGroup(make)] || {})[c]) || BOX_DTC.generic[c];
+  if (boxHit) {
+    return {
+      code: c,
+      desc: boxHit.desc,
+      severity: ['critical', 'warning', 'info'].includes(boxHit.severity) ? boxHit.severity : 'warning',
+      system: BOX_SYSTEM_FR[boxHit.system] || boxHit.system,
+      causes: [boxHit.desc, 'Défaillance capteur, faisceau ou connectique associée'],
+      symptoms: ['Allumage témoin MIL / alerte tableau de bord'],
+      solutions: ['Vérifier connecteurs et faisceau', 'Tester composant au multimètre', 'Effacer DTC après réparation'],
+      source: 'Base française (boîtier)'
+    };
+  }
 
   const globalDb = ctx.DTC_GLOBAL_DATABASE || {};
   if (globalDb[c]) {

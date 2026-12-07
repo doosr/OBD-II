@@ -75,6 +75,12 @@ static_assert(sizeof(WEB_ADMIN_PASSWORD) - 1 >= 8, "secrets.h : WEB_ADMIN_PASSWO
 #define ECO_GEAR_SPEEDS_6     {15, 30, 45, 60, 75}
 #define ECO_GEAR_SPEEDS_7     {15, 30, 45, 60, 75, 90}
 
+// ── Descriptions des codes défaut dans le boîtier ─────────────
+// 1 = tables de descriptions (codes génériques + P1xxx par constructeur) dans le boîtier.
+// 0 (depuis le 2026-12-07, flash plein) : le serveur et Warsha ont les leurs ; la page locale
+// du boîtier affiche la catégorie du code (moteur, châssis, réseau…).
+#define DTC_DESCRIPTIONS 0
+
 // ── Lecture des défauts ───────────────────────────────────────
 #define DTC_RESCAN_MS   60000UL   // relecture complète des défauts (bloque l'UART jusqu'à 15 s)
 #define OBD_UDS_SCAN    1         // 1 = lire aussi les codes constructeur (UDS 0x19) sur CAN

@@ -446,10 +446,16 @@ render.yaml       déploiement Render
   données fictives.
 - Le nouveau firmware (envoi à Render, décodeur VIN, mode 06, éco-conduite) compile, mais il **reste
   à flasher et à tester sur une voiture**.
-- La mémoire flash de l'ESP32 est pleine à 99,9 % (environ 1,7 Ko libres depuis la lecture du
-  couple et du rapport engagé ; l'indentation des pages locales a été retirée pour gagner 3 Ko).
-  Avant d'ajouter du code, il faudra retirer la table des descriptions de codes du boîtier (le
-  serveur a les siennes).
+- Mémoire flash de l'ESP32 : `firmware.bin` doit tenir dans la partition de l'application
+  (1 966 080 octets). Le « Flash : 99,9 % » de PlatformIO ne compte que le code, pas les en-têtes
+  de l'image. Le 7 décembre 2026, une image trop grosse de 4,9 Ko a été flashée, et le boîtier
+  redémarrait en boucle (`rst:0x3 (SW_RESET)` juste après `entry 0x400805e4`).
+  - Les tables de descriptions des codes défaut ont été retirées du boîtier
+    (`DTC_DESCRIPTIONS 0` dans `config.h`). Il reste environ 67 Ko libres.
+  - Leurs textes en français sont passés au serveur (`box_dtc_fr.json`, créé par
+    `tools/import_box_dtc.js`).
+  - `check_size.py` arrête maintenant la compilation, et donc le téléversement, si l'image ne
+    tient pas.
 - Le rapport engagé, le couple et la puissance n'ont pas encore été essayés sur une voiture. Le
   numéro de rapport du PID A4 reste à vérifier : le brut est gardé dans la trame (`a4_raw`).
 - La lecture des calculateurs utilise les adresses Ford ; elle n'a pas encore été essayée sur une

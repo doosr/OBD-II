@@ -108,6 +108,14 @@ function odometerOrNull(v) {
 }
 
 // ─── Normalisation & Enrichissement d'une trame OBD ────────────────────────────
+// Description envoyée par le boîtier : null si absente ou si ce n'est qu'une catégorie de code
+function boxDescription(desc) {
+  const d = String(desc || '').trim();
+  if (d.length <= 4) return null;
+  if (/^Code (generique|specifique|spécifique|combine|chassis|carrosserie|reseau|inconnu|constructeur)/i.test(d)) return null;
+  return d;
+}
+
 function normalizeObdFrame(rawBody, source = 'esp32') {
   const payload = (rawBody && rawBody.p_data && typeof rawBody.p_data === 'object')
     ? rawBody.p_data
@@ -134,7 +142,9 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     const extra = (typeof item === 'object' && item) ? item : {};
     return {
       ...resolved,
-      desc: (extra.desc && extra.desc.length > 4) ? extra.desc : resolved.desc,
+      // Description du boîtier si c'en est une vraie ; sinon celle du serveur. Depuis le 2026-12-07
+      // le boîtier n'a plus ses tables et n'envoie qu'une catégorie (« Code generique moteur/emissions SAE »)
+      desc: boxDescription(extra.desc) || resolved.desc,
       // Détail envoyé par l'ESP32 : statut, calculateur, origine OBD / UDS
       status: extra.status || 'confirmed',
       ecu: extra.ecu || '',

@@ -1,4 +1,5 @@
 #include "dtc_lookup.h"
+#include "config.h"
 
 // ═══════════════════════════════════════════════════════════════
 //  dtc_lookup.cpp — Base universelle DTC SAE J2012 / ISO 15031-6
@@ -20,6 +21,7 @@ struct DtcRecord {
   const char* system;
 };
 
+#if DTC_DESCRIPTIONS
 // ─── Table principale P0xxx ───────────────────────────────────
 static const DtcRecord P0_TABLE[] = {
   // Carburant et mélange air/carburant
@@ -415,6 +417,10 @@ static const DtcRecord* findDtc(const String& code) {
   }
   return nullptr;
 }
+#else
+// Tables retirées (DTC_DESCRIPTIONS 0) : seulement la catégorie du code
+static const DtcRecord* findDtc(const String&) { return nullptr; }
+#endif
 
 // ─── API publique ─────────────────────────────────────────────
 String getDtcDescription(const String& code) {

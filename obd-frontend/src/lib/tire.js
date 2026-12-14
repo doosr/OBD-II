@@ -106,11 +106,12 @@ export function parseRatios(text) {
   return list.length <= 10 && list.every((r) => Number.isFinite(r) && r >= 0.3 && r <= 8) ? list : null;
 }
 
-export function parseRatio(text) {
+// Un rapport (pont : 1,5 à 8 ; marche arrière : 0,3 à 8) → nombre ; 0 si vide, null si illisible
+export function parseRatio(text, lo = 1.5, hi = 8) {
   const s = String(text || '').trim();
   if (!s) return 0;
   const r = Number(s.replace(',', '.'));
-  return Number.isFinite(r) && r >= 1.5 && r <= 8 ? r : null;
+  return Number.isFinite(r) && r >= lo && r <= hi ? r : null;
 }
 
 // Vitesse (km/h) ↔ régime (tr/min) : V = N × circonférence × 60 / (1000 × rapport total)

@@ -368,7 +368,8 @@ function fuelKey(decodedFuel, dieselFromCar) {
 // Véhicule envoyé au boîtier : sans le pneu ni les rapports de boîte (inutiles au boîtier,
 // trame plus courte)
 function vehicleForBox() {
-  const { tire, gearRatios, finalDrive, ...rest } = store.activeVehicle;
+  const rest = { ...store.activeVehicle };
+  Object.keys(driveProfile.cleanTransmission()).forEach((k) => delete rest[k]);
   return rest;
 }
 
@@ -1178,7 +1179,7 @@ app.post('/api/obd/vehicle', requireAdmin, async (req, res) => {
   )));
   // Pneu et rapports de boîte (page Moteur & Boîte) : mêmes règles
   Object.assign(store.activeVehicle, driveProfile.cleanTransmission(Object.fromEntries(
-    ['tire', 'gearRatios', 'finalDrive'].map(k => [k, b[k] !== undefined ? b[k] : (keepSpecs ? prevVehicle[k] : undefined)])
+    Object.keys(driveProfile.cleanTransmission()).map(k => [k, b[k] !== undefined ? b[k] : (keepSpecs ? prevVehicle[k] : undefined)])
   )));
   // Nouveau test : demandé (case cochée), ou automatique si la voiture a changé (sauf case décochée)
   const newTest = forceNew || (b.newTest !== false && store.autoNewTest !== false && isOtherCar(prevVehicle, store.activeVehicle));
@@ -1296,16 +1297,20 @@ app.get('/api/obd/drive', (req, res) => {
 app.post('/api/obd/vehicle/transmission', requireAdmin, (req, res) => {
   const b = req.body || {};
   const cur = driveProfile.cleanTransmission(store.activeVehicle);
-  const next = driveProfile.cleanTransmission({
-    tire: b.tire !== undefined ? b.tire : cur.tire,
-    gearRatios: b.gearRatios !== undefined ? b.gearRatios : cur.gearRatios,
-    finalDrive: b.finalDrive !== undefined ? b.finalDrive : cur.finalDrive
-  });
+  const next = driveProfile.cleanTransmission(Object.fromEntries(
+    Object.keys(cur).map(k => [k, b[k] !== undefined ? b[k] : cur[k]])
+  ));
   if (Array.isArray(b.gearRatios) && b.gearRatios.length && !next.gearRatios.length) {
     return res.status(400).json({ success: false, error: 'Rapports de boîte invalides : 1 à 10 valeurs entre 0,3 et 8.' });
   }
   if (b.finalDrive && !next.finalDrive) {
     return res.status(400).json({ success: false, error: 'Rapport de pont invalide : entre 1,5 et 8.' });
+  }
+  if (b.finalDrive2 && !next.finalDrive2) {
+    return res.status(400).json({ success: false, error: 'Pont 2 invalide : entre 1,5 et 8, avec le pont 1 renseigné.' });
+  }
+  if (b.reverseRatio && !next.reverseRatio) {
+    return res.status(400).json({ success: false, error: 'Rapport de marche arrière invalide : entre 0,3 et 8.' });
   }
   Object.assign(store.activeVehicle, next);
   saveStore(store);

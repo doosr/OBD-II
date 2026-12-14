@@ -592,7 +592,8 @@ code, .mono {
 .perf-live-value small { font-size: 0.72rem; font-weight: 600; color: var(--text2); }
 .perf-live-sub { font-size: 0.72rem; color: var(--text2); }
 .perf-formula { font-size: 0.76rem; color: var(--text2); margin-bottom: 6px; }
-.tire-form { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(220px, 1.5fr) minmax(80px, 0.5fr) auto; gap: 10px; align-items: end; }
+.tire-form { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(240px, 1.6fr) minmax(110px, 0.6fr); gap: 10px; align-items: end; }
+.tire-form-2 { grid-template-columns: minmax(240px, 1.4fr) repeat(3, minmax(120px, 1fr)) auto; margin-top: 10px; }
 .tire-error { color: var(--orange); font-size: 0.76rem; margin-top: 6px; }
 .tire-wheel { display: grid; grid-template-columns: minmax(240px, 340px) 1fr; gap: 16px; align-items: center; margin: 14px 0 10px; }
 .tire-svg { width: 100%; height: auto; display: block; }
@@ -600,7 +601,7 @@ code, .mono {
 .tire-coords { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; font-size: 0.8rem; }
 .tire-coords dt { color: var(--text3); }
 .tire-coords dd { margin: 0; font-variant-numeric: tabular-nums; }
-@media (max-width: 760px) { .tire-form, .tire-wheel { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .tire-form, .tire-form-2, .tire-wheel { grid-template-columns: 1fr; } }
 .xy-chart { width: 100%; }
 .xy-chart > div:focus-visible { outline: 1px solid var(--cyan); outline-offset: 2px; border-radius: 4px; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.74rem; color: var(--text2); margin-bottom: 4px; }

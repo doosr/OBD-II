@@ -16,7 +16,7 @@ import XYChart, { CHART_COLORS } from './XYChart';
 const ETA = 0.9;   // rendement de transmission supposé (boîte + pont)
 const LIMIT_FILL = 'rgba(255, 82, 82, 0.10)';
 const LIMIT_BORDER = 'rgba(255, 82, 82, 0.55)';
-const EMPTY = { tire: '', gearRatios: [], finalDrive: 0 };
+const EMPTY = { tire: '', gearRatios: [], finalDrive: 0, finalDrive2: 0, finalDriveSplit: 0, reverseRatio: 0 };
 const ratioText = (r) => String(r).replace('.', ',');
 const mm = (x, d = 0) => `${fmt(x, d)} mm`;
 
@@ -26,25 +26,46 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
   const [tireText, setTireText] = useState('');
   const [ratiosText, setRatiosText] = useState('');
   const [fdText, setFdText] = useState('');
+  // Boîte à double embrayage (DCT 7) : deux ponts, le pont 1 jusqu'au rapport « split »,
+  // le pont 2 ensuite et pour la marche arrière. Boîte manuelle / automatique classique : un pont.
+  const [ponts, setPonts] = useState('1');
+  const [fd2Text, setFd2Text] = useState('');
+  const [splitText, setSplitText] = useState('4');
+  const [revText, setRevText] = useState('');
   const [edited, setEdited] = useState(false);
   const [busy, setBusy] = useState(false);
+  const autoBox = profile?.gearbox === 'auto';
 
   // Valeurs enregistrées pour cette voiture (relues quand la voiture change ou après un enregistrement)
   useEffect(() => {
     setTireText(saved.tire || '');
     setRatiosText((saved.gearRatios || []).map(ratioText).join(' '));
     setFdText(saved.finalDrive ? ratioText(saved.finalDrive) : '');
+    // Rien d'enregistré : deux ponts proposés pour une boîte automatique (DCT), un pour une manuelle
+    setPonts(saved.finalDrive2 || (!saved.finalDrive && autoBox) ? '2' : '1');
+    setFd2Text(saved.finalDrive2 ? ratioText(saved.finalDrive2) : '');
+    setSplitText(String(saved.finalDriveSplit || 4));
+    setRevText(saved.reverseRatio ? ratioText(saved.reverseRatio) : '');
     setEdited(false);
-  }, [savedKey]);
+  }, [savedKey, autoBox]);
 
   const edit = (setter) => (e) => { setter(e.target.value); setEdited(true); };
   const tire = parseTire(tireText);
   const ratios = parseRatios(ratiosText);   // [] non renseigné, null illisible
+  const two = ponts === '2';
+  const nG = ratios?.length || (two ? 7 : 6);
+  const split = Math.max(1, Math.min(Number(splitText) || 4, nG - 1));
   const fd = parseRatio(fdText);            // 0 non renseigné, null illisible
+  const fd2 = two ? parseRatio(fd2Text) : 0;
+  const rev = parseRatio(revText, 0.3, 8);
   const errors = [];
   if (tireText.trim() && !tire) errors.push('Pneu : référence illisible (exemple : 205/55 R16 91V).');
   if (ratios === null) errors.push('Rapports de boîte : 1 à 10 nombres entre 0,3 et 8, séparés par des espaces, 1re en premier.');
-  if (fd === null) errors.push('Pont : un nombre entre 1,5 et 8.');
+  if (fd === null) errors.push(`${two ? 'Pont 1' : 'Pont'} : un nombre entre 1,5 et 8.`);
+  if (fd2 === null) errors.push('Pont 2 : un nombre entre 1,5 et 8.');
+  if (two && fd2 > 0 && !fd) errors.push('Renseignez aussi le pont 1.');
+  if (two && ratios?.length === 1) errors.push('Deux ponts : saisissez au moins 2 rapports de boîte.');
+  if (rev === null) errors.push('Marche arrière : un nombre entre 0,3 et 8.');
 
   async function save() {
     if (errors.length) { notify(errors[0], 'error'); return; }
@@ -52,7 +73,14 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
     try {
       const json = await apiFetch('/api/obd/vehicle/transmission', {
         method: 'POST',
-        body: JSON.stringify({ tire: tire ? tire.ref : '', gearRatios: ratios || [], finalDrive: fd || 0 })
+        body: JSON.stringify({
+          tire: tire ? tire.ref : '',
+          gearRatios: ratios || [],
+          finalDrive: fd || 0,
+          finalDrive2: two ? fd2 || 0 : 0,
+          finalDriveSplit: two ? split : 0,
+          reverseRatio: rev || 0
+        })
       });
       onSaved(json.drive);
       notify('Pneu et rapports enregistrés pour cette voiture ✓', 'ok');
@@ -67,22 +95,32 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
   const C = tire?.circumferenceMm || 0;
   const table = profile?.table;
   const learnedOk = Boolean(table?.gears?.length) && ['exact', 'probable'].includes(table.confidence);
-  const makerOk = Boolean(ratios?.length) && fd > 0;
+  const makerOk = Boolean(ratios?.length) && fd > 0 && (!two || fd2 > 0);
+  // Pont de chaque rapport : pont 1 jusqu'au rapport « split », pont 2 ensuite (deux ponts)
+  const pontOf = (gear) => (two && gear > split ? 2 : 1);
+  const fdOfPont = (p) => (p === 2 ? fd2 : fd);
+  const kOf = (total) => total / ((C / 1e6) * 60);
   let gears = [];
   let source = '';
   if (tire && makerOk) {
     source = 'constructeur';
     const comparable = learnedOk && table.gears.length === ratios.length;
     gears = ratios.map((r, i) => {
-      const total = r * fd;
+      const pont = pontOf(i + 1);
+      const total = r * fdOfPont(pont);
       const lg = comparable ? table.gears[i] : null;
-      return { gear: i + 1, box: r, total, k: total / ((C / 1e6) * 60), kMeas: lg?.learned ? lg.k : null, learned: true };
+      return { gear: i + 1, box: r, pont, fdv: fdOfPont(pont), total, k: kOf(total), kMeas: lg?.learned ? lg.k : null, learned: true };
     });
   } else if (tire && learnedOk) {
     source = 'appris';
     gears = table.gears.map((g) => ({ gear: g.gear, total: totalRatioFromK(g.k, C), k: g.k, kMeas: null, learned: g.learned }));
   }
   const compare = gears.some((g) => g.kMeas);
+  // Marche arrière : sur le pont 2 s'il y en a deux (pas de vitesse optimale, hors courbe)
+  const reverse = tire && makerOk && rev > 0
+    ? { box: rev, pont: two ? 2 : 1, fdv: fdOfPont(two ? 2 : 1), total: rev * fdOfPont(two ? 2 : 1) }
+    : null;
+  if (reverse) reverse.k = kOf(reverse.total);
 
   // Zone optimale du moteur
   const spec = profile?.specCurve || null;
@@ -130,22 +168,57 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
           <datalist id="tire-sizes-perf">{TIRE_SIZES.map((t) => <option key={t} value={t} />)}</datalist>
         </div>
         <div>
-          <label className="field-label">Rapports de boîte, 1re → dernière (facultatif)</label>
-          <input className="field-control mono" value={ratiosText} onChange={edit(setRatiosText)} placeholder="3,58 1,93 1,28 0,95 0,76" />
+          <label className="field-label">
+            Rapports de boîte, 1re → {two ? '7e' : '6e'} (facultatif){ratios?.length ? ` · ${ratios.length} rapport${ratios.length > 1 ? 's' : ''}` : ''}
+          </label>
+          <input className="field-control mono" value={ratiosText} onChange={edit(setRatiosText)}
+            placeholder={two ? '3,77 2,27 1,52 1,03 1,10 0,92 0,75' : '3,73 2,05 1,36 1,03 0,82 0,69'} />
         </div>
         <div>
-          <label className="field-label">Pont</label>
-          <input className="field-control mono" inputMode="decimal" value={fdText} onChange={edit(setFdText)} placeholder="4,06" />
+          <label className="field-label">Marche arrière (facultatif)</label>
+          <input className="field-control mono" inputMode="decimal" value={revText} onChange={edit(setRevText)} placeholder="3,99" />
         </div>
-        <button className="action-btn" disabled={busy || !edited || errors.length > 0} onClick={save}>
+      </div>
+
+      <div className="tire-form tire-form-2">
+        <div>
+          <label className="field-label">Type de boîte</label>
+          <select className="field-control" value={ponts} onChange={edit(setPonts)}>
+            <option value="1">Manuelle : 1 pont</option>
+            <option value="2">Automatique DCT : 2 ponts</option>
+          </select>
+        </div>
+        <div>
+          <label className="field-label">{two ? `Pont 1 : rapports 1 à ${split}` : 'Pont'}</label>
+          <input className="field-control mono" inputMode="decimal" value={fdText} onChange={edit(setFdText)} placeholder={two ? '4,77' : '4,06'} />
+        </div>
+        {two && (
+          <>
+            <div>
+              <label className="field-label">Pont 2 : rapports {split + 1} à {nG} et marche arrière</label>
+              <input className="field-control mono" inputMode="decimal" value={fd2Text} onChange={edit(setFd2Text)} placeholder="3,44" />
+            </div>
+            <div>
+              <label className="field-label">Pont 1 jusqu’au rapport</label>
+              <select className="field-control" value={String(split)} onChange={edit(setSplitText)}>
+                {Array.from({ length: nG - 1 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{gearName(n)}</option>)}
+              </select>
+            </div>
+          </>
+        )}
+        <button className="action-btn" style={{ justifySelf: 'start' }} disabled={busy || !edited || errors.length > 0} onClick={save}>
           <Save size={15} /> Enregistrer
         </button>
       </div>
       {errors.map((e) => <div key={e} className="tire-error">{e}</div>)}
-      {Boolean(ratios?.length) && !fd && <div className="tire-error">Ajoutez le rapport de pont pour utiliser ces rapports de boîte.</div>}
+      {Boolean(ratios?.length) && (!fd || (two && !fd2)) && (
+        <div className="tire-error">Ajoutez {two ? 'les deux ponts' : 'le rapport de pont'} pour utiliser ces rapports de boîte.</div>
+      )}
       <div className="drive-dim" style={{ marginTop: 6 }}>
         La référence est écrite sur le flanc du pneu (aussi sur l’étiquette de la portière conducteur). Rapports de boîte et
         de pont : fiche technique constructeur ; sans eux, la démultiplication est déduite des rapports appris en roulant.
+        Boîte à double embrayage 7 rapports : le pont 1 sert aux rapports 1 à 4, le pont 2 aux rapports 5 à 7 et à la marche
+        arrière. Boîte manuelle 6 rapports : un seul pont.
       </div>
 
       {!tire ? null : (
@@ -202,7 +275,8 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
 
           {gears.length ? (
             <TireSpeedChart gears={gears} zone={zone} R={R} tire={tire} source={source} engaged={engaged}
-              speed={speedOk ? speed : null} rpm={hasNum(liveData?.rpm) ? rpm : null} fd={fd} compare={compare} />
+              speed={speedOk ? speed : null} rpm={hasNum(liveData?.rpm) ? rpm : null} two={two && source === 'constructeur'}
+              split={split} reverse={reverse} compare={compare} />
           ) : (
             <div className="drive-dim" style={{ marginTop: 8 }}>
               {profile?.noGears && !makerOk
@@ -217,7 +291,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
 }
 
 // ─── Courbe : vitesse selon le régime dans chaque rapport ──────────────────────
-function TireSpeedChart({ gears, zone, R, tire, source, engaged, speed, rpm, fd, compare }) {
+function TireSpeedChart({ gears, zone, R, tire, source, engaged, speed, rpm, two, split, reverse, compare }) {
   const kMin = Math.min(...gears.map((g) => g.k));
   const yMax = niceMax(Math.min(R / kMin, 300));
   const limit = tire.speedKmh && !tire.speedOver && tire.speedKmh < yMax ? tire.speedKmh : null;
@@ -255,7 +329,11 @@ function TireSpeedChart({ gears, zone, R, tire, source, engaged, speed, rpm, fd,
       <div className="perf-chart-title" style={{ marginTop: 12 }}>Vitesse selon le régime, calculée avec le pneu</div>
       <div className="perf-formula">
         Vitesse (km/h) = régime × {fmt(tire.circumferenceMm / 1000, 3)} m × 60 ÷ (1 000 × démultiplication) · démultiplication
-        {source === 'constructeur' ? ' = rapport de boîte × pont (saisis)' : ' déduite des rapports appris en roulant'}
+        {source !== 'constructeur'
+          ? ' déduite des rapports appris en roulant'
+          : two
+            ? ` = rapport de boîte × pont 1 (rapports 1 à ${split}) ou pont 2 (rapports ${split + 1} à ${gears.length} et marche arrière)`
+            : ' = rapport de boîte × pont (saisis)'}
       </div>
       <XYChart
         ariaLabel="Vitesse selon le régime dans chaque rapport, avec le pneu"
@@ -291,7 +369,7 @@ function TireSpeedChart({ gears, zone, R, tire, source, engaged, speed, rpm, fd,
         <thead>
           <tr>
             <th>Rapport</th>
-            <th>Démultiplication {source === 'constructeur' ? '(boîte × pont)' : '(déduite)'}</th>
+            <th>Démultiplication {source === 'constructeur' ? (two ? '(boîte × pont 1 ou 2)' : '(boîte × pont)') : '(déduite)'}</th>
             <th>Vitesse optimale ({fmt(zone.lo)} → {fmt(zone.hi)} tr/min)</th>
             <th>Vitesse au régime maxi ({fmt(R)} tr/min)</th>
             {compare && <th>Écart vitesse OBD</th>}
@@ -305,13 +383,22 @@ function TireSpeedChart({ gears, zone, R, tire, source, engaged, speed, rpm, fd,
             return (
               <tr key={g.gear} className={engaged?.gear === g.gear ? 'cur' : ''}>
                 <td><strong>{gearName(g.gear)}</strong>{!g.learned && <span className="drive-dim" title="Rapport pas encore vu sur cette voiture : estimé"> ≈</span>}</td>
-                <td>{source === 'constructeur' ? `${ratioText(g.box)} × ${ratioText(fd)} = ${fmt(g.total, 2)}` : fmt(g.total, 2)}</td>
+                <td>{source === 'constructeur' ? `${ratioText(g.box)} × ${ratioText(g.fdv)}${two ? ` (pont ${g.pont})` : ''} = ${fmt(g.total, 2)}` : fmt(g.total, 2)}</td>
                 <td><strong>{fmt(zone.lo / g.k)} → {fmt(zone.hi / g.k)} km/h</strong></td>
                 <td>{fmt(vmax)} km/h{over ? ` ⚠ au-delà du pneu (${fmt(tire.speedKmh)} km/h)` : ''}</td>
                 {compare && <td>{hasNum(gap) ? `${gap > 0 ? '+' : ''}${fmt(gap, 1)} %` : '—'}</td>}
               </tr>
             );
           })}
+          {reverse && (
+            <tr>
+              <td><strong>Marche arrière</strong></td>
+              <td>{`${ratioText(reverse.box)} × ${ratioText(reverse.fdv)}${two ? ' (pont 2)' : ''} = ${fmt(reverse.total, 2)}`}</td>
+              <td className="drive-dim">sans objet</td>
+              <td>{fmt(2000 / reverse.k)} km/h à 2 000 tr/min</td>
+              {compare && <td>—</td>}
+            </tr>
+          )}
         </tbody>
       </table>
       <div className="drive-dim" style={{ marginTop: 6 }}>

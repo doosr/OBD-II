@@ -188,7 +188,10 @@ Onglet **Moteur & Boîte** (`/moteur`) :
   le couple et la puissance du moment. Un tableau des valeurs est disponible.
 - **Pneu, roue et vitesse optimale** : on saisit la référence du pneu (« 205/55 R16 91V ») ici ou
   dans l'onglet Véhicule (le rayon de roulement s'affiche dès la saisie, avec une liste de tailles
-  courantes). En option, on ajoute les rapports de boîte et de pont de la fiche technique. La page donne les dimensions de la
+  courantes). En option, on ajoute les rapports de boîte, de marche arrière et de pont de la fiche
+  technique. Boîte manuelle : un seul pont (6 rapports en général). Boîte automatique à double
+  embrayage (7DCT) : deux ponts, le pont 1 pour les rapports 1 à 4 et le pont 2 pour les rapports 5 à 7
+  et la marche arrière (le rapport du changement de pont se choisit). La page donne les dimensions de la
   roue : largeur, flanc, jante, diamètre, rayon libre, rayon de roulement (3,05 × diamètre ÷ 2π,
   norme ETRTO), tours de roue par km, coordonnées depuis le centre de la roue, charge et vitesse
   maxi du pneu. Elle trace ensuite la vitesse selon le régime dans chaque rapport :

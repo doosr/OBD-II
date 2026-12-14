@@ -582,6 +582,7 @@ code, .mono {
 .perf-table tr.opt td { background: rgba(10, 172, 35, 0.12); }
 .perf-table tr.opt td:first-child { box-shadow: inset 3px 0 0 #0aac23; }
 .perf-table tr.cur td:first-child::after { content: ' ◀ engagé'; color: #338ced; font-size: 0.7rem; font-weight: 600; }
+.perf-table tr.rev td { color: var(--text2); border-top: 1px solid var(--border); }
 .perf-specline { font-size: 0.82rem; margin-bottom: 10px; line-height: 1.5; }
 .perf-chart-title { font-size: 0.76rem; color: var(--text2); font-weight: 600; margin-bottom: 2px; }
 /* Puissance en temps réel, pneu et vitesse optimale */

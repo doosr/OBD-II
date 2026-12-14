@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Gauge, Route, TrendingUp } from 'lucide-react';
 import { apiFetch } from '../api';
 import { hasNum } from '../lib/pids';
+import { parseTire } from '../lib/tire';
 import DriveCard, { gearName } from './DriveCard';
 import XYChart, { CHART_COLORS } from './XYChart';
 import { GEAR_SPEEDS, gearsOf } from './EcoDriveCard';
@@ -81,6 +82,29 @@ function ShiftAdviceCard({ liveData, profile }) {
     verdict = inGear === optimal ? '✓ C’est le bon rapport' : inGear < optimal ? `▲ Montez : vous êtes en ${gearName(inGear)}` : `▼ Rétrogradez : vous êtes en ${gearName(inGear)}`;
   }
 
+  // Marche arrière : pas apprise en roulant (la vitesse OBD ne dit pas si la voiture recule) ;
+  // calculée avec le rapport de marche arrière, son pont (le 2e s'il y en a deux) et le pneu
+  const tr = profile?.transmission;
+  const tireP = parseTire(tr?.tire);
+  const revPont = tr?.finalDrive2 || tr?.finalDrive || 0;
+  const revK = tr?.reverseRatio && revPont && tireP ? (tr.reverseRatio * revPont) / ((tireP.circumferenceMm / 1e6) * 60) : null;
+  const R = profile?.redline || 6000;
+  const reverseRow = (cols) => (
+    <tr className="rev">
+      <td><strong>Marche arrière</strong></td>
+      <td>
+        à l’arrêt complet seulement, puis au pas
+        {cols === 2 && revK && <span className="drive-dim"> · {fmt(1000 / revK, 1)} km/h à 1 000 tr/min, {fmt(R / revK)} km/h au régime maxi</span>}
+      </td>
+      {cols === 4 && (
+        <>
+          <td>{revK ? `démarrage · ${fmt(1000 / revK, 1)} km/h à 1 000 tr/min` : 'démarrage'}</td>
+          <td>{revK ? `${fmt(R / revK)} km/h` : '—'}</td>
+        </>
+      )}
+    </tr>
+  );
+
   const band = profile?.band;
   return (
     <div className="card">
@@ -114,6 +138,7 @@ function ShiftAdviceCard({ liveData, profile }) {
                 </tr>
               );
             })}
+            {reverseRow(4)}
           </tbody>
         </table>
       ) : (
@@ -131,6 +156,7 @@ function ShiftAdviceCard({ liveData, profile }) {
                   </tr>
                 );
               })}
+              {reverseRow(2)}
             </tbody>
           </table>
           <div className="drive-dim" style={{ marginTop: 6 }}>
@@ -145,6 +171,12 @@ function ShiftAdviceCard({ liveData, profile }) {
           Règle : le rapport le plus haut qui garde le moteur au-dessus de {fmt(band.lo)} tr/min
           ({band.source === 'couple' ? 'd’après le régime du couple maxi' : profile?.fuel === 'diesel' ? 'diesel' : 'essence'}). En forte
           accélération ou en côte, restez un rapport plus bas. ≈ : rapport pas encore vu sur cette voiture.
+        </div>
+      )}
+      {!noGears && !revK && (
+        <div className="drive-dim" style={{ marginTop: 4 }}>
+          Marche arrière : sa vitesse s’affiche quand le rapport de marche arrière, le pont et le pneu sont renseignés (carte
+          « Pneu, roue et vitesse optimale » plus bas).
         </div>
       )}
     </div>

@@ -177,7 +177,11 @@ Onglet **Moteur & Boîte** (`/moteur`) :
   ✓ bon rapport). Le tableau donne, pour chaque rapport, sa plage de vitesse conseillée, le régime en
   entrant et au passage du suivant, et la vitesse au régime maxi. Ces valeurs sont calculées avec
   les rapports appris de la voiture : « exact » quand toute la boîte a été apprise. Avant
-  l'apprentissage, le tableau affiche les valeurs générales du boîtier.
+  l'apprentissage, le tableau affiche les valeurs générales du boîtier. La dernière ligne est la
+  marche arrière : à engager à l'arrêt complet seulement. Sa vitesse à 1 000 tr/min et au régime
+  maxi est calculée avec le rapport de marche arrière, son pont (le pont 2 s'il y en a deux) et le
+  pneu, saisis dans la carte « Pneu, roue et vitesse optimale ». Elle ne peut pas être apprise en
+  roulant, car la vitesse OBD ne dit pas si la voiture recule.
 - **Diagramme des vitesses** : le régime selon la vitesse dans chaque rapport, avec la plage
   économique et, en vert, le moment où passer le rapport suivant. Le survol (ou les flèches du
   clavier) donne le régime de chaque rapport à une vitesse.

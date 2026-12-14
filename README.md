@@ -195,15 +195,24 @@ Onglet **Moteur & Boîte** (`/moteur`) :
   roue : largeur, flanc, jante, diamètre, rayon libre, rayon de roulement (3,05 × diamètre ÷ 2π,
   norme ETRTO), tours de roue par km, coordonnées depuis le centre de la roue, charge et vitesse
   maxi du pneu. Elle trace ensuite la vitesse selon le régime dans chaque rapport :
-  V = régime × circonférence × 60 ÷ (1 000 × démultiplication). En vert, la vitesse optimale de
+  V = régime × circonférence × 60 ÷ (1 000 × démultiplication). En vert, la plage d'utilisation de
   chaque rapport : moteur entre le régime de couple maxi et celui de puissance maxi (sinon, la plage
   économique). Sans rapports saisis, la démultiplication est déduite des rapports appris en roulant.
   Avec des rapports saisis et la boîte apprise, la page compare la vitesse OBD à la vitesse calculée
   avec le pneu (écart en %). En direct, elle affiche la rotation de la roue, la démultiplication
-  engagée, l'effort à la roue (rendement de 90 % supposé) et la vitesse optimale du rapport du
-  moment. Celle-ci est calculée d'après régime ÷ vitesse, même avant que les rapports soient appris.
+  engagée, l'effort à la roue (rendement de 90 % supposé), la plage d'utilisation du rapport du
+  moment et son passage optimal. La plage est calculée d'après régime ÷ vitesse, même avant que les
+  rapports soient appris.
   Le pneu et les rapports sont gardés sur le serveur avec le véhicule. Ils ne sont jamais envoyés au
   boîtier ni à Warsha.
+- **Passage optimal des rapports (formules du cours)** : pour chaque passage du rapport i au
+  rapport i+1, avec t = 1 ÷ (rapport de boîte × pont) :
+  V optimale = 2 × π × R roue × t(i+1) × N couple maxi × 60 ÷ 1 000 (km/h) et
+  N optimale = V optimale × 1 000 ÷ (2 × π × R roue × t(i) × 60) (tr/min). Passé à cette vitesse,
+  le moteur retombe au régime de couple maxi dans le rapport suivant. Le tableau détaille le calcul de
+  chaque ligne, et la courbe trace ce passage en orange. N couple maxi vient de la fiche du véhicule
+  (début de la plage) et se modifie sur la page. R roue est le rayon de roulement, ou le rayon libre
+  comme dans le cours.
 - **Puissance en temps réel : couple × régime** : chaque lecture du boîtier est un point (régime,
   couple). Sa puissance (P = C × N ÷ 9 549) se lit sur des courbes d'égale puissance. Les points des
   3 dernières minutes restent affichés, les plus anciens s'estompent. Le couple vient du moteur

@@ -3,7 +3,7 @@ import { CircleDot, Save } from 'lucide-react';
 import { apiFetch } from '../api';
 import { hasNum } from '../lib/pids';
 import { TIRE_SIZES, parseRatio, parseRatios, parseTire, totalRatioFromK } from '../lib/tire';
-import { ECO_BAND_FILL, fmt, niceMax, niceStep, ticks } from '../lib/scale';
+import { ECO_BAND_FILL, fmt, niceMax, niceStep, rpmRange, ticks } from '../lib/scale';
 import { gearName } from './DriveCard';
 import XYChart, { CHART_COLORS } from './XYChart';
 
@@ -11,8 +11,12 @@ import XYChart, { CHART_COLORS } from './XYChart';
 // circonférence de roulement ; avec la démultiplication de chaque rapport (boîte × pont) :
 //   vitesse (km/h) = régime × circonférence (m) × 60 ÷ (1 000 × démultiplication)
 // Démultiplication : rapports constructeur saisis, sinon déduite des rapports appris en roulant.
-// Vitesse optimale d'un rapport : moteur entre le régime de couple maxi et celui de puissance
-// maxi (plage d'utilisation du moteur), sinon dans la plage économique.
+// Plage d'utilisation d'un rapport : moteur entre le régime de couple maxi et celui de puissance
+// maxi, sinon dans la plage économique.
+// Passage optimal du rapport i au rapport i+1 (formules du cours), t = 1 ÷ (boîte × pont) :
+//   V optimale i→i+1 = 2 × π × R roue × t(i+1) × N couple maxi × 60 ÷ 1 000   (km/h, R en m)
+//   N optimale i→i+1 = V optimale × 1 000 ÷ (2 × π × R roue × t(i) × 60)       (tr/min)
+// Passé à cette vitesse, le moteur retombe au régime de couple maxi dans le rapport suivant.
 const ETA = 0.9;   // rendement de transmission supposé (boîte + pont)
 const LIMIT_FILL = 'rgba(255, 82, 82, 0.10)';
 const LIMIT_BORDER = 'rgba(255, 82, 82, 0.55)';
@@ -32,6 +36,13 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
   const [fd2Text, setFd2Text] = useState('');
   const [splitText, setSplitText] = useState('4');
   const [revText, setRevText] = useState('');
+  // Formules du passage optimal : régime de couple maxi (fiche du véhicule, modifiable ici) et
+  // rayon de roue (de roulement, ou libre comme dans le cours) pour tous les calculs de la carte
+  const tqRange = rpmRange(profile?.specs?.torqueRpm);
+  const nCmaxDefault = tqRange ? tqRange[0] : 0;
+  const [nCmaxText, setNCmaxText] = useState('');
+  const [rMode, setRMode] = useState('roulement');
+  useEffect(() => { setNCmaxText(nCmaxDefault ? String(nCmaxDefault) : ''); }, [nCmaxDefault]);
   const [edited, setEdited] = useState(false);
   const [busy, setBusy] = useState(false);
   const autoBox = profile?.gearbox === 'auto';
@@ -92,7 +103,8 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
   }
 
   // ─── Démultiplication de chaque rapport ───
-  const C = tire?.circumferenceMm || 0;
+  const Rmm = tire ? (rMode === 'libre' ? tire.radiusMm : tire.rollingRadiusMm) : 0;
+  const C = 2 * Math.PI * Rmm;   // mm parcourus en un tour de roue
   const table = profile?.table;
   const learnedOk = Boolean(table?.gears?.length) && ['exact', 'probable'].includes(table.confidence);
   const makerOk = Boolean(ratios?.length) && fd > 0 && (!two || fd2 > 0);
@@ -122,13 +134,26 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
     : null;
   if (reverse) reverse.k = kOf(reverse.total);
 
-  // Zone optimale du moteur
+  // Plage d'utilisation du moteur
   const spec = profile?.specCurve || null;
   const band = profile?.band || { lo: 1500, hi: 2500 };
   const zone = spec
     ? { lo: spec.torqueRpm[0], hi: Math.max(spec.powerRpm[0], spec.torqueRpm[0] + 300), spec: true }
     : { lo: band.lo, hi: band.hi, spec: false };
   const R = profile?.redline || 6000;
+
+  // Passage optimal de chaque rapport au suivant (formules du cours)
+  const nCmax = Number(nCmaxText) >= 500 && Number(nCmaxText) <= 9000 ? Number(nCmaxText) : null;
+  const Rm = Rmm / 1000;
+  const shifts = nCmax && Rm && gears.length >= 2
+    ? gears.slice(0, -1).map((g, i) => {
+      const next = gears[i + 1];
+      const tI = 1 / g.total, tN = 1 / next.total;
+      const v = (2 * Math.PI * Rm * tN * nCmax * 60) / 1000;
+      const n = (v * 1000) / (2 * Math.PI * Rm * tI * 60);
+      return { from: g.gear, to: next.gear, tI, tN, v, n, learned: g.learned && next.learned };
+    })
+    : [];
 
   // ─── Maintenant ───
   const speed = Number(liveData?.speed), rpm = Number(liveData?.rpm);
@@ -145,11 +170,13 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
   // Rapports pas encore connus : vitesse optimale du rapport du moment, d'après régime ÷ vitesse.
   // Seulement embrayé en roulant : régime ≥ 1 100 tr/min et démultiplication plausible (2 à 20)
   const liveK = !engaged && totalNow && rpm >= 1100 && totalNow >= 2 && totalNow <= 20 ? rpm / speed : null;
-  const optNow = engaged ? { k: engaged.k, title: `Vitesse optimale en ${gearName(engaged.gear)}` }
-    : liveK ? { k: liveK, title: 'Vitesse optimale, rapport du moment' } : null;
+  const optNow = engaged ? { k: engaged.k, title: `Plage d’utilisation en ${gearName(engaged.gear)}` }
+    : liveK ? { k: liveK, title: 'Plage d’utilisation, rapport du moment' } : null;
+  const shiftNow = engaged ? shifts.find((s) => s.from === engaged.gear) || null : null;
+  const lastGear = engaged && gears.length && engaged.gear === gears[gears.length - 1].gear;
   const tq = liveData?.drive?.torque_nm;
   const wheelTorque = hasNum(tq) && tq > 0 && totalNow ? tq * totalNow * ETA : null;
-  const force = wheelTorque !== null ? wheelTorque / (tire.rollingRadiusMm / 1000) : null;
+  const force = wheelTorque !== null ? wheelTorque / Rm : null;
 
   return (
     <div className="card">
@@ -241,6 +268,14 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
             </dl>
           </div>
 
+          <div className="tire-rmode">
+            <label className="field-label" htmlFor="tire-rmode">Rayon de roue pour les calculs (R roue)</label>
+            <select id="tire-rmode" className="field-control" value={rMode} onChange={(e) => setRMode(e.target.value)}>
+              <option value="roulement">Rayon de roulement : {mm(tire.rollingRadiusMm, 1)} (pneu chargé, plus juste)</option>
+              <option value="libre">Rayon libre : {mm(tire.radiusMm, 1)} (jante ÷ 2 + flanc, comme dans le cours)</option>
+            </select>
+          </div>
+
           <div className="perf-live">
             <div className="perf-live-tile">
               <div className="perf-live-label">Rotation de la roue</div>
@@ -262,26 +297,41 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
               </div>
             </div>
             <div className="perf-live-tile">
-              <div className="perf-live-label">{optNow ? optNow.title : 'Vitesse optimale'}</div>
+              <div className="perf-live-label">{optNow ? optNow.title : 'Plage d’utilisation'}</div>
               <div className="perf-live-value">{optNow ? <>{fmt(zone.lo / optNow.k)}–{fmt(zone.hi / optNow.k)} <small>km/h</small></> : '—'}</div>
               <div className="perf-live-sub">
                 {!optNow
                   ? 'en roulant, embrayé'
-                  : speed < zone.lo / optNow.k ? '▼ régime trop bas : rétrogradez' : speed > zone.hi / optNow.k ? '▲ régime trop haut : passez le rapport suivant' : '✓ dans la zone optimale'}
+                  : speed < zone.lo / optNow.k ? '▼ régime trop bas : rétrogradez' : speed > zone.hi / optNow.k ? '▲ régime trop haut : passez le rapport suivant' : '✓ dans la plage'}
                 {optNow && ` · moteur ${fmt(zone.lo)}–${fmt(zone.hi)} tr/min`}
+              </div>
+            </div>
+            <div className="perf-live-tile">
+              <div className="perf-live-label">
+                {shiftNow ? `Passage optimal ${gearName(shiftNow.from)} → ${gearName(shiftNow.to)}` : 'Passage optimal'}
+              </div>
+              <div className="perf-live-value">{shiftNow ? <>{fmt(shiftNow.v)} <small>km/h</small></> : '—'}</div>
+              <div className="perf-live-sub">
+                {shiftNow
+                  ? <>V optimale, à N = {fmt(shiftNow.n)} tr/min · {speed >= shiftNow.v ? `▲ passez la ${gearName(shiftNow.to)}` : `restez en ${gearName(shiftNow.from)}`}</>
+                  : lastGear ? 'dernier rapport' : !nCmax ? 'régime de couple maxi à renseigner' : 'rapport engagé reconnu, en roulant'}
               </div>
             </div>
           </div>
 
           {gears.length ? (
-            <TireSpeedChart gears={gears} zone={zone} R={R} tire={tire} source={source} engaged={engaged}
-              speed={speedOk ? speed : null} rpm={hasNum(liveData?.rpm) ? rpm : null} two={two && source === 'constructeur'}
-              split={split} reverse={reverse} compare={compare} />
+            <>
+              <TireSpeedChart gears={gears} zone={zone} R={R} tire={tire} circ={C} source={source} engaged={engaged}
+                speed={speedOk ? speed : null} rpm={hasNum(liveData?.rpm) ? rpm : null} two={two && source === 'constructeur'}
+                split={split} reverse={reverse} compare={compare} shifts={shifts} nCmax={nCmax} />
+              <ShiftFormulas shifts={shifts} Rm={Rm} rMode={rMode} nCmax={nCmax} nCmaxText={nCmaxText}
+                setNCmaxText={setNCmaxText} nCmaxDefault={nCmaxDefault} R={R} engaged={engaged} source={source} />
+            </>
           ) : (
             <div className="drive-dim" style={{ marginTop: 8 }}>
               {profile?.noGears && !makerOk
                 ? 'Courbe de vitesse : cette voiture n’a pas de rapports à apprendre ; saisissez son rapport de réduction (rapports : 1, pont : réduction).'
-                : 'En roulant, la vitesse optimale du rapport du moment s’affiche ci-dessus (régime ÷ vitesse et rayon du pneu). Pour la courbe de chaque rapport : saisissez les rapports de boîte et de pont (fiche technique), ou roulez quelques secondes à allure stable dans chaque rapport pour que la boîte soit apprise.'}
+                : 'En roulant, la plage d’utilisation du rapport du moment s’affiche ci-dessus (régime ÷ vitesse et rayon du pneu). Pour la courbe de chaque rapport et les V et N optimales de passage : saisissez les rapports de boîte et de pont (fiche technique), ou roulez quelques secondes à allure stable dans chaque rapport pour que la boîte soit apprise.'}
             </div>
           )}
         </>
@@ -291,15 +341,23 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
 }
 
 // ─── Courbe : vitesse selon le régime dans chaque rapport ──────────────────────
-function TireSpeedChart({ gears, zone, R, tire, source, engaged, speed, rpm, two, split, reverse, compare }) {
+function TireSpeedChart({ gears, zone, R, tire, circ, source, engaged, speed, rpm, two, split, reverse, compare, shifts, nCmax }) {
   const kMin = Math.min(...gears.map((g) => g.k));
   const yMax = niceMax(Math.min(R / kMin, 300));
   const limit = tire.speedKmh && !tire.speedOver && tire.speedKmh < yMax ? tire.speedKmh : null;
 
+  // Passage optimal : on monte dans le rapport i jusqu'à N optimale (V optimale), puis le régime
+  // retombe au couple maxi dans le rapport i+1, à la même vitesse
+  const path = [];
+  if (shifts.length) {
+    path.push({ x: nCmax, y: nCmax / gears[0].k });
+    shifts.forEach((s) => { path.push({ x: s.n, y: s.v }); path.push({ x: nCmax, y: s.v }); });
+  }
+
   const series = [
     { id: 'legend-gear', label: 'Rapport engagé', color: CHART_COLORS.blue, points: [] },
     { id: 'legend-other', label: source === 'appris' ? 'Autres rapports (pointillés : pas encore vus)' : 'Autres rapports', color: CHART_COLORS.ink2, points: [] },
-    { id: 'legend-opt', label: `Vitesse optimale (${zone.spec ? 'couple maxi → puissance maxi' : 'plage économique'})`, color: CHART_COLORS.green, points: [] },
+    { id: 'legend-opt', label: `Plage d’utilisation (${zone.spec ? 'couple maxi → puissance maxi' : 'plage économique'})`, color: CHART_COLORS.green, points: [] },
     ...gears.map((g) => {
       const cur = engaged?.gear === g.gear;
       const xEnd = Math.min(R, yMax * g.k);
@@ -319,16 +377,19 @@ function TireSpeedChart({ gears, zone, R, tire, source, engaged, speed, rpm, two
       label: '',
       legend: false,
       color: CHART_COLORS.green,
-      width: 4,
+      width: 3,
       points: [{ x: zone.lo, y: zone.lo / g.k }, { x: zone.hi, y: zone.hi / g.k }]
     }))
   ];
+  if (path.length) {
+    series.push({ id: 'shift', label: `Passage optimal (V et N optimales, couple maxi à ${fmt(nCmax)} tr/min)`, color: CHART_COLORS.orange, width: 2.25, dots: true, dotRadius: 3, points: path });
+  }
 
   return (
     <>
       <div className="perf-chart-title" style={{ marginTop: 12 }}>Vitesse selon le régime, calculée avec le pneu</div>
       <div className="perf-formula">
-        Vitesse (km/h) = régime × {fmt(tire.circumferenceMm / 1000, 3)} m × 60 ÷ (1 000 × démultiplication) · démultiplication
+        Vitesse (km/h) = régime × {fmt(circ / 1000, 3)} m (2 × π × R roue) × 60 ÷ (1 000 × démultiplication) · démultiplication
         {source !== 'constructeur'
           ? ' déduite des rapports appris en roulant'
           : two
@@ -348,13 +409,13 @@ function TireSpeedChart({ gears, zone, R, tire, source, engaged, speed, rpm, two
         yLabel="vitesse (km/h)"
         xStep={100}
         series={series}
-        xBands={[{ from: zone.lo, to: zone.hi, color: ECO_BAND_FILL, label: `Zone optimale ${fmt(zone.lo)}–${fmt(zone.hi)} tr/min` }]}
+        xBands={[{ from: zone.lo, to: zone.hi, color: ECO_BAND_FILL, label: `Plage d’utilisation ${fmt(zone.lo)}–${fmt(zone.hi)} tr/min` }]}
         yBands={limit ? [{ from: limit, to: yMax, color: LIMIT_FILL, border: LIMIT_BORDER, label: `Au-delà de la vitesse maxi du pneu (${fmt(limit)} km/h)` }] : []}
         markers={hasNum(speed) && hasNum(rpm) && speed > 0 && rpm > 0 ? [{ x: rpm, y: speed, color: CHART_COLORS.blue, label: 'maintenant' }] : []}
         tooltip={(x) => {
           const inZone = x >= zone.lo && x <= zone.hi;
           return {
-            title: `${fmt(Math.round(x / 50) * 50)} tr/min moteur${inZone ? ' · zone optimale' : ''}`,
+            title: `${fmt(Math.round(x / 50) * 50)} tr/min moteur${inZone ? ' · plage d’utilisation' : ''}`,
             rows: gears.map((g) => ({
               label: `${gearName(g.gear)}${engaged?.gear === g.gear ? ' (engagé)' : ''}`,
               value: `${fmt(x / g.k)} km/h · roue ${fmt(x / g.total)} tr/min`,
@@ -370,7 +431,7 @@ function TireSpeedChart({ gears, zone, R, tire, source, engaged, speed, rpm, two
           <tr>
             <th>Rapport</th>
             <th>Démultiplication {source === 'constructeur' ? (two ? '(boîte × pont 1 ou 2)' : '(boîte × pont)') : '(déduite)'}</th>
-            <th>Vitesse optimale ({fmt(zone.lo)} → {fmt(zone.hi)} tr/min)</th>
+            <th>Plage d’utilisation ({fmt(zone.lo)} → {fmt(zone.hi)} tr/min)</th>
             <th>Vitesse au régime maxi ({fmt(R)} tr/min)</th>
             {compare && <th>Écart vitesse OBD</th>}
           </tr>
@@ -403,9 +464,67 @@ function TireSpeedChart({ gears, zone, R, tire, source, engaged, speed, rpm, two
       </table>
       <div className="drive-dim" style={{ marginTop: 6 }}>
         {zone.spec
-          ? 'Vitesse optimale : moteur entre le régime de couple maxi (économique, bonnes reprises) et celui de puissance maxi (performances). '
-          : 'Vitesse optimale : moteur dans la plage économique ; renseignez le couple et la puissance maxi (onglet Véhicule) pour la zone couple maxi → puissance maxi. '}
+          ? 'Plage d’utilisation : moteur entre le régime de couple maxi (économique, bonnes reprises) et celui de puissance maxi (performances). '
+          : 'Plage d’utilisation : moteur dans la plage économique ; renseignez le couple et la puissance maxi (onglet Véhicule) pour la zone couple maxi → puissance maxi. '}
         {compare && 'Écart vitesse OBD : vitesse lue par la voiture comparée à celle calculée avec ce pneu et ces rapports. Quelques % : usure, pression, arrondi. Plus de 5 % : pneu d’une autre taille que celui d’origine, ou rapports saisis à vérifier.'}
+      </div>
+    </>
+  );
+}
+
+// ─── Passage optimal des rapports : formules du cours ──────────────────────────
+function ShiftFormulas({ shifts, Rm, rMode, nCmax, nCmaxText, setNCmaxText, nCmaxDefault, R, engaged, source }) {
+  const t4 = (x) => fmt(x, 4);
+  const r = fmt(Rm, 4);
+  return (
+    <>
+      <div className="perf-chart-title" style={{ marginTop: 16 }}>Passage optimal des rapports : V et N optimales</div>
+      <div className="formula-box">
+        <div>V<sub>optimale i→i+1</sub> = 2 × π × R<sub>roue</sub> × t<sub>i+1</sub> × N<sub>couple maxi</sub> × 60 ÷ 1 000</div>
+        <div>N<sub>optimale i→i+1</sub> = V<sub>optimale i→i+1</sub> × 1 000 ÷ (2 × π × R<sub>roue</sub> × t<sub>i</sub> × 60)</div>
+        <div className="drive-dim">
+          t<sub>i</sub> = 1 ÷ (rapport de boîte × pont) = tours de roue pour un tour moteur dans le rapport i · R<sub>roue</sub> = {r} m
+          ({rMode === 'libre' ? 'rayon libre' : 'rayon de roulement'}) · V en km/h, N en tr/min
+        </div>
+      </div>
+      <div className="shift-param">
+        <label className="field-label" htmlFor="ncmax">N couple maxi (tr/min)</label>
+        <input id="ncmax" className="field-control mono" inputMode="numeric" value={nCmaxText} onChange={(e) => setNCmaxText(e.target.value)}
+          placeholder="1750" style={{ maxWidth: 130 }} />
+        <span className="drive-dim">
+          {nCmaxDefault ? `fiche du véhicule : ${fmt(nCmaxDefault)} tr/min (début de la plage de couple maxi)` : 'régime du couple maxi : onglet Véhicule, ou saisi ici'}
+        </span>
+      </div>
+      {!nCmax ? (
+        <div className="drive-dim">Saisissez le régime de couple maxi pour calculer la V et la N optimales de chaque passage.</div>
+      ) : (
+        <table className="perf-table">
+          <thead>
+            <tr><th>Passage</th><th>t<sub>i</sub></th><th>t<sub>i+1</sub></th><th>V optimale</th><th>N optimale (dans le rapport i)</th></tr>
+          </thead>
+          <tbody>
+            {shifts.map((s) => (
+              <tr key={s.from} className={engaged?.gear === s.from ? 'cur' : ''}>
+                <td><strong>{gearName(s.from)} → {gearName(s.to)}</strong>{!s.learned && <span className="drive-dim" title="Rapport pas encore vu sur cette voiture : estimé"> ≈</span>}</td>
+                <td className="mono">{t4(s.tI)}</td>
+                <td className="mono">{t4(s.tN)}</td>
+                <td>
+                  <strong>{fmt(s.v, 1)} km/h</strong>
+                  <div className="formula-calc">2 × π × {r} × {t4(s.tN)} × {fmt(nCmax)} × 60 ÷ 1 000</div>
+                </td>
+                <td>
+                  <strong>{fmt(s.n)} tr/min</strong>{s.n > R ? ' ⚠ au-delà du régime maxi' : ''}
+                  <div className="formula-calc">{fmt(s.v, 1)} × 1 000 ÷ (2 × π × {r} × {t4(s.tI)} × 60)</div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className="drive-dim" style={{ marginTop: 6 }}>
+        Passer du rapport i au rapport i+1 à la V optimale, moteur à la N optimale : après le passage, le régime retombe au couple
+        maxi{nCmax ? ` (${fmt(nCmax)} tr/min)` : ''} et la voiture garde sa meilleure reprise. En orange sur la courbe ci-dessus.
+        {source === 'appris' ? ' Démultiplications déduites des rapports appris en roulant (≈ : rapport pas encore vu).' : ''}
       </div>
     </>
   );

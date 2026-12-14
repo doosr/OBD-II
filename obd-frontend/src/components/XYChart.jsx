@@ -4,7 +4,8 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 // Un seul axe Y par graphique (deux grandeurs = deux graphiques). Couleurs des courbes :
 // palette validée sur le fond sombre (bleu #338ced, orange #e76624, vert #0aac23).
 //  series  : [{ id, label, color, width, dash, points: [{x, y}], endLabel, dots, legend }]
-//  xBands  : zones verticales [{ from, to, color, label }] ; yBands : zones horizontales
+//            line: false = points seuls (nuage) ; dotRadius ; point.o = opacité du point (0-1)
+//  xBands  : zones verticales [{ from, to, color, label, border }] ; yBands : zones horizontales
 //  markers : [{ x, y, color, label }]
 //  hoverX / onHoverX : position du curseur, partageable entre graphiques
 //  tooltip(x) → { title, rows: [{ label, value, color, dash }] }
@@ -41,8 +42,15 @@ function endLabels(series, sx, sy, top) {
   return out;
 }
 
-export function LegendSwatch({ color, dash, band }) {
-  if (band) return <span className="chart-swatch-band" style={{ background: color }} />;
+export function LegendSwatch({ color, dash, band, dot, border }) {
+  if (band) return <span className="chart-swatch-band" style={border ? { background: color, borderColor: border } : { background: color }} />;
+  if (dot) {
+    return (
+      <svg width="20" height="10" aria-hidden="true" style={{ flex: 'none' }}>
+        <circle cx="10" cy="5" r="4" fill={color} />
+      </svg>
+    );
+  }
   return (
     <svg width="20" height="8" aria-hidden="true" style={{ flex: 'none' }}>
       <line x1="1" y1="4" x2="19" y2="4" stroke={color} strokeWidth="2" strokeDasharray={dash || undefined} strokeLinecap="round" />
@@ -114,10 +122,10 @@ export default function XYChart({
       {(legendSeries.length >= 2 || legendBands.length > 0) && (
         <div className="chart-legend">
           {legendSeries.map((s) => (
-            <span key={s.id}><LegendSwatch color={s.color} dash={s.dash} /> {s.label}</span>
+            <span key={s.id}><LegendSwatch color={s.color} dash={s.dash} dot={s.line === false} /> {s.label}</span>
           ))}
           {legendBands.map((b) => (
-            <span key={b.label}><LegendSwatch color={b.color} band /> {b.label}</span>
+            <span key={b.label}><LegendSwatch color={b.color} band border={b.border} /> {b.label}</span>
           ))}
         </div>
       )}
@@ -161,12 +169,13 @@ export default function XYChart({
             </clipPath>
           </defs>
           <g clipPath={`url(#clip-${ariaLabel.replace(/\W/g, '')})`}>
-            {series.map((s) => (
+            {series.filter((s) => s.line !== false).map((s) => (
               <path key={s.id} d={pathOf(s.points)} fill="none" stroke={s.color} strokeWidth={s.width || 2}
                 strokeDasharray={s.dash || undefined} strokeLinejoin="round" strokeLinecap="round" />
             ))}
             {series.filter((s) => s.dots).map((s) => s.points.map((p, i) => (
-              <circle key={`${s.id}-d${i}`} cx={sx(p.x)} cy={sy(p.y)} r="4" fill={s.color} stroke="var(--bg2)" strokeWidth="2" />
+              <circle key={`${s.id}-d${i}`} cx={sx(p.x)} cy={sy(p.y)} r={s.dotRadius || 4} fill={s.color}
+                fillOpacity={p.o ?? 1} stroke="var(--bg2)" strokeWidth={s.dotRadius && s.dotRadius < 4 ? 1 : 2} />
             )))}
           </g>
           {/* Étiquettes directes, encre du texte (pas la couleur de la courbe) */}
@@ -196,7 +205,7 @@ export default function XYChart({
             <div className="chart-tooltip-title">{tip.title}</div>
             {tip.rows.map((r) => (
               <div key={r.label} className="chart-tooltip-row">
-                {r.color ? <LegendSwatch color={r.color} dash={r.dash} /> : <span style={{ width: 20 }} />}
+                {r.color ? <LegendSwatch color={r.color} dash={r.dash} dot={r.dot} /> : <span style={{ width: 20 }} />}
                 <span>{r.label}</span>
                 <strong>{r.value}</strong>
               </div>

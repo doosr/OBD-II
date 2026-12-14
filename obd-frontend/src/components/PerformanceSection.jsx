@@ -5,45 +5,17 @@ import { hasNum } from '../lib/pids';
 import DriveCard, { gearName } from './DriveCard';
 import XYChart, { CHART_COLORS } from './XYChart';
 import { GEAR_SPEEDS, gearsOf } from './EcoDriveCard';
+import PowerMapCard from './PowerMapCard';
+import TireSpeedCard from './TireSpeedCard';
+import { ECO_BAND_FILL, fmt, interp, nearest, niceMax, niceStep, ticks } from '../lib/scale';
 
 // Moteur & boîte : quel rapport mettre (tableau des vitesses), diagramme des vitesses
-// (régime selon la vitesse dans chaque rapport) et courbe caractéristique du moteur
-// (couple et puissance selon le régime). Données : GET /api/obd/drive (drive_profile.js).
+// (régime selon la vitesse dans chaque rapport), pneu et vitesse optimale, courbe
+// caractéristique du moteur (couple et puissance selon le régime) et puissance en temps réel
+// (nuage couple × régime). Données : GET /api/obd/drive (drive_profile.js).
 const KW_PER_CH = 0.7355;
-const ECO_BAND_FILL = 'rgba(10, 172, 35, 0.11)';
-const fmt = (x, d = 0) => (hasNum(x) ? Number(x).toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d }) : '—');
 
-function niceStep(range, target = 5) {
-  const raw = range / target;
-  const pow = 10 ** Math.floor(Math.log10(raw));
-  const n = raw / pow;
-  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * pow;
-}
-function ticks(from, to, step) {
-  const out = [];
-  for (let v = Math.ceil(from / step) * step; v <= to + 1e-9; v += step) out.push(Math.round(v * 1000) / 1000);
-  return out;
-}
-function niceMax(v) {
-  const step = niceStep(v, 5);
-  return Math.ceil(v / step) * step;
-}
-// Valeur interpolée d'une courbe [{rpm, key}] au régime n
-function interp(points, n, key) {
-  if (!points?.length || n < points[0].rpm || n > points[points.length - 1].rpm) return null;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1], b = points[i];
-    if (n <= b.rpm) return a[key] + (b[key] - a[key]) * ((n - a.rpm) / (b.rpm - a.rpm || 1));
-  }
-  return null;
-}
-function nearest(points, n, key, maxGap = 200) {
-  let best = null;
-  for (const p of points || []) if (Math.abs(p.rpm - n) <= maxGap && (!best || Math.abs(p.rpm - n) < Math.abs(best.rpm - n))) best = p;
-  return best ? best[key] : null;
-}
-
-export default function PerformanceSection({ liveData, notify }) {
+export default function PerformanceSection({ liveData, streamData, notify }) {
   const [profile, setProfile] = useState(null);
   const [engineHover, setEngineHover] = useState(null);
   const d = liveData?.drive || null;
@@ -64,7 +36,9 @@ export default function PerformanceSection({ liveData, notify }) {
       <ShiftAdviceCard liveData={liveData} profile={profile} />
       <DriveCard liveData={liveData} notify={notify} />
       <GearDiagramCard liveData={liveData} profile={profile} />
+      <TireSpeedCard liveData={liveData} profile={profile} notify={notify} onSaved={(p) => p && setProfile(p)} />
       <EngineCurveCard liveData={liveData} profile={profile} hover={engineHover} setHover={setEngineHover} />
+      <PowerMapCard liveData={liveData} streamData={streamData} profile={profile} />
     </div>
   );
 }

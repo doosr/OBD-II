@@ -21,6 +21,10 @@ const DEFAULT_STORE = {
     powerRpm: '',
     torqueNm: 0,
     torqueRpm: '',
+    // Pneu (« 205/55 R16 91V ») et rapports de boîte / pont constructeur : page Moteur & Boîte
+    tire: '',
+    gearRatios: [],
+    finalDrive: 0,
     vin: ''
   },
   // 'auto' = VIN lu par le boîtier au branchement ; 'manual' = VIN saisi dans l'application

@@ -365,13 +365,20 @@ function fuelKey(decodedFuel, dieselFromCar) {
   return 'gasoline';
 }
 
+// Véhicule envoyé au boîtier : sans le pneu ni les rapports de boîte (inutiles au boîtier,
+// trame plus courte)
+function vehicleForBox() {
+  const { tire, gearRatios, finalDrive, ...rest } = store.activeVehicle;
+  return rest;
+}
+
 // Une seule commande SET_VEHICLE en attente : la plus récente
 function queueVehicleForBox() {
   const others = store.pendingCommands.filter(c => c.action !== 'SET_VEHICLE');
   store.pendingCommands.splice(0, store.pendingCommands.length, ...others, {
     id: Date.now(),
     action: 'SET_VEHICLE',
-    payload: store.activeVehicle,
+    payload: vehicleForBox(),
     createdAt: new Date().toISOString()
   });
 }
@@ -433,6 +440,8 @@ async function vehicleFromVin(vin, frame = {}) {
       ...driveProfile.cleanSpecs(keepManual
         ? { powerKw: prev.powerKw || driveProfile.powerKwFromText(v.power), powerRpm: prev.powerRpm, torqueNm: prev.torqueNm, torqueRpm: prev.torqueRpm }
         : { powerKw: driveProfile.powerKwFromText(v.power) }),
+      // Pneu et rapports saisis : gardés pour la même voiture (saisie sans VIN, ou même VIN)
+      ...driveProfile.cleanTransmission(keepManual || String(prev.vin || '').toUpperCase() === vin ? prev : {}),
       vin
     }
   };
@@ -707,7 +716,9 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     frp: frame.frp,
     oil_temp: frame.oil_temp,
     fuel_level: frame.fuel_level,
-    amb_temp: frame.amb_temp
+    amb_temp: frame.amb_temp,
+    // Couple calculé par le moteur (PID 62 × 63) : nuage couple × régime de la page Moteur & Boîte
+    tq_nm: frame.drive?.torque_nm ?? null
   });
   if (telemetryStream.length > MAX_STREAM_POINTS) {
     telemetryStream.shift();
@@ -1165,6 +1176,10 @@ app.post('/api/obd/vehicle', requireAdmin, async (req, res) => {
   Object.assign(store.activeVehicle, driveProfile.cleanSpecs(Object.fromEntries(
     ['powerKw', 'powerRpm', 'torqueNm', 'torqueRpm'].map(k => [k, b[k] !== undefined ? b[k] : (keepSpecs ? prevVehicle[k] : '')])
   )));
+  // Pneu et rapports de boîte (page Moteur & Boîte) : mêmes règles
+  Object.assign(store.activeVehicle, driveProfile.cleanTransmission(Object.fromEntries(
+    ['tire', 'gearRatios', 'finalDrive'].map(k => [k, b[k] !== undefined ? b[k] : (keepSpecs ? prevVehicle[k] : undefined)])
+  )));
   // Nouveau test : demandé (case cochée), ou automatique si la voiture a changé (sauf case décochée)
   const newTest = forceNew || (b.newTest !== false && store.autoNewTest !== false && isOtherCar(prevVehicle, store.activeVehicle));
   if (newTest) startNewTest('changement de véhicule', prevVehicle);
@@ -1179,7 +1194,7 @@ app.post('/api/obd/vehicle', requireAdmin, async (req, res) => {
       await fetch(`${bridgeState.espUrl.replace(/\/+$/, '')}/set_vehicle`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(store.activeVehicle),
+        body: JSON.stringify(vehicleForBox()),
         signal: AbortSignal.timeout(2500)
       });
     } catch (e) {}
@@ -1274,6 +1289,28 @@ app.get('/api/obd/modules', (req, res) => {
 // 4 quater. Conduite : rapports appris, rapport optimal, puissance et couple de la voiture active
 app.get('/api/obd/drive', (req, res) => {
   res.json({ success: true, data: driveProfile.profileView(store) });
+});
+
+// Pneu et rapports de boîte / pont de la voiture active (page Moteur & Boîte). Gardés sur le
+// serveur seulement : pas de commande au boîtier, pas de nouveau test.
+app.post('/api/obd/vehicle/transmission', requireAdmin, (req, res) => {
+  const b = req.body || {};
+  const cur = driveProfile.cleanTransmission(store.activeVehicle);
+  const next = driveProfile.cleanTransmission({
+    tire: b.tire !== undefined ? b.tire : cur.tire,
+    gearRatios: b.gearRatios !== undefined ? b.gearRatios : cur.gearRatios,
+    finalDrive: b.finalDrive !== undefined ? b.finalDrive : cur.finalDrive
+  });
+  if (Array.isArray(b.gearRatios) && b.gearRatios.length && !next.gearRatios.length) {
+    return res.status(400).json({ success: false, error: 'Rapports de boîte invalides : 1 à 10 valeurs entre 0,3 et 8.' });
+  }
+  if (b.finalDrive && !next.finalDrive) {
+    return res.status(400).json({ success: false, error: 'Rapport de pont invalide : entre 1,5 et 8.' });
+  }
+  Object.assign(store.activeVehicle, next);
+  saveStore(store);
+  broadcastWs({ type: 'vehicle_updated', vehicle: vehicleView() });
+  res.json({ success: true, data: vehicleView(), drive: driveProfile.profileView(store) });
 });
 
 // Réapprendre la boîte (rapports) ; all = true : aussi les pics de couple / puissance mesurés

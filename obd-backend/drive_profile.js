@@ -73,6 +73,25 @@ function cleanSpecs(b = {}) {
   };
 }
 
+// Pneu et transmission (saisis sur la page Moteur & Boîte) :
+//  tire       : référence du flanc (« 205/55 R16 91V »), décodée par l'application ;
+//               ici seulement nettoyée (caractères d'une référence, 40 au plus)
+//  gearRatios : rapports de boîte constructeur, 1re en premier (0,3 à 8 chacun, 10 au plus) ;
+//               une valeur hors plage et la liste entière est refusée (numérotation fausse sinon)
+//  finalDrive : rapport de pont (1,5 à 8), 0 = non renseigné
+// Gardés sur le serveur avec le véhicule ; jamais envoyés au boîtier ni à Warsha.
+function cleanTransmission(b = {}) {
+  const tire = String(b.tire ?? '').toUpperCase().replace(/[^0-9A-Z/.,() -]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const list = Array.isArray(b.gearRatios) ? b.gearRatios.map(num) : [];
+  const ok = list.length >= 1 && list.length <= 10 && list.every((r) => r >= 0.3 && r <= 8);
+  const fd = num(b.finalDrive);
+  return {
+    tire,
+    gearRatios: ok ? list.map((r) => Math.round(r * 1000) / 1000) : [],
+    finalDrive: fd >= 1.5 && fd <= 8 ? Math.round(fd * 1000) / 1000 : 0
+  };
+}
+
 // Puissance du décodage VIN : « 120 ch / 88 kW », « 150 ch » → kW (0 si absente)
 function powerKwFromText(text) {
   const t = String(text || '');
@@ -500,6 +519,7 @@ function profileView(store, vehicle = store.activeVehicle || {}) {
     measuredCurve,
     shifts: noGears ? [] : shiftTable(table, band, redline),
     specs,
+    transmission: cleanTransmission(vehicle),
     catalogPower: catalogPower(vehicle.engine) || catalogPower(vehicle.model),
     band,
     table,
@@ -531,6 +551,7 @@ module.exports = {
   profileView,
   resetProfile,
   cleanSpecs,
+  cleanTransmission,
   powerKwFromText,
   catalogPower,
   rpmBand,

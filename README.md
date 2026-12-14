@@ -186,6 +186,24 @@ Onglet **Moteur & Boîte** (`/moteur`) :
   saisis ; entre ces points, sa forme est une approximation. La courbe mesurée sur la voiture
   (PID 62 × 63) garde le couple le plus haut par tranche de 250 tr/min. Le point « maintenant » est
   le couple et la puissance du moment. Un tableau des valeurs est disponible.
+- **Pneu, roue et vitesse optimale** : on saisit la référence du pneu (« 205/55 R16 91V ») et, en
+  option, les rapports de boîte et de pont de la fiche technique. La page donne les dimensions de la
+  roue : largeur, flanc, jante, diamètre, rayon libre, rayon de roulement (3,05 × diamètre ÷ 2π,
+  norme ETRTO), tours de roue par km, coordonnées depuis le centre de la roue, charge et vitesse
+  maxi du pneu. Elle trace ensuite la vitesse selon le régime dans chaque rapport :
+  V = régime × circonférence × 60 ÷ (1 000 × démultiplication). En vert, la vitesse optimale de
+  chaque rapport : moteur entre le régime de couple maxi et celui de puissance maxi (sinon, la plage
+  économique). Sans rapports saisis, la démultiplication est déduite des rapports appris en roulant.
+  Avec des rapports saisis et la boîte apprise, la page compare la vitesse OBD à la vitesse calculée
+  avec le pneu (écart en %). En direct, elle affiche la rotation de la roue, la démultiplication
+  engagée et l'effort à la roue (rendement de 90 % supposé).
+  Le pneu et les rapports sont gardés sur le serveur avec le véhicule. Ils ne sont jamais envoyés au
+  boîtier ni à Warsha.
+- **Puissance en temps réel : couple × régime** : chaque lecture du boîtier est un point (régime,
+  couple). Sa puissance (P = C × N ÷ 9 549) se lit sur des courbes d'égale puissance. Les points des
+  3 dernières minutes restent affichés, les plus anciens s'estompent. Le couple vient du moteur
+  (PID 62 × 63). Si la voiture ne le donne pas, il est estimé : charge moteur (PID 04) × couple maxi
+  constructeur à ce régime (marqué « Couple estimé »). Un tableau donne les derniers points.
 
 ### Envois
 - **Warsha** : un envoi par seconde, seulement moteur tournant (voir le contrat plus bas).
@@ -256,7 +274,7 @@ serveur et l'application, utilisable sur téléphone comme sur PC.
 | Onglet | Contenu |
 |---|---|
 | Vue d'ensemble | état de la voiture, **kilométrage**, **diagnostic IA**, **autotests mode 06**, éco-conduite, **rapport engagé / optimal, couple, puissance**, score de santé |
-| Moteur & Boîte | **quel rapport mettre** (vitesses de chaque rapport), **diagramme des vitesses**, **courbe caractéristique du moteur** (couple et puissance selon le régime) |
+| Moteur & Boîte | **quel rapport mettre** (vitesses de chaque rapport), **diagramme des vitesses**, **courbe caractéristique du moteur** (couple et puissance selon le régime), **pneu, roue et vitesse optimale**, **puissance en temps réel** (couple × régime) |
 | Capteurs Live / Graphiques PID | jauges et courbes des valeurs en direct |
 | Codes Défauts | défauts de chaque calculateur, statut, description, « Rescanner » |
 | Moniteurs OBD | moniteurs de préparation (ratés, catalyseur, sondes, EGR, EVAP…), **calculateurs du véhicule** (ABS, airbags, BCM… : répond, défauts, référence), bouton « Lire les calculateurs » |

@@ -168,7 +168,7 @@ export default function App() {
 
           {section === 'gauges' && <GaugesSection liveData={liveData} />}
 
-          {section === 'performance' && <PerformanceSection liveData={liveData} notify={notify} />}
+          {section === 'performance' && <PerformanceSection liveData={liveData} streamData={streamData} notify={notify} />}
 
           {section === 'charts' && (
             <ChartsSection streamData={streamData} activeVehicle={activeVehicle} notify={notify} />

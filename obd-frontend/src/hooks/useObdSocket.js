@@ -10,6 +10,8 @@ function toStreamPoint(d) {
   PID_KEYS.forEach((k) => {
     if (d[k] !== undefined && d[k] !== null) pt[k] = Number(d[k]);
   });
+  // Couple calculé par le moteur (PID 62 × 63) : nuage couple × régime de la page Moteur & Boîte
+  if (d.drive?.torque_nm !== undefined && d.drive?.torque_nm !== null) pt.tq_nm = Number(d.drive.torque_nm);
   return pt;
 }
 

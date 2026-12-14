@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CircleDot, Save } from 'lucide-react';
 import { apiFetch } from '../api';
 import { hasNum } from '../lib/pids';
-import { parseRatio, parseRatios, parseTire, totalRatioFromK } from '../lib/tire';
+import { TIRE_SIZES, parseRatio, parseRatios, parseTire, totalRatioFromK } from '../lib/tire';
 import { ECO_BAND_FILL, fmt, niceMax, niceStep, ticks } from '../lib/scale';
 import { gearName } from './DriveCard';
 import XYChart, { CHART_COLORS } from './XYChart';
@@ -104,6 +104,11 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
       if (d <= Math.log(1.08) && (!engaged || d < engaged.d)) engaged = { ...g, d };
     }
   }
+  // Rapports pas encore connus : vitesse optimale du rapport du moment, d'après régime ÷ vitesse.
+  // Seulement embrayé en roulant : régime ≥ 1 100 tr/min et démultiplication plausible (2 à 20)
+  const liveK = !engaged && totalNow && rpm >= 1100 && totalNow >= 2 && totalNow <= 20 ? rpm / speed : null;
+  const optNow = engaged ? { k: engaged.k, title: `Vitesse optimale en ${gearName(engaged.gear)}` }
+    : liveK ? { k: liveK, title: 'Vitesse optimale, rapport du moment' } : null;
   const tq = liveData?.drive?.torque_nm;
   const wheelTorque = hasNum(tq) && tq > 0 && totalNow ? tq * totalNow * ETA : null;
   const force = wheelTorque !== null ? wheelTorque / (tire.rollingRadiusMm / 1000) : null;
@@ -121,7 +126,8 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
         <div>
           <label className="field-label">Référence du pneu (flanc)</label>
           <input className="field-control mono" value={tireText} onChange={edit(setTireText)} placeholder="205/55 R16 91V" maxLength={40}
-            onKeyDown={(e) => e.key === 'Enter' && save()} />
+            list="tire-sizes-perf" onKeyDown={(e) => e.key === 'Enter' && save()} />
+          <datalist id="tire-sizes-perf">{TIRE_SIZES.map((t) => <option key={t} value={t} />)}</datalist>
         </div>
         <div>
           <label className="field-label">Rapports de boîte, 1re → dernière (facultatif)</label>
@@ -182,15 +188,16 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
                   : hasNum(tq) ? 'en roulant, en accélération' : 'couple moteur non lu (PID 62 / 63)'}
               </div>
             </div>
-            {engaged && (
-              <div className="perf-live-tile">
-                <div className="perf-live-label">Vitesse optimale en {gearName(engaged.gear)}</div>
-                <div className="perf-live-value">{fmt(zone.lo / engaged.k)}–{fmt(zone.hi / engaged.k)} <small>km/h</small></div>
-                <div className="perf-live-sub">
-                  {speed < zone.lo / engaged.k ? '▼ en dessous : rétrogradez ou accélérez' : speed > zone.hi / engaged.k ? '▲ au-dessus : passez le rapport suivant' : '✓ dans la zone optimale'}
-                </div>
+            <div className="perf-live-tile">
+              <div className="perf-live-label">{optNow ? optNow.title : 'Vitesse optimale'}</div>
+              <div className="perf-live-value">{optNow ? <>{fmt(zone.lo / optNow.k)}–{fmt(zone.hi / optNow.k)} <small>km/h</small></> : '—'}</div>
+              <div className="perf-live-sub">
+                {!optNow
+                  ? 'en roulant, embrayé'
+                  : speed < zone.lo / optNow.k ? '▼ régime trop bas : rétrogradez' : speed > zone.hi / optNow.k ? '▲ régime trop haut : passez le rapport suivant' : '✓ dans la zone optimale'}
+                {optNow && ` · moteur ${fmt(zone.lo)}–${fmt(zone.hi)} tr/min`}
               </div>
-            )}
+            </div>
           </div>
 
           {gears.length ? (
@@ -200,7 +207,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
             <div className="drive-dim" style={{ marginTop: 8 }}>
               {profile?.noGears && !makerOk
                 ? 'Courbe de vitesse : cette voiture n’a pas de rapports à apprendre ; saisissez son rapport de réduction (rapports : 1, pont : réduction).'
-                : 'Courbe de vitesse optimale : saisissez les rapports de boîte et de pont (fiche technique), ou roulez quelques secondes à allure stable dans chaque rapport pour que la boîte soit apprise.'}
+                : 'En roulant, la vitesse optimale du rapport du moment s’affiche ci-dessus (régime ÷ vitesse et rayon du pneu). Pour la courbe de chaque rapport : saisissez les rapports de boîte et de pont (fiche technique), ou roulez quelques secondes à allure stable dans chaque rapport pour que la boîte soit apprise.'}
             </div>
           )}
         </>

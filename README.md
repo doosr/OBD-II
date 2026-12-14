@@ -186,8 +186,9 @@ Onglet **Moteur & Boîte** (`/moteur`) :
   saisis ; entre ces points, sa forme est une approximation. La courbe mesurée sur la voiture
   (PID 62 × 63) garde le couple le plus haut par tranche de 250 tr/min. Le point « maintenant » est
   le couple et la puissance du moment. Un tableau des valeurs est disponible.
-- **Pneu, roue et vitesse optimale** : on saisit la référence du pneu (« 205/55 R16 91V ») et, en
-  option, les rapports de boîte et de pont de la fiche technique. La page donne les dimensions de la
+- **Pneu, roue et vitesse optimale** : on saisit la référence du pneu (« 205/55 R16 91V ») ici ou
+  dans l'onglet Véhicule (le rayon de roulement s'affiche dès la saisie, avec une liste de tailles
+  courantes). En option, on ajoute les rapports de boîte et de pont de la fiche technique. La page donne les dimensions de la
   roue : largeur, flanc, jante, diamètre, rayon libre, rayon de roulement (3,05 × diamètre ÷ 2π,
   norme ETRTO), tours de roue par km, coordonnées depuis le centre de la roue, charge et vitesse
   maxi du pneu. Elle trace ensuite la vitesse selon le régime dans chaque rapport :
@@ -196,7 +197,8 @@ Onglet **Moteur & Boîte** (`/moteur`) :
   économique). Sans rapports saisis, la démultiplication est déduite des rapports appris en roulant.
   Avec des rapports saisis et la boîte apprise, la page compare la vitesse OBD à la vitesse calculée
   avec le pneu (écart en %). En direct, elle affiche la rotation de la roue, la démultiplication
-  engagée et l'effort à la roue (rendement de 90 % supposé).
+  engagée, l'effort à la roue (rendement de 90 % supposé) et la vitesse optimale du rapport du
+  moment. Celle-ci est calculée d'après régime ÷ vitesse, même avant que les rapports soient appris.
   Le pneu et les rapports sont gardés sur le serveur avec le véhicule. Ils ne sont jamais envoyés au
   boîtier ni à Warsha.
 - **Puissance en temps réel : couple × régime** : chaque lecture du boîtier est un point (régime,

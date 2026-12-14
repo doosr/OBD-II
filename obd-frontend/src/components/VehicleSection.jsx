@@ -3,6 +3,7 @@ import { Check, FileText, Save, UserRound } from 'lucide-react';
 import { apiFetch } from '../api';
 import { getClient, saveClient, useClients } from '../lib/clients';
 import { fmtKm, hasNum } from '../lib/pids';
+import { TIRE_SIZES, parseTire } from '../lib/tire';
 
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
 
@@ -42,6 +43,8 @@ export default function VehicleSection({
   const [powerRpm, setPowerRpm] = useState('');
   const [torqueNm, setTorqueNm] = useState('');
   const [torqueRpm, setTorqueRpm] = useState('');
+  // Pneu (référence du flanc) : rayon de roulement et vitesse optimale (page Moteur & Boîte)
+  const [tire, setTire] = useState('');
   const [specsEdited, setSpecsEdited] = useState(false);
   const [vinInput, setVinInput] = useState('');
   const [vinBusy, setVinBusy] = useState(false);
@@ -62,6 +65,7 @@ export default function VehicleSection({
     setPowerRpm(activeVehicle.powerRpm || '');
     setTorqueNm(Number(activeVehicle.torqueNm) ? String(activeVehicle.torqueNm) : '');
     setTorqueRpm(activeVehicle.torqueRpm || '');
+    setTire(activeVehicle.tire || '');
     setSpecsEdited(false);
   }, [activeVehicle]);
 
@@ -163,11 +167,18 @@ export default function VehicleSection({
       powerKw: powerUnit === 'ch' ? Math.round(p * 0.7355 * 10) / 10 : p,
       powerRpm: powerRpm.trim(),
       torqueNm: Number(torqueNm) || 0,
-      torqueRpm: torqueRpm.trim()
+      torqueRpm: torqueRpm.trim(),
+      tire: parsedTire ? parsedTire.ref : ''
     };
   }
 
+  const parsedTire = parseTire(tire);
+
   async function handleSave() {
+    if (tire.trim() && !parsedTire) {
+      notify('Pneu : référence illisible (exemple : 205/55 R16 91V)', 'error');
+      return;
+    }
     try {
       const json = await apiFetch('/api/obd/vehicle', {
         method: 'POST',
@@ -428,6 +439,17 @@ export default function VehicleSection({
         <div>
           <label className="field-label">à (tr/min) — ex. 1750-2500</label>
           <input className="field-control" value={torqueRpm} onChange={editSpec(setTorqueRpm)} placeholder="1750-2500" />
+        </div>
+
+        <div>
+          <label className="field-label">Pneu (référence du flanc)</label>
+          <input className="field-control mono" list="tire-sizes-vehicle" maxLength={40} value={tire} onChange={editSpec(setTire)} placeholder="205/55 R16 91V" />
+          <datalist id="tire-sizes-vehicle">{TIRE_SIZES.map((t) => <option key={t} value={t} />)}</datalist>
+          <div style={{ fontSize: '0.74rem', marginTop: 4, color: tire.trim() && !parsedTire ? 'var(--orange)' : 'var(--text3)' }}>
+            {parsedTire
+              ? <>Rayon de roulement <strong>{Math.round(parsedTire.rollingRadiusMm)} mm</strong> · Ø {Math.round(parsedTire.diameterMm)} mm · {Math.round(parsedTire.revPerKm)} tours de roue/km</>
+              : tire.trim() ? 'Référence illisible : exemple 205/55 R16 91V' : 'Sur le flanc du pneu ou l’étiquette de la portière'}
+          </div>
         </div>
       </div>
 

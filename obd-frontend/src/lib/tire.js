@@ -8,6 +8,14 @@ const INCH = 25.4;
 // le pneu s'écrase sous la charge, la roue avance un peu moins qu'un tour de son diamètre libre.
 export const ROLLING_FACTOR = 3.05;
 
+// Tailles courantes (voitures et SUV) : suggestions des champs de saisie, toute autre référence est acceptée
+export const TIRE_SIZES = [
+  '155/70 R13', '165/65 R14', '165/70 R14', '175/65 R14', '175/70 R13', '175/65 R15', '185/60 R15', '185/65 R15',
+  '195/55 R16', '195/60 R15', '195/65 R15', '205/55 R16', '205/60 R16', '215/55 R17', '215/60 R16', '215/60 R17',
+  '215/65 R16', '225/45 R17', '225/50 R17', '225/55 R18', '225/55 R19', '225/60 R18', '225/65 R17', '235/55 R18',
+  '235/60 R18', '245/45 R18', '255/55 R18', '265/65 R17', '265/70 R16'
+];
+
 // Indice de charge → charge maxi par pneu (kg)
 const LOAD_KG = [
   250, 257, 265, 272, 280, 290, 300, 307, 315, 325, 335, 345, 355, 365, 375, 387, 400, 412, 425, 437, // 60-79

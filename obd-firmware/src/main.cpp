@@ -186,6 +186,8 @@ static void onObdLost() {
   state.engineRunning = false;
   state.ecuCount = 0;
   state.live = LiveData();
+  state.allPids.clear();   // plus de valeurs anciennes envoyées pour la page « Tous les PID »
+  state.pidsSup = "";
   lastObdRetry = millis();
   dtcChanged = true;
 }
@@ -274,6 +276,8 @@ static void onObdConnected() {
 
   state.ecuCount = scanner.discoverEcus();
   reader.detectSupportedPids();
+  reader.listAllPids(state.allPids);   // page « Tous les PID » : lus en boucle ensuite
+  state.pidsSup = reader.supportedHex();
   eco.resetCar();
   state.ecoShift = 0;
   state.ecoGear = 0;
@@ -578,6 +582,10 @@ static void runIdleRead() {
       Serial.printf("[VIN] Nouvel essai %u/%u\n", (unsigned)vinTries, (unsigned)VIN_TRIES);
       if (reader.readVIN(state.ecuVin)) applyEcuVin();
     }
+    // Tous les PID annoncés : contact mis, plus de temps (une lecture toutes les 2 s)
+    for (int k = 0; k < 6 && millis() - start < 2 * SLOW_BUDGET_MS; k++) {
+      if (!reader.readAllNext(state.allPids)) break;
+    }
     readReverseSignal();   // contact mis : levier en marche arrière, feux de recul allumés
     logAllValues("contact");
   }
@@ -650,6 +658,10 @@ static void runFastCycle() {
       if (spent >= SLOW_BUDGET_MS && (slowReads > 0 || spent >= LIVE_REFRESH_MS)) break;
       reader.readSlowNext(state.live);
       slowReads++;
+    }
+    // Tous les PID annoncés (page « Tous les PID ») : 3 au plus, dans le temps qui reste
+    for (int k = 0; k < 3 && millis() - start < SLOW_BUDGET_MS; k++) {
+      if (!reader.readAllNext(state.allPids)) break;
     }
   }
   webServer.broadcastState(state);

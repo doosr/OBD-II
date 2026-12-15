@@ -236,6 +236,112 @@ void OBDReader::readGear(LiveData& d) {
     d.gearA4 = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | b[3];
 }
 
+// ─── Tous les PID annoncés (page « Tous les PID ») ───────────
+// Octets d'une réponse « 41 PID … » (en-têtes OFF), tous : trame simple sur une ligne, ou trame
+// longue CAN (« 00A » puis « 0: … », « 1: … »). Première réponse seulement ; -1 si absente.
+static int pidAllBytes(const String& raw, uint8_t pid, uint8_t* out, int maxN) {
+  uint8_t buf[64];
+  int n = 0, total = -1;
+  bool multi = false;
+  int pos = 0;
+  const int L = raw.length();
+  while (pos < L) {
+    int end = raw.indexOf('\n', pos);
+    if (end < 0) end = L;
+    String line = raw.substring(pos, end);
+    pos = end + 1;
+    line.trim();
+    if (!line.length()) continue;
+    if (line.length() == 3 && isxdigit(line[0]) && isxdigit(line[1]) && isxdigit(line[2])) {
+      total = strtol(line.c_str(), nullptr, 16);   // trame longue : nombre d'octets
+      n = 0;
+      multi = true;
+      continue;
+    }
+    const int colon = line.indexOf(':');
+    const bool cont = colon > 0 && colon <= 2;     // « 0: », « 1: »… suite de la trame longue
+    if (multi && !cont) multi = false;
+    if (!multi) n = 0;
+    int i = cont ? colon + 1 : 0;
+    const int LL = line.length();
+    while (i < LL && n < 64) {
+      while (i < LL && line[i] == ' ') i++;
+      const int st = i;
+      while (i < LL && line[i] != ' ') i++;
+      if (i - st == 2 && isxdigit(line[st]) && isxdigit(line[st + 1]))
+        buf[n++] = (uint8_t)strtol(line.substring(st, i).c_str(), nullptr, 16);
+    }
+    if (multi && total > 0 && n < total) continue;   // trame longue pas finie
+    if (multi && total > 0) n = min(n, total);
+    if (n >= 2 && buf[0] == 0x41 && buf[1] == pid) {
+      const int k = min(n - 2, maxN);
+      memcpy(out, buf + 2, k);
+      return k;
+    }
+    multi = false;
+    total = -1;
+    n = 0;
+  }
+  return -1;
+}
+
+// PID annoncés, sauf pages de la liste (20, 40…) et PID déjà lus par les groupes rapide et lent
+// (le backend les reprend de la trame) et A4 (lu à chaque cycle)
+void OBDReader::listAllPids(std::vector<RawPid>& out) {
+  out.clear();
+  _allNext = 0;
+  if (!_pidsKnown) return;   // liste inconnue : on n'interroge pas les 192 PID un par un
+  static const uint8_t kSkip[] = {0x0C, 0x0D, 0x11, 0x04, 0x10, 0x62, 0x05, 0x0B, 0x0E, 0x06, 0x07,
+                                  0x14, 0x2F, 0x5C, 0x46, 0x23, 0x22, 0xA6, 0x63, 0xA4};
+  for (int p = 1; p <= kPidMax; p++) {
+    if ((p & 0x1F) == 0 || !isSupported(p)) continue;
+    bool skip = false;
+    for (uint8_t s : kSkip) skip = skip || s == p;
+    if (skip) continue;
+    RawPid r;
+    r.pid = (uint8_t)p;
+    out.push_back(r);
+  }
+  Serial.printf("[PID] Boucle « tous les PID » : %u PID en plus des groupes rapide et lent\n", (unsigned)out.size());
+}
+
+bool OBDReader::readAllNext(std::vector<RawPid>& list) {
+  for (size_t tries = 0; tries < list.size(); tries++) {
+    RawPid& p = list[_allNext % list.size()];
+    _allNext = (_allNext + 1) % list.size();
+    if (p.miss >= MISS_LIMIT) continue;
+    char cmd[6];
+    snprintf(cmd, sizeof(cmd), "01%02X", p.pid);
+    uint8_t b[sizeof(p.d)];
+    const int n = pidAllBytes(_elm.readPID(cmd, 700), p.pid, b, sizeof(b));
+    if (n > 0) {
+      p.len = (uint8_t)n;
+      memcpy(p.d, b, n);
+      p.seq++;
+      p.miss = 0;
+    } else if (++p.miss >= MISS_LIMIT) {
+      p.len = 0;   // ne répond plus : plus envoyé
+    }
+    return true;
+  }
+  return false;
+}
+
+String OBDReader::supportedHex() const {
+  if (!_pidsKnown) return "";
+  String s;
+  char h[3];
+  for (int byte = 0; byte < kPidMax / 8; byte++) {
+    uint8_t v = 0;
+    for (int bit = 0; bit < 8; bit++) {
+      if (isSupported(byte * 8 + bit + 1)) v |= 0x80 >> bit;
+    }
+    snprintf(h, sizeof(h), "%02X", v);
+    s += h;
+  }
+  return s;
+}
+
 float OBDReader::readRpm() {
   uint8_t b[2];
   if (_pid(0x0C, b, 2)) return ((b[0] * 256) + b[1]) / 4.0f;

@@ -1282,6 +1282,28 @@ String OBDWebServer::_buildJson() {
   // Signal de marche arrière : requête réglée par le backend, état et réponse brute (backend seulement)
   j += "\"rsig\":\"" + _state.revSig + "\",";
   if (l.revSt) j += "\"rs_st\":" + String(l.revSt) + ",\"rs\":\"" + l.revData + "\",";
+  // Tous les PID annoncés, bruts : « PID:octets:n° de lecture », décodés par le backend (page
+  // « Tous les PID »). PID annoncés en bitmap. Jamais envoyés à Warsha.
+  if (!_state.allPids.empty()) {
+    j += "\"pids\":\"";
+    char h[4];
+    bool first = true;
+    for (const auto& p : _state.allPids) {
+      if (!p.len) continue;
+      if (!first) j += ',';
+      first = false;
+      snprintf(h, sizeof(h), "%02X:", p.pid);
+      j += h;
+      for (int i = 0; i < p.len; i++) {
+        snprintf(h, sizeof(h), "%02X", p.d[i]);
+        j += h;
+      }
+      snprintf(h, sizeof(h), ":%02X", p.seq);
+      j += h;
+    }
+    j += "\",";
+  }
+  if (_state.pidsSup.length()) j += "\"pids_sup\":\"" + _state.pidsSup + "\",";
   j += "\"ff_rpm\":"    + jsonNum(f.rpm)             + ",";
   j += "\"ff_spd\":"    + jsonNum(f.speed)           + ",";
   j += "\"ff_tmp\":"    + jsonNum(f.temp)            + ",";

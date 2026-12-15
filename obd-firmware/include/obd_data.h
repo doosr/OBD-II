@@ -140,6 +140,15 @@ struct ClearTarget {
   uint8_t  nrc = 0;          // motif du refus (0x31 : code seul non effaçable, 0x22 : conditions…)
 };
 
+// Un PID de la boucle « tous les PID » : dernière réponse brute (octets après 41 PID)
+struct RawPid {
+  uint8_t pid  = 0;
+  uint8_t len  = 0;    // 0 = pas encore lu
+  uint8_t seq  = 0;    // +1 à chaque lecture réussie : le backend sait si la valeur est nouvelle
+  uint8_t miss = 0;    // échecs de suite ; 3 = plus demandé jusqu'à la prochaine connexion
+  uint8_t d[16] = {0};
+};
+
 struct OBDState {
   LiveData      live;
   FreezeFrame   freeze;
@@ -180,4 +189,7 @@ struct OBDState {
   String        revSig;
   uint32_t      revTx = 0;                     // en-tête CAN du calculateur
   std::vector<uint8_t> revReq;                 // requête de lecture (services 01, 1A, 21, 22)
+  // Tous les PID annoncés (page « Tous les PID ») : lus en boucle, envoyés bruts au backend seulement
+  std::vector<RawPid> allPids;
+  String        pidsSup;                       // PID annoncés (OBDReader::supportedHex), vide = inconnus
 };

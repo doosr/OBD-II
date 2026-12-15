@@ -338,6 +338,31 @@ static bool clearDtcs(String& message) {
 }
 
 #if ENABLE_BACKEND_PUSH
+// Signal de marche arrière à lire : « 7E0:221E12 » (en-tête CAN 11 bits ou 18DAxxF1, requête de
+// 2 à 8 octets). Vide ou invalide = plus de lecture.
+static void setReverseSignal(const String& s) {
+  state.revSig = "";
+  state.revTx = 0;
+  state.revReq.clear();
+  state.live.revSt = 0;
+  state.live.revData = "";
+  const int colon = s.indexOf(':');
+  if (colon < 3) return;
+  const String tx = s.substring(0, colon), req = s.substring(colon + 1);
+  if ((tx.length() != 3 && tx.length() != 8) || req.length() < 4 || req.length() > 16 || req.length() % 2) return;
+  for (size_t i = 0; i < s.length(); i++) {
+    if ((int)i != colon && !isHexadecimalDigit(s[i])) return;
+  }
+  std::vector<uint8_t> bytes;
+  for (unsigned i = 0; i < req.length(); i += 2) bytes.push_back((uint8_t)strtoul(req.substring(i, i + 2).c_str(), nullptr, 16));
+  if (bytes[0] != 0x01 && bytes[0] != 0x1A && bytes[0] != 0x21 && bytes[0] != 0x22) return;   // lecture seule
+  state.revTx = strtoul(tx.c_str(), nullptr, 16);
+  state.revReq = bytes;
+  state.revSig = s;
+  state.revSig.toUpperCase();
+  Serial.printf("[REV] Signal de marche arrière : %s\n", state.revSig.c_str());
+}
+
 static void applyVehicle(const String& json) {
   JsonDocument doc;
   if (deserializeJson(doc, json) != DeserializationError::Ok) return;
@@ -351,6 +376,7 @@ static void applyVehicle(const String& json) {
   if (doc["gears"].is<int>())           state.vehicle.gears = constrain(doc["gears"].as<int>(), 0, 7);
   // Le VIN lu dans la voiture reste prioritaire sur celui saisi dans l'application
   if (state.vehicle.vin.length() != 17 && doc["vin"].is<const char*>()) state.vehicle.vin = doc["vin"].as<String>();
+  if (doc["rsig"].is<const char*>()) setReverseSignal(doc["rsig"].as<String>());
   Serial.printf("[VEH] %s %s %s\n", state.vehicle.make.c_str(), state.vehicle.model.c_str(), state.vehicle.year.c_str());
 }
 #endif
@@ -489,6 +515,30 @@ static void logAllValues(const char* when) {
                 v2s(l.odometerKm, 1, " km").c_str());
 }
 
+// ─── Signal de marche arrière (réglé depuis l'application) ───
+// Lu à chaque cycle, en dessous de 40 km/h seulement (une voiture ne recule pas plus vite),
+// après l'envoi Warsha. Réponse brute pour le backend, jamais envoyée à Warsha.
+static void readReverseSignal() {
+  LiveData& l = state.live;
+  l.revSt = 0;
+  l.revData = "";
+  if (!state.revTx || state.revReq.empty() || l.speed >= 40) return;
+  std::vector<uint8_t> data;
+  l.revSt = scanner.readDid(state.revTx, state.revReq, data);
+  char h[3];
+  for (size_t i = 0; i < data.size() && i < 24; i++) {
+    snprintf(h, sizeof(h), "%02X", data[i]);
+    l.revData += h;
+  }
+  static String last;
+  const String now = String(l.revSt) + ":" + l.revData;
+  if (now != last) {
+    last = now;
+    Serial.printf("[REV] %s → %s\n", state.revSig.c_str(),
+                  l.revSt == 1 ? l.revData.c_str() : l.revSt == 2 ? "refusé" : l.revSt == 3 ? "pas de réponse" : "impossible");
+  }
+}
+
 // ─── Contact mis, moteur arrêté : lecture sans envoi Warsha ──
 // Mêmes valeurs que moteur tournant (groupe rapide, groupe lent toutes les 10 s),
 // pour la page locale et le backend. Régime > 0 = démarrage ; deux lectures sans
@@ -528,6 +578,7 @@ static void runIdleRead() {
       Serial.printf("[VIN] Nouvel essai %u/%u\n", (unsigned)vinTries, (unsigned)VIN_TRIES);
       if (reader.readVIN(state.ecuVin)) applyEcuVin();
     }
+    readReverseSignal();   // contact mis : levier en marche arrière, feux de recul allumés
     logAllValues("contact");
   }
   webServer.broadcastState(state);
@@ -582,6 +633,7 @@ static void runFastCycle() {
 #endif
   const unsigned long gap = pushToWarsha(true);
   reader.readGear(state.live);   // après l’envoi Warsha : ne le retarde pas
+  readReverseSignal();
 
   // Groupe lent : un tour toutes les 10 s (le suivant ne commence qu'une fois le précédent
   // fini), lu dans le temps qui reste avant le cycle suivant. Au moins un élément par cycle

@@ -181,7 +181,20 @@ Onglet **Moteur & Boîte** (`/moteur`) :
   marche arrière : à engager à l'arrêt complet seulement. Sa vitesse à 1 000 tr/min et au régime
   maxi est calculée avec le rapport de marche arrière, son pont (le pont 2 s'il y en a deux) et le
   pneu, saisis dans la carte « Pneu, roue et vitesse optimale ». Elle ne peut pas être apprise en
-  roulant, car la vitesse OBD ne dit pas si la voiture recule.
+  roulant, car la vitesse OBD ne dit pas si la voiture recule. Elle est surlignée quand la marche
+  arrière est reconnue (carte « Marche arrière »).
+- **Marche arrière** : la vitesse OBD n'a pas de signe, la voiture ne dit pas qu'elle recule. Deux
+  façons de la reconnaître ; « R » s'affiche alors dans « Rapport engagé ».
+  - B, exacte : un signal lu dans un calculateur (contacteur de feu de recul, position du levier).
+    On saisit l'en-tête du calculateur (7E0…) et la requête constructeur (22 xx xx…). Seules les
+    requêtes de lecture 22, 21, 1A et 01 sont acceptées, par le serveur et par le boîtier.
+  - Le boîtier lit la requête à chaque cycle sous 40 km/h, aussi contact mis moteur arrêté. Il envoie
+    la réponse brute au serveur (`rs`, jamais à Warsha).
+  - Le serveur prend l'octet, le masque et la valeur choisis. Deux réponses mémorisées (levier
+    ailleurs, puis en marche arrière) montrent l'octet qui change.
+  - A, estimée quand B n'est pas lu : régime ÷ vitesse comparé à la marche arrière et à la 1re
+    (rapports, pont et pneu saisis, ou 1re apprise). Elle marche à partir de 5 km/h environ, embrayage
+    relâché, si la marche arrière et la 1re ont au moins 6 % d'écart.
 - **Diagramme des vitesses** : le régime selon la vitesse dans chaque rapport, avec la plage
   économique et, en vert, le moment où passer le rapport suivant. Le survol (ou les flèches du
   clavier) donne le régime de chaque rapport à une vitesse.

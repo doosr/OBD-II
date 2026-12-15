@@ -609,6 +609,20 @@ code, .mono {
 .tire-coords dt { color: var(--text3); }
 .tire-coords dd { margin: 0; font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) { .tire-form, .tire-form-2, .tire-wheel { grid-template-columns: 1fr; } }
+/* Marche arrière : état, signal du calculateur, estimation */
+.rev-now { display: flex; align-items: baseline; gap: 12px; }
+.rev-now .drive-gear-value { font-size: 2rem; }
+.rev-block { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 0.82rem; }
+.rev-form { display: grid; grid-template-columns: minmax(110px, 0.8fr) minmax(150px, 1.2fr) minmax(150px, 1.2fr) minmax(80px, 0.6fr) minmax(110px, 0.8fr) auto; gap: 10px; align-items: end; }
+.rev-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rev-live { margin-top: 10px; display: grid; gap: 6px; }
+.rev-bytes { display: flex; flex-wrap: wrap; gap: 4px; }
+.rev-byte { font-family: var(--mono, monospace); font-size: 0.82rem; background: var(--bg3); border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; display: inline-flex; gap: 4px; align-items: baseline; }
+.rev-byte small { color: var(--text3); font-size: 0.66rem; }
+.rev-byte.sel { border-color: var(--orange); color: var(--orange); }
+.rev-capture { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.rev-found { color: var(--green); }
+@media (max-width: 760px) { .rev-form { grid-template-columns: 1fr 1fr; } }
 .xy-chart { width: 100%; }
 .xy-chart > div:focus-visible { outline: 1px solid var(--cyan); outline-offset: 2px; border-radius: 4px; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.74rem; color: var(--text2); margin-bottom: 4px; }

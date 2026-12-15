@@ -26,6 +26,14 @@ const SAMPLE_GAP_MS = 6000;   // deux lectures plus espacées ne se comparent pa
 const KW_PER_CH = 0.7355;
 const CURVE_BIN = 250;        // tr/min : courbe mesurée, une valeur par tranche
 
+// Marche arrière (voir « Marche arrière » plus bas)
+const REV_SERVICES = ['01', '1A', '21', '22'];   // services de lecture seule, rien d'autre n'est envoyé
+const REV_MIN_GAP = 0.06;     // marche arrière et 1re à moins de 6 % : indiscernables par le calcul
+const REV_MIN_SPEED = 5;      // km/h : vitesse lue au km/h près, trop imprécise plus bas
+const REV_MAX_SPEED = 30;     // km/h : au-delà, la voiture avance
+const REV_STOP_SPEED = 2;     // km/h : arrêt, le sens de marche peut changer
+const REV_MIN_RPM = 600;
+
 // Étagement habituel (rapport ÷ dernier rapport), d'après des boîtes courantes :
 // 4 = BVA 4 anciennes, 5 = BVM5 (VW 02T, PSA BE4), 6 = BVM6 (Ford MMT6, Toyota EC60),
 // 7 = BVA 7 (Mercedes 7G), 8 = ZF 8HP. Sert seulement à placer des rapports pas encore vus.
@@ -83,8 +91,37 @@ function cleanSpecs(b = {}) {
 //                    arrière), 0 = un seul pont
 //  finalDriveSplit : dernier rapport sur le pont 1 (4 par défaut), 0 = un seul pont
 //  reverseRatio    : rapport de marche arrière (sur le pont 2 s'il y en a deux), 0 = non renseigné
-// Gardés sur le serveur avec le véhicule ; jamais envoyés au boîtier ni à Warsha.
+//  reverseSignal   : signal de marche arrière lu dans un calculateur (cleanReverseSignal), null = aucun
+// Gardés sur le serveur avec le véhicule ; jamais envoyés à Warsha. Seuls l'en-tête et la
+// requête du signal de marche arrière vont au boîtier (boxReverseSignal), qui fait la lecture.
 const r3 = (x) => Math.round(x * 1000) / 1000;
+
+// Signal de marche arrière : { tx, req, byte, mask, value } ; null si l'en-tête ou la requête manque.
+//  tx    : en-tête CAN du calculateur, 11 bits (« 7E0 », « 726 ») ou 29 bits (« 18DA10F1 »)
+//  req   : requête de lecture, 2 à 8 octets (« 221E12 ») ; services 01, 1A, 21, 22 seulement
+//  byte  : octet de la réponse après l'écho de la requête (0 = A, 1 = B…), null = pas encore choisi
+//  mask, value : marche arrière quand (octet & mask) = value ; value null = pas encore choisie
+function cleanReverseSignal(x) {
+  if (!x || typeof x !== 'object') return null;
+  const hex = (v) => String(v ?? '').toUpperCase().replace(/[^0-9A-F]/g, '');
+  const tx = hex(x.tx), req = hex(x.req);
+  const txOk = /^[0-7][0-9A-F]{2}$/.test(tx) || /^18DA[0-9A-F]{2}F1$/.test(tx);
+  const reqOk = req.length >= 4 && req.length <= 16 && req.length % 2 === 0 && REV_SERVICES.includes(req.slice(0, 2));
+  if (!txOk || !reqOk) return null;
+  const int = (v, lo, hi) => {
+    const n = num(v);
+    return Number.isInteger(n) && n >= lo && n <= hi ? n : null;
+  };
+  const mask = int(x.mask, 1, 255) ?? 255;
+  const value = int(x.value, 0, 255);
+  return { tx, req, byte: int(x.byte, 0, 23), mask, value: value === null ? null : value & mask };
+}
+
+// Ce que le boîtier doit lire : « 7E0:221E12 », '' = rien
+function boxReverseSignal(vehicle = {}) {
+  const s = cleanReverseSignal(vehicle.reverseSignal);
+  return s ? `${s.tx}:${s.req}` : '';
+}
 function cleanTransmission(b = {}) {
   const tire = String(b.tire ?? '').toUpperCase().replace(/[^0-9A-Z/.,() -]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
   const list = Array.isArray(b.gearRatios) ? b.gearRatios.map(num) : [];
@@ -101,8 +138,29 @@ function cleanTransmission(b = {}) {
     finalDrive,
     finalDrive2,
     finalDriveSplit: finalDrive2 ? (splitOk ? split : Math.max(1, Math.min(4, (n || 5) - 1))) : 0,
-    reverseRatio: rev >= 0.3 && rev <= 8 ? r3(rev) : 0
+    reverseRatio: rev >= 0.3 && rev <= 8 ? r3(rev) : 0,
+    reverseSignal: cleanReverseSignal(b.reverseSignal)
   };
+}
+
+// Circonférence de roulement du pneu (mm), comme l'application (obd-frontend/src/lib/tire.js) :
+// 3,05 × diamètre extérieur. 0 si la référence est illisible.
+function tireCircumferenceMm(text) {
+  const t = String(text || '').toUpperCase().replace(/,/g, '.').replace(/\s+/g, '');
+  let m = t.match(/^(?:P|LT|T)?(\d{3})\/(\d{2})(?:ZR|R|D|B|-)?(\d{2}(?:\.5)?)/);
+  let dMm;
+  if (m) {
+    const w = Number(m[1]), a = Number(m[2]), rim = Number(m[3]);
+    if (w < 115 || w > 405 || a < 20 || a > 95 || rim < 10 || rim > 26) return 0;
+    dMm = rim * 25.4 + (2 * w * a) / 100;
+  } else if ((m = t.match(/^(\d{2}(?:\.\d)?)X(\d{1,2}(?:\.\d{1,2})?)(?:R|-)?(\d{2}(?:\.5)?)/))) {
+    const dIn = Number(m[1]), wIn = Number(m[2]), rim = Number(m[3]);
+    if (dIn < 22 || dIn > 46 || wIn < 6 || wIn > 18 || dIn <= rim || rim < 10 || rim > 26) return 0;
+    dMm = dIn * 25.4;
+  } else {
+    return 0;
+  }
+  return 3.05 * dMm;
 }
 
 // Puissance du décodage VIN : « 120 ch / 88 kW », « 150 ch » → kW (0 si absente)
@@ -408,9 +466,97 @@ function noGearsOf(vehicle = {}) {
   return '';
 }
 
+// ─── Marche arrière ────────────────────────────────────────────────────────────
+// La vitesse OBD (PID 0D) n'a pas de signe et aucun PID standard ne dit que la voiture recule
+// (sauf A4 sur quelques voitures récentes). Deux sources, la première l'emporte :
+//  B. signal lu dans un calculateur (contacteur de feu de recul, position du levier) : un
+//     identifiant constructeur saisi sur la page Moteur & Boîte. Le boîtier lit la requête et
+//     envoie la réponse brute ("rs"), décodée ici avec l'octet, le masque et la valeur. Exact.
+//  A. sinon estimée par régime ÷ vitesse : en marche arrière il vaut rapport de marche arrière ×
+//     pont ÷ roue, en général un peu différent de la 1re. Il faut ce rapport, le pont, le pneu
+//     et la 1re (saisie ou apprise). Ne marche pas au ralenti embrayage patinant, ni quand la
+//     marche arrière et la 1re sont trop proches (moins de 6 %).
+
+// Lecture du signal (B) dans la trame. st : off (pas de signal saisi) | sim (simulateur) |
+// firmware (boîtier qui ne lit pas encore de signal) | pending (boîtier pas encore réglé) |
+// not_read (pas lu : 40 km/h ou plus) | refused | no_answer | adapter (adaptateur sans filtre
+// ATCRA, ou K-Line) | raw (réponse lue, octet ou valeur pas encore choisis) | short (réponse
+// trop courte pour l'octet choisi) | ok (on : true = marche arrière)
+function reverseFromSignal(sig, frame, live) {
+  if (!sig) return { st: 'off' };
+  if (!live) return { st: 'sim' };
+  if (typeof frame.rsig !== 'string') return { st: 'firmware' };
+  if (frame.rsig !== `${sig.tx}:${sig.req}`) return { st: 'pending' };
+  const st = frame.rs_st;
+  if (st === 2) return { st: 'refused' };
+  if (st === 3) return { st: 'no_answer' };
+  if (st === 4) return { st: 'adapter' };
+  if (st !== 1) return { st: 'not_read' };
+  const raw = String(frame.rs_raw || '');
+  if (sig.byte === null || sig.value === null) return { st: 'raw', raw };
+  if (raw.length < (sig.byte + 1) * 2) return { st: 'short', raw };
+  const b = parseInt(raw.slice(sig.byte * 2, sig.byte * 2 + 2), 16);
+  return { st: 'ok', raw, on: (b & sig.mask) === sig.value };
+}
+
+// Régime ÷ vitesse attendu en marche arrière (kR) et en 1re (k1), pour l'estimation (A).
+// status : ok | missing (rapport de marche arrière, pont ou pneu manquant) | no_first (1re ni
+// saisie ni apprise) | too_close (moins de 6 % d'écart). 1re apprise et saisie : la marche
+// arrière reçoit la même correction (pneu usé, vitesse lue un peu fausse).
+function reverseRef(tr, table) {
+  const circ = tireCircumferenceMm(tr.tire);
+  const fdR = tr.finalDrive2 || tr.finalDrive;
+  if (!circ || !tr.reverseRatio || !fdR) return { status: 'missing' };
+  const kOf = (total) => total / ((circ / 1e6) * 60);
+  let kR = kOf(tr.reverseRatio * fdR);
+  const k1c = tr.gearRatios.length && tr.finalDrive ? kOf(tr.gearRatios[0] * tr.finalDrive) : 0;
+  const g1 = table?.gears?.[0];
+  const k1L = g1 && g1.gear === 1 && g1.learned && ['exact', 'probable'].includes(table.confidence) ? g1.k : 0;
+  if (k1L && k1c) kR *= k1L / k1c;
+  const k1 = k1L || k1c;
+  if (!k1) return { status: 'no_first', kR: r3(kR) };
+  const gap = Math.abs(Math.log(kR / k1));
+  return {
+    status: gap < Math.log(1 + REV_MIN_GAP) ? 'too_close' : 'ok',
+    kR: r3(kR),
+    k1: r3(k1),
+    k1Source: k1L ? 'appris' : 'saisi',
+    gap,
+    gapPct: Math.round((Math.exp(gap) - 1) * 100)
+  };
+}
+
+// Estimation (A), lecture par lecture. Le sens de marche ne change qu'à l'arrêt : les lectures
+// d'un même trajet s'additionnent (plus proche de la marche arrière que de la 1re : +, l'inverse : −)
+// et la décision ne bascule qu'après environ deux lectures nettes. Seulement les lectures stables
+// (embrayage relâché) qui collent à la 1re ou à la marche arrière.
+function reverseFromRatio(ref, mem, rpm, speed, now) {
+  const s = mem.rev || (mem.rev = { dir: '', ev: 0, prevK: null, at: 0 });
+  const cap = 2 * ref.gap, need = 1.5 * ref.gap;
+  if (!(speed >= 0) || !(rpm >= 0)) return s.dir === 'R';          // lecture ratée : on garde
+  if (speed < REV_STOP_SPEED || now - s.at > SAMPLE_GAP_MS) Object.assign(s, { dir: '', ev: 0, prevK: null });
+  s.at = now;
+  if (speed < REV_STOP_SPEED) return false;
+  if (speed > REV_MAX_SPEED) { Object.assign(s, { dir: 'F', ev: -cap, prevK: null }); return false; }
+  if (speed < REV_MIN_SPEED || rpm < REV_MIN_RPM) { s.prevK = null; return s.dir === 'R'; }
+  const k = rpm / speed;
+  const prev = s.prevK;
+  s.prevK = k;
+  // Bien en dessous de la 1re et de la marche arrière : 2e ou plus, la voiture avance
+  if (k < Math.min(ref.kR, ref.k1) / 1.25) { Object.assign(s, { dir: 'F', ev: -cap }); return false; }
+  if (prev == null || Math.abs(Math.log(k / prev)) > Math.log(1 + Math.max(STABLE, 1 / speed))) return s.dir === 'R';
+  const tol = Math.log(1 + Math.max(MATCH, 1 / speed));
+  const dR = Math.abs(Math.log(k / ref.kR)), d1 = Math.abs(Math.log(k / ref.k1));
+  if (Math.min(dR, d1) > tol) return s.dir === 'R';
+  s.ev = clamp(s.ev + clamp(d1 - dR, -ref.gap, ref.gap), -cap, cap);
+  if (s.ev >= need) s.dir = 'R';
+  else if (s.ev <= -need) s.dir = 'F';
+  return s.dir === 'R';
+}
+
 // ─── Trame reçue ───────────────────────────────────────────────────────────────
 
-const memory = new Map();   // clé voiture → { prevK, prevAt } (lectures précédentes)
+const memory = new Map();   // clé voiture → { prevK, prevAt, rev } (lectures précédentes)
 
 // Calcule frame.drive. learn = false pour le simulateur (rien n'est appris).
 // Renvoie true si le profil a changé (à enregistrer).
@@ -423,6 +569,13 @@ function onFrame(frame, store, { learn = true } = {}) {
   const slot = profileFor(store, vehicle, frame.ecu_vin, learn);
   const profile = slot?.profile || null;
   const noGears = noGearsOf(vehicle);
+  const tr = cleanTransmission(vehicle);
+  const now = frame.ts || Date.now();
+  // Marche arrière lue dans un calculateur (B), et lectures précédentes de cette voiture
+  const sig = reverseFromSignal(tr.reverseSignal, frame, learn);
+  const memKey = slot?.key || '_';
+  const mem = memory.get(memKey) || {};
+  memory.set(memKey, mem);
   let changed = false;
 
   // Couple et puissance instantanés (calculateur moteur)
@@ -433,10 +586,9 @@ function onFrame(frame, store, { learn = true } = {}) {
   if (learn && profile) {
     if (tqRef >= 20 && tqRef <= 3000 && profile.refTorqueNm !== tqRef) { profile.refTorqueNm = tqRef; changed = true; }
     if (a4 && !profile.a4Seen) { profile.a4Seen = true; changed = true; }
-    if (!noGears && a4?.gear == null) {
-      const mem = memory.get(slot.key) || {};
-      memory.set(slot.key, mem);
-      if (learnRatio(profile, mem, rpm, speed, frame.ts || Date.now())) changed = true;
+    // Pas en marche arrière (lue, ou estimée à la lecture précédente) : elle n'est pas un rapport avant
+    if (!noGears && a4?.gear == null && sig.on !== true && mem.rev?.dir !== 'R') {
+      if (learnRatio(profile, mem, rpm, speed, now)) changed = true;
     }
     // Pics mesurés (pied au plancher) : couple et puissance les plus hauts, avec leur régime
     if (torqueNm !== null && rpm >= 800) {
@@ -483,12 +635,31 @@ function onFrame(frame, store, { learn = true } = {}) {
       gearSource = 'ratio';
     }
   }
-  const opt = table.confidence === 'incertain' ? null : optimalGear(table, speed, band);
+
+  // Marche arrière : signal du calculateur (B) s'il est lu, sinon estimation (A). Le simulateur
+  // ne recule pas : rien n'est estimé pour lui.
+  const revRef = noGears ? { status: 'no_gears' } : reverseRef(tr, table);
+  let reverse = '';
+  if (sig.st === 'ok') {
+    if (sig.on) reverse = 'signal';
+  } else if (learn && revRef.status === 'ok' && gearSource !== 'obd') {
+    if (reverseFromRatio(revRef, mem, rpm, speed, now)) reverse = 'ratio';
+  }
+  if (reverse) {
+    gear = null;
+    gearState = 'reverse';
+    gearSource = reverse;
+    estimated = reverse === 'ratio';
+    confidence = reverse === 'signal' ? 'exact' : 'probable';
+  }
+  const opt = table.confidence === 'incertain' || reverse ? null : optimalGear(table, speed, band);
 
   frame.drive = {
     gear,
-    gear_state: gearState,                 // gear | neutral | slipping | stopped | learning | unknown
-    gear_source: gearSource,               // obd (PID A4) | ratio (régime ÷ vitesse)
+    gear_state: gearState,                 // gear | reverse | neutral | slipping | stopped | learning | unknown
+    gear_source: gearSource,               // obd (PID A4) | ratio (régime ÷ vitesse) | signal (marche arrière lue)
+    reverse_signal: sig,                   // lecture du signal de marche arrière (reverseFromSignal)
+    reverse_ratio: revRef.status,          // estimation de la marche arrière possible : ok | missing | no_first | too_close | no_gears
     gear_confidence: confidence,           // exact | probable | incertain | none
     gear_estimated: estimated,             // rapport pas encore vu, placé d'après l'étagement habituel
     gear_ratio: a4?.ratio ?? null,         // rapport de boîte lu (PID A4)
@@ -533,6 +704,12 @@ function profileView(store, vehicle = store.activeVehicle || {}) {
     shifts: noGears ? [] : shiftTable(table, band, redline),
     specs,
     transmission: cleanTransmission(vehicle),
+    // Estimation de la marche arrière (A) : prête ou ce qui manque, écart avec la 1re
+    reverseCheck: (() => {
+      if (noGears) return { status: 'no_gears' };
+      const { gap, ...rest } = reverseRef(cleanTransmission(vehicle), table);
+      return rest;
+    })(),
     catalogPower: catalogPower(vehicle.engine) || catalogPower(vehicle.model),
     band,
     table,
@@ -565,6 +742,12 @@ module.exports = {
   resetProfile,
   cleanSpecs,
   cleanTransmission,
+  cleanReverseSignal,
+  boxReverseSignal,
+  reverseFromSignal,
+  reverseRef,
+  reverseFromRatio,
+  tireCircumferenceMm,
   powerKwFromText,
   catalogPower,
   rpmBand,

@@ -36,6 +36,10 @@ struct LiveData {
   float  fuelRailPres = NAN;  // kPa      (0123, sinon 0122)
   float  odometerKm   = NAN;  // km       (01A6 : compteur kilométrique, voitures récentes)
   float  evapPurge    = NAN;  // %
+  // Signal de marche arrière (identifiant constructeur réglé par le backend) : réponse brute en
+  // hexadécimal, décodée par le backend. revSt : 0 non lu, 1 lu, 2 refusé, 3 pas de réponse, 4 impossible
+  uint8_t revSt       = 0;
+  String  revData;
 };
 
 struct FreezeFrame {
@@ -171,4 +175,9 @@ struct OBDState {
   String        elmVersion = "—";
   String        connMode   = "Bluetooth";
   int           connSetting = 2;               // mode choisi : 0 câble, 1 Bluetooth, 2 auto
+  // Signal de marche arrière à lire (SET_VEHICLE "rsig" : « 7E0:221E12 », vide = aucun).
+  // Pas gardé au redémarrage : le backend le renvoie quand il voit rsig différent.
+  String        revSig;
+  uint32_t      revTx = 0;                     // en-tête CAN du calculateur
+  std::vector<uint8_t> revReq;                 // requête de lecture (services 01, 1A, 21, 22)
 };

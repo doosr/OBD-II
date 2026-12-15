@@ -160,8 +160,10 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
   const speedOk = hasNum(liveData?.speed);
   const wheelRpm = tire && speedOk ? speed / ((C / 1e6) * 60) : null;
   const totalNow = wheelRpm && speed >= 5 && rpm > 0 ? rpm / wheelRpm : null;
+  // Marche arrière reconnue par le serveur (signal du calculateur ou estimation) : pas de rapport avant
+  const reversing = liveData?.drive?.gear_state === 'reverse';
   let engaged = null;
-  if (totalNow) {
+  if (totalNow && !reversing) {
     for (const g of gears) {
       const d = Math.abs(Math.log(rpm / speed / (g.kMeas || g.k)));
       if (d <= Math.log(1.08) && (!engaged || d < engaged.d)) engaged = { ...g, d };
@@ -169,7 +171,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
   }
   // Rapports pas encore connus : vitesse optimale du rapport du moment, d'après régime ÷ vitesse.
   // Seulement embrayé en roulant : régime ≥ 1 100 tr/min et démultiplication plausible (2 à 20)
-  const liveK = !engaged && totalNow && rpm >= 1100 && totalNow >= 2 && totalNow <= 20 ? rpm / speed : null;
+  const liveK = !engaged && !reversing && totalNow && rpm >= 1100 && totalNow >= 2 && totalNow <= 20 ? rpm / speed : null;
   const optNow = engaged ? { k: engaged.k, title: `Plage d’utilisation en ${gearName(engaged.gear)}` }
     : liveK ? { k: liveK, title: 'Plage d’utilisation, rapport du moment' } : null;
   const shiftNow = engaged ? shifts.find((s) => s.from === engaged.gear) || null : null;
@@ -285,7 +287,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
             <div className="perf-live-tile">
               <div className="perf-live-label">Démultiplication engagée</div>
               <div className="perf-live-value">{fmt(totalNow, 2)}</div>
-              <div className="perf-live-sub">{totalNow ? `régime ÷ tours de roue${engaged ? ` · ${gearName(engaged.gear)}` : ''}` : 'en roulant, embrayé'}</div>
+              <div className="perf-live-sub">{totalNow ? `régime ÷ tours de roue${reversing ? ' · marche arrière' : engaged ? ` · ${gearName(engaged.gear)}` : ''}` : 'en roulant, embrayé'}</div>
             </div>
             <div className="perf-live-tile">
               <div className="perf-live-label">Effort à la roue</div>
@@ -323,7 +325,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
             <>
               <TireSpeedChart gears={gears} zone={zone} R={R} tire={tire} circ={C} source={source} engaged={engaged}
                 speed={speedOk ? speed : null} rpm={hasNum(liveData?.rpm) ? rpm : null} two={two && source === 'constructeur'}
-                split={split} reverse={reverse} compare={compare} shifts={shifts} nCmax={nCmax} />
+                split={split} reverse={reverse} reversing={reversing} compare={compare} shifts={shifts} nCmax={nCmax} />
               <ShiftFormulas shifts={shifts} Rm={Rm} rMode={rMode} nCmax={nCmax} nCmaxText={nCmaxText}
                 setNCmaxText={setNCmaxText} nCmaxDefault={nCmaxDefault} R={R} engaged={engaged} source={source} />
             </>
@@ -341,7 +343,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
 }
 
 // ─── Courbe : vitesse selon le régime dans chaque rapport ──────────────────────
-function TireSpeedChart({ gears, zone, R, tire, circ, source, engaged, speed, rpm, two, split, reverse, compare, shifts, nCmax }) {
+function TireSpeedChart({ gears, zone, R, tire, circ, source, engaged, speed, rpm, two, split, reverse, reversing, compare, shifts, nCmax }) {
   const kMin = Math.min(...gears.map((g) => g.k));
   const yMax = niceMax(Math.min(R / kMin, 300));
   const limit = tire.speedKmh && !tire.speedOver && tire.speedKmh < yMax ? tire.speedKmh : null;
@@ -452,7 +454,7 @@ function TireSpeedChart({ gears, zone, R, tire, circ, source, engaged, speed, rp
             );
           })}
           {reverse && (
-            <tr>
+            <tr className={reversing ? 'cur' : ''}>
               <td><strong>Marche arrière</strong></td>
               <td>{`${ratioText(reverse.box)} × ${ratioText(reverse.fdv)}${two ? ' (pont 2)' : ''} = ${fmt(reverse.total, 2)}`}</td>
               <td className="drive-dim">sans objet</td>

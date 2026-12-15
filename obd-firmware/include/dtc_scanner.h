@@ -41,6 +41,11 @@ public:
   // Relit les modules touchés par un effacement (vérification)
   bool refreshModules(std::vector<ModuleResult>& mods, const std::vector<ClearTarget>& touched);
 
+  // Lecture d'un identifiant constructeur (signal de marche arrière…), CAN seulement. req :
+  // requête de lecture seule (services 01, 1A, 21, 22). data = octets après l'écho de la requête.
+  // Renvoie 1 lu, 2 refusé (7F), 3 pas de réponse, 4 impossible (K-Line, adaptateur sans ATCRA).
+  uint8_t readDid(uint32_t tx, const std::vector<uint8_t>& req, std::vector<uint8_t>& data);
+
   int  ecuCount() const { return (int)_ecus.size(); }
   void setUdsEnabled(bool on) { _udsEnabled = on; }
 

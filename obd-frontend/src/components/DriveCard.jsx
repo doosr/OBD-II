@@ -19,6 +19,7 @@ const fmtRpm = (r) => String(r || '').split('-').map((x) => fmtInt(x)).join('–
 const ch = (kw) => Math.round(Number(kw) / KW_PER_CH);
 
 const STATE_TEXT = {
+  reverse: ['R', 'Marche arrière'],
   neutral: ['N', 'Point mort ou embrayage enfoncé'],
   slipping: ['—', 'Changement de rapport / embrayage'],
   stopped: ['—', 'À l’arrêt'],
@@ -62,8 +63,13 @@ export default function DriveCard({ liveData, notify, onOpenPerformance }) {
   const inGear = state === 'gear' && d?.gear;
   const [bigText, stateText] = inGear ? [gearName(d.gear), ''] : (STATE_TEXT[state] || ['—', 'En attente du boîtier']);
 
+  const reversing = state === 'reverse';
   let source = '';
-  if (inGear && d.gear_source === 'obd') source = 'lu dans la voiture (PID A4)';
+  if (reversing) {
+    source = d.gear_source === 'signal'
+      ? 'lu dans la voiture (calculateur)'
+      : 'estimé régime ÷ vitesse (≈) : plus proche de la marche arrière que de la 1re';
+  } else if (inGear && d.gear_source === 'obd') source = 'lu dans la voiture (PID A4)';
   else if (inGear) {
     source = d.gear_estimated
       ? 'calculé régime ÷ vitesse · rapport pas encore appris (≈)'
@@ -103,7 +109,7 @@ export default function DriveCard({ liveData, notify, onOpenPerformance }) {
 
       <div className="drive-grid">
         <div className="drive-gear">
-          <div className="drive-gear-value" style={{ color: inGear ? 'var(--cyan)' : 'var(--text3)' }}>{bigText}</div>
+          <div className="drive-gear-value" style={{ color: reversing ? 'var(--orange)' : inGear ? 'var(--cyan)' : 'var(--text3)' }}>{bigText}</div>
           <div className="drive-gear-label">{inGear ? 'Rapport engagé' : stateText}</div>
           {source && <div className="drive-gear-src">{source}</div>}
         </div>

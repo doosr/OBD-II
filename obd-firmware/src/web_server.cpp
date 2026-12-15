@@ -1279,6 +1279,9 @@ String OBDWebServer::_buildJson() {
   j += "\"tq\":"        + jsonNum(l.torquePct)       + ",";   // couple réel, % (01 62)
   j += "\"tq_ref\":"    + jsonNum(l.refTorque)       + ",";   // couple de référence, N·m (01 63)
   if (l.gearA4) { char a4[9]; snprintf(a4, sizeof(a4), "%08lX", (unsigned long)l.gearA4); j += "\"a4\":\"" + String(a4) + "\","; }   // km lus dans la voiture (01 A6), null sinon
+  // Signal de marche arrière : requête réglée par le backend, état et réponse brute (backend seulement)
+  j += "\"rsig\":\"" + _state.revSig + "\",";
+  if (l.revSt) j += "\"rs_st\":" + String(l.revSt) + ",\"rs\":\"" + l.revData + "\",";
   j += "\"ff_rpm\":"    + jsonNum(f.rpm)             + ",";
   j += "\"ff_spd\":"    + jsonNum(f.speed)           + ",";
   j += "\"ff_tmp\":"    + jsonNum(f.temp)            + ",";

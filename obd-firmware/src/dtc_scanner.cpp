@@ -159,6 +159,47 @@ bool DtcScanner::_target(uint32_t tx) {
   return _elm.send(cra, 300).indexOf('?') < 0;
 }
 
+// Identifiant constructeur (signal de marche arrière) : requête physique, réponse positive =
+// service + 0x40 suivi de l'écho de la requête, puis les données. Lecture seule : tout autre
+// service est refusé ici aussi (le backend ne laisse passer que ceux-là).
+uint8_t DtcScanner::readDid(uint32_t tx, const std::vector<uint8_t>& req, std::vector<uint8_t>& data) {
+  data.clear();
+  if (req.size() < 2 || req.size() > 8) return 4;
+  const uint8_t svc = req[0];
+  if (svc != 0x01 && svc != 0x1A && svc != 0x21 && svc != 0x22) return 4;
+  if (!_elm.isCan() || !_adapterSupportsFilter) return 4;
+  if (!_target(tx)) {
+    _adapterSupportsFilter = false;
+    _restoreFunctionalHeader();
+    _elm.setHeaders(false);
+    return 4;
+  }
+  String cmd;
+  char h[3];
+  for (uint8_t b : req) {
+    snprintf(h, sizeof(h), "%02X", b);
+    cmd += h;
+  }
+  uint8_t st = 3;
+  for (const auto& m : _elm.query(cmd, 800)) {
+    const auto& d = m.data;
+    if (d.size() >= 3 && d[0] == 0x7F && d[1] == svc) {
+      if (d[2] != 0x78) st = 2;               // 78 = réponse en attente, pas un refus
+      continue;
+    }
+    if (d.size() < req.size() || d[0] != (uint8_t)(svc + 0x40)) continue;
+    bool echo = true;
+    for (size_t i = 1; i < req.size(); i++) echo = echo && d[i] == req[i];
+    if (!echo) continue;
+    data.assign(d.begin() + req.size(), d.end());
+    st = 1;
+    break;
+  }
+  _restoreFunctionalHeader();
+  _elm.setHeaders(false);
+  return st;
+}
+
 void DtcScanner::_restoreFunctionalHeader() {
   _elm.send("ATCRA", 300);   // filtre de réception remis à zéro
   _elm.send("ATAR", 300);    // réception automatique

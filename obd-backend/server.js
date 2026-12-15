@@ -193,6 +193,12 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     tq_ref: numOrNull(payload.tq_ref),
     // Rapport engagé lu dans la voiture (PID A4), brut : décodé par drive_profile.js
     a4_raw: /^[0-9A-F]{8}$/i.test(String(payload.a4 || '')) ? String(payload.a4).toUpperCase() : '',
+    // Signal de marche arrière (identifiant saisi sur la page Moteur & Boîte) : ce que le boîtier
+    // lit (« 7E0:221E12 », absent = ancien firmware), état de la lecture (1 lu, 2 refusé, 3 pas de
+    // réponse, 4 impossible) et réponse brute. Décodé par drive_profile.js ; jamais envoyé à Warsha.
+    rsig: typeof payload.rsig === 'string' ? payload.rsig.slice(0, 30).toUpperCase() : null,
+    rs_st: [1, 2, 3, 4].includes(payload.rs_st) ? payload.rs_st : 0,
+    rs_raw: /^(?:[0-9A-F]{2}){0,24}$/i.test(String(payload.rs || '')) ? String(payload.rs || '').toUpperCase() : '',
     ff_rpm: numOrNull(payload.ff_rpm),
     ff_spd: numOrNull(payload.ff_spd),
     ff_tmp: numOrNull(payload.ff_tmp),
@@ -366,10 +372,12 @@ function fuelKey(decodedFuel, dieselFromCar) {
 }
 
 // Véhicule envoyé au boîtier : sans le pneu ni les rapports de boîte (inutiles au boîtier,
-// trame plus courte)
+// trame plus courte). Signal de marche arrière : seulement l'en-tête et la requête à lire
+// (rsig, '' = aucun) ; le décodage (octet, masque, valeur) reste sur le serveur.
 function vehicleForBox() {
   const rest = { ...store.activeVehicle };
   Object.keys(driveProfile.cleanTransmission()).forEach((k) => delete rest[k]);
+  rest.rsig = driveProfile.boxReverseSignal(store.activeVehicle);
   return rest;
 }
 
@@ -489,7 +497,9 @@ async function syncVehicleWithBox(rawBody, frame) {
   const sameCar = vinMode() === 'manual' || (vin && vin === activeVin);
   // Boîte ou nombre de rapports différents (boîtier redémarré, ancien firmware) : conseil éco faux
   const gearboxDiffers = (['auto', 'manual'].includes(p.gearbox) && p.gearbox !== store.activeVehicle.gearbox)
-    || (p.gears !== undefined && validGears(p.gears) !== Math.min(validGears(store.activeVehicle.gears), 7));   // boîtier : 7 au plus
+    || (p.gears !== undefined && validGears(p.gears) !== Math.min(validGears(store.activeVehicle.gears), 7))   // boîtier : 7 au plus
+    // Signal de marche arrière oublié au redémarrage du boîtier (ancien firmware : rsig absent)
+    || (typeof p.rsig === 'string' && p.rsig.toUpperCase() !== driveProfile.boxReverseSignal(store.activeVehicle));
   if (sameCar && (!knownValue(boxMake) || gearboxDiffers) && knownValue(store.activeVehicle.make) && now - autoVehicle.syncedAt > 60000) {
     autoVehicle.syncedAt = now;
     queueVehicleForBox();
@@ -1293,7 +1303,8 @@ app.get('/api/obd/drive', (req, res) => {
 });
 
 // Pneu et rapports de boîte / pont de la voiture active (page Moteur & Boîte). Gardés sur le
-// serveur seulement : pas de commande au boîtier, pas de nouveau test.
+// serveur seulement, pas de nouveau test. Seule exception : la requête du signal de marche
+// arrière, envoyée au boîtier (SET_VEHICLE, champ rsig) quand elle change.
 app.post('/api/obd/vehicle/transmission', requireAdmin, (req, res) => {
   const b = req.body || {};
   const cur = driveProfile.cleanTransmission(store.activeVehicle);
@@ -1312,7 +1323,19 @@ app.post('/api/obd/vehicle/transmission', requireAdmin, (req, res) => {
   if (b.reverseRatio && !next.reverseRatio) {
     return res.status(400).json({ success: false, error: 'Rapport de marche arrière invalide : entre 0,3 et 8.' });
   }
+  if (b.reverseSignal && !next.reverseSignal) {
+    return res.status(400).json({
+      success: false,
+      error: 'Signal de marche arrière invalide : en-tête CAN (7E0, 726… ou 18DAxxF1) et requête de 2 à 8 octets commençant par 01, 1A, 21 ou 22.'
+    });
+  }
+  // Autre requête de marche arrière : le boîtier doit la connaître (seul changement qui le concerne)
+  const rsigChanged = driveProfile.boxReverseSignal(store.activeVehicle) !== driveProfile.boxReverseSignal(next);
   Object.assign(store.activeVehicle, next);
+  if (rsigChanged) {
+    autoVehicle.syncedAt = Date.now();
+    queueVehicleForBox();
+  }
   saveStore(store);
   broadcastWs({ type: 'vehicle_updated', vehicle: vehicleView() });
   res.json({ success: true, data: vehicleView(), drive: driveProfile.profileView(store) });

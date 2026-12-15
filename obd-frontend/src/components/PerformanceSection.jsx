@@ -8,6 +8,7 @@ import XYChart, { CHART_COLORS } from './XYChart';
 import { GEAR_SPEEDS, gearsOf } from './EcoDriveCard';
 import PowerMapCard from './PowerMapCard';
 import TireSpeedCard from './TireSpeedCard';
+import ReverseCard from './ReverseCard';
 import { ECO_BAND_FILL, fmt, interp, nearest, niceMax, niceStep, ticks } from '../lib/scale';
 
 // Moteur & boîte : quel rapport mettre (tableau des vitesses), diagramme des vitesses
@@ -38,6 +39,7 @@ export default function PerformanceSection({ liveData, streamData, notify }) {
       <DriveCard liveData={liveData} notify={notify} />
       <GearDiagramCard liveData={liveData} profile={profile} />
       <TireSpeedCard liveData={liveData} profile={profile} notify={notify} onSaved={(p) => p && setProfile(p)} />
+      <ReverseCard liveData={liveData} profile={profile} notify={notify} onSaved={(p) => p && setProfile(p)} />
       <EngineCurveCard liveData={liveData} profile={profile} hover={engineHover} setHover={setEngineHover} />
       <PowerMapCard liveData={liveData} streamData={streamData} profile={profile} />
     </div>
@@ -54,6 +56,7 @@ function ShiftAdviceCard({ liveData, profile }) {
   const learnedTable = shifts.length > 0;
   const exact = profile?.table?.confidence === 'exact';
   const inGear = d?.gear_state === 'gear' ? d.gear : null;
+  const reversing = d?.gear_state === 'reverse';
   const noGears = profile?.noGears;
 
   // Rapport conseillé maintenant : celui du serveur (appris), sinon le tableau général du boîtier
@@ -67,7 +70,14 @@ function ShiftAdviceCard({ liveData, profile }) {
   let headline;
   if (noGears) headline = <>{noGears === 'cvt' ? 'Boîte à variation continue' : 'Voiture électrique'} : pas de rapport à choisir</>;
   else if (!liveData) headline = 'En attente du boîtier';
-  else if (!moving) headline = <>À l’arrêt : <span className="perf-hero-gear">1re</span> pour démarrer</>;
+  else if (reversing) {
+    headline = (
+      <>
+        En <span className="perf-hero-gear">marche arrière</span>
+        <span className="perf-hero-rpm"> · {d.gear_source === 'signal' ? 'lue dans la voiture' : 'estimée (≈)'}</span>
+      </>
+    );
+  } else if (!moving) headline = <>À l’arrêt : <span className="perf-hero-gear">1re</span> pour démarrer</>;
   else if (optimal) {
     headline = (
       <>
@@ -78,20 +88,21 @@ function ShiftAdviceCard({ liveData, profile }) {
   } else headline = 'Rapport conseillé : roulez un peu pour que la boîte soit apprise';
 
   let verdict = '';
-  if (moving && optimal && inGear && !automatic) {
+  if (moving && optimal && inGear && !automatic && !reversing) {
     verdict = inGear === optimal ? '✓ C’est le bon rapport' : inGear < optimal ? `▲ Montez : vous êtes en ${gearName(inGear)}` : `▼ Rétrogradez : vous êtes en ${gearName(inGear)}`;
   }
 
   // Marche arrière : pas apprise en roulant (la vitesse OBD ne dit pas si la voiture recule) ;
-  // calculée avec le rapport de marche arrière, son pont (le 2e s'il y en a deux) et le pneu
+  // calculée avec le rapport de marche arrière, son pont (le 2e s'il y en a deux) et le pneu.
+  // Ligne surlignée quand le serveur la reconnaît (signal lu, ou estimation régime ÷ vitesse).
   const tr = profile?.transmission;
   const tireP = parseTire(tr?.tire);
   const revPont = tr?.finalDrive2 || tr?.finalDrive || 0;
   const revK = tr?.reverseRatio && revPont && tireP ? (tr.reverseRatio * revPont) / ((tireP.circumferenceMm / 1e6) * 60) : null;
   const R = profile?.redline || 6000;
   const reverseRow = (cols) => (
-    <tr className="rev">
-      <td><strong>Marche arrière</strong></td>
+    <tr className={reversing ? 'rev cur' : 'rev'}>
+      <td><strong>Marche arrière</strong>{reversing && d.gear_source !== 'signal' && <span className="drive-dim"> ≈</span>}</td>
       <td>
         à l’arrêt complet seulement, puis au pas
         {cols === 2 && revK && <span className="drive-dim"> · {fmt(1000 / revK, 1)} km/h à 1 000 tr/min, {fmt(R / revK)} km/h au régime maxi</span>}

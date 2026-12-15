@@ -182,8 +182,11 @@ performances » de la vue d'ensemble :
   ils sont alors placés d'après l'étagement habituel des boîtes. Deux valeurs à moins de 12 %
   l'une de l'autre (6 % pour 9 rapports et plus) ne peuvent pas être deux vrais rapports : c'est
   un embrayage qui patine au démarrage, ou une vitesse trop basse pour être précise. Le serveur
-  garde celle vue à la vitesse la plus haute, écarte l'autre et affiche « probable » avec une
-  note. Avec trop peu de rapports
+  garde celle vue à la vitesse la plus haute et écarte l'autre (une note le signale). S'il reste
+  plus de valeurs que de rapports, il garde celles dont l'étagement ressemble le plus à une vraie
+  boîte. Si les autres ont été vues presque aussi souvent que les rapports retenus (plus d'un
+  quart des lectures du moins vu), le rapport reste « probable » : la page dit pourquoi, et
+  « Réapprendre la boîte » repart de zéro. Avec trop peu de rapports
   vus, l'application affiche « apprentissage » plutôt qu'un numéro faux. Point mort ou
   embrayage enfoncé : « N ». Électrique et CVT : sans rapports.
 - **Rapport optimal.** C'est le plus haut rapport qui garde le moteur dans sa plage économique :

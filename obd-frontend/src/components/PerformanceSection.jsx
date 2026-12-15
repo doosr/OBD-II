@@ -52,6 +52,27 @@ export default function PerformanceSection({ liveData, streamData, notify }) {
 }
 
 // ─── Quel rapport mettre ? ─────────────────────────────────────────────────────
+// Pourquoi le tableau n'est pas « Exact » (table.why, drive_profile.js gearTable)
+function notExactText(profile) {
+  const t = profile?.table || {};
+  const sim = Boolean(profile?.sim);
+  const list = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} et ${names[names.length - 1]}` : names[0] || '');
+  if (t.why === 'gears_unknown') {
+    return sim
+      ? 'Pas « Exact » : le nombre de rapports n’est pas renseigné (case « Nombre de rapports renseigné » du simulateur).'
+      : 'Pas « Exact » : le nombre de rapports de la boîte n’est pas renseigné (onglet Véhicule, « Nombre de rapports »).';
+  }
+  if (t.why === 'missing') {
+    const missing = (t.gears || []).filter((g) => !g.learned).map((g) => `la ${gearName(g.gear)}`);
+    return `Pas « Exact » : ${list(missing)} ${missing.length > 1 ? 'n’ont' : 'n’a'} pas encore été ${missing.length > 1 ? 'vues' : 'vue'} au-dessus de 15 km/h et 1 000 tr/min. Roulez quelques secondes à allure stable dans ce rapport.`;
+  }
+  if (t.why === 'ambiguous') {
+    const vals = (t.extra || []).map((c) => fmt(c.k, 1));
+    return `Pas « Exact » : ${vals.length > 1 ? `d’autres valeurs de régime ÷ vitesse (${list(vals)} tr/min par km/h) ont été vues` : `une autre valeur de régime ÷ vitesse (${vals[0]} tr/min par km/h) a été vue`} presque aussi souvent que les rapports retenus (${sim ? 'régime choisi à la main avec le curseur' : 'embrayage qui patine longtemps, ou mauvais nombre de rapports'}). Le site a gardé les valeurs dont l’étagement ressemble le plus à une vraie boîte, sans certitude : « Réapprendre » repart de zéro.`;
+  }
+  return '';
+}
+
 function ShiftAdviceCard({ liveData, profile }) {
   const d = liveData?.drive || null;
   const speed = Number(liveData?.speed);
@@ -199,6 +220,9 @@ function ShiftAdviceCard({ liveData, profile }) {
           précise{profile.table.dropped.some((c) => c.v) ? `, vu jusqu’à ${Math.max(...profile.table.dropped.map((c) => c.v || 0))} km/h` : ''}).
           {profile.table.gears?.[0] && !profile.table.gears[0].learned ? ' La 1re n’a pas encore été vue au-dessus de 15 km/h : elle est estimée (≈).' : ''}
         </div>
+      )}
+      {learnedTable && !exact && notExactText(profile) && (
+        <div style={{ color: 'var(--orange)', fontSize: '0.76rem', marginTop: 4 }}>{notExactText(profile)}</div>
       )}
       {!noGears && !revK && (
         <div className="drive-dim" style={{ marginTop: 4 }}>

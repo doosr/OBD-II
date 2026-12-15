@@ -23,6 +23,9 @@ const CONFIRM_N = 3;          // lectures stables pour retenir un rapport
 // Écart minimal entre deux rapports voisins d'une vraie boîte (rapport ÷ rapport suivant) :
 // 12 % jusqu'à 6 rapports, 10 % pour 7 et 8 (Mercedes 7G : 1,12), 6 % pour 9 et 10 (Ford 10R : 1,08).
 // Plus proches, l'un des deux est faux : embrayage qui patine, vitesse lue au km/h près à basse vitesse.
+// Valeur vue en plus des rapports retenus : elle empêche « exact » si elle a été vue plus d'un quart
+// du nombre de lectures du rapport retenu le moins vu (sinon : patinage passager, négligeable)
+const EXTRA_RATIO = 4;
 const minStep = (total) => (total >= 9 ? 1.06 : total >= 7 || !total ? 1.10 : 1.12);
 const MAX_CLUSTERS = 14;
 const MAX_PROFILES = 60;
@@ -400,7 +403,7 @@ function* combos(n, m, start = 0, acc = []) {
 function gearTable(profile, gearsSetting = 0) {
   const n0 = Number(gearsSetting) >= 4 && Number(gearsSetting) <= 10 ? Number(gearsSetting) : 0;
   let pool = (profile?.clusters || []).filter((c) => c.n >= CONFIRM_N);
-  if (!pool.length) return { gears: [], total: n0, learned: 0, confidence: 'none', gearsKnown: Boolean(n0), dropped: [] };
+  if (!pool.length) return { gears: [], total: n0, learned: 0, confidence: 'none', gearsKnown: Boolean(n0), dropped: [], extra: [], why: 'none' };
   // Deux rapports appris trop proches : on garde celui vu à la plus haute vitesse (lecture plus
   // précise), puis le plus vu ; l'autre est écarté (pas effacé : il reste dans le profil).
   pool = [...pool].sort((a, b) => b.k - a.k);
@@ -413,7 +416,33 @@ function gearTable(profile, gearsSetting = 0) {
     dropped.push(keepA ? b : a);
     pool.splice(keepA ? i : i - 1, 1);
   }
-  if (n0 && pool.length > n0) pool = [...pool].sort((a, b) => b.n - a.n).slice(0, n0);
+  // Plus de valeurs plausibles que de rapports : parmi celles vues assez souvent pour être un
+  // rapport, on garde le jeu dont l'étagement ressemble le plus à une vraie boîte (à égalité, le
+  // plus vu). Une valeur tenue longtemps sans être un rapport (régime choisi à la main, patinage)
+  // ne chasse donc pas un vrai rapport moins vu.
+  let extra = [];
+  if (n0 && pool.length > n0) {
+    const byN = [...pool].sort((a, b) => b.n - a.n);
+    const minTop = byN[n0 - 1].n;
+    const cand = byN.filter((c) => c.n * EXTRA_RATIO > minTop).sort((a, b) => b.k - a.k);
+    let chosen = byN.slice(0, n0);
+    if (cand.length > n0) {
+      const t = template(n0);
+      let bestFit = null;
+      for (const idx of combos(cand.length, n0)) {
+        const r = idx.map((i, j) => Math.log(cand[i].k) - Math.log(t[j]));
+        const mean = r.reduce((x, y) => x + y, 0) / r.length;
+        const score = r.reduce((x, y) => x + (y - mean) ** 2, 0);
+        const seen = idx.reduce((x, i) => x + cand[i].n, 0);
+        if (!bestFit || score < bestFit.score - 1e-9 || (Math.abs(score - bestFit.score) <= 1e-9 && seen > bestFit.seen)) {
+          bestFit = { score, seen, idx: [...idx] };
+        }
+      }
+      chosen = bestFit.idx.map((i) => cand[i]);
+    }
+    extra = byN.filter((c) => !chosen.includes(c));
+    pool = chosen;
+  }
   pool = [...pool].sort((a, b) => b.k - a.k);   // 1re = régime ÷ vitesse le plus grand
   // Nombre de rapports inconnu : 5 ou 6 (boîtes manuelles courantes), celui qui colle le mieux
   const totals = n0 ? [n0] : [...new Set([5, 6, Math.min(pool.length, 10)])].filter((n) => n >= pool.length && n >= 4);
@@ -443,13 +472,24 @@ function gearTable(profile, gearsSetting = 0) {
       ? { gear: g + 1, k: pool[j].k, learned: true, n: pool[j].n }
       : { gear: g + 1, k: Math.round(Math.exp(best.scale) * ti * 1000) / 1000, learned: false, n: 0 };
   });
+  // « exact » : nombre de rapports renseigné, tous vus, et aucune autre valeur vue presque aussi
+  // souvent qu'eux. Une valeur écartée (trop proche d'un vrai rapport) ne l'empêche pas : la 1re
+  // remplacée un temps par un faux rapport redevient exacte une fois vue.
+  const minKept = Math.min(...pool.map((c) => c.n));
+  const doubtful = extra.filter((c) => c.n * EXTRA_RATIO > minKept);
+  let why = null;   // pourquoi pas « exact »
+  if (!n0) why = 'gears_unknown';
+  else if (pool.length < total) why = 'missing';
+  else if (doubtful.length) why = 'ambiguous';
   let confidence;
-  if (pool.length === total && n0 && !dropped.length) confidence = 'exact';
+  if (!why) confidence = 'exact';
   else if (pool.length >= 2 && second - best.score > 0.01) confidence = 'probable';
   else confidence = 'incertain';
+  const brief = (c) => ({ k: c.k, n: c.n, v: c.v || null });
   return {
-    gears, total, learned: pool.length, confidence, gearsKnown: Boolean(n0),
-    dropped: dropped.map((c) => ({ k: c.k, n: c.n, v: c.v || null }))
+    gears, total, learned: pool.length, confidence, gearsKnown: Boolean(n0), why,
+    dropped: dropped.map(brief),
+    extra: doubtful.map(brief)
   };
 }
 

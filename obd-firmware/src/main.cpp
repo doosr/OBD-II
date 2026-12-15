@@ -67,7 +67,6 @@ bool          bodyLogged    = false;  // premier corps du trajet affiché sur le
 bool          ntpStarted    = false;
 bool          dtcChanged    = false;  // force un envoi immédiat au backend
 bool          mode06OnStart = false;  // branché contact mis : mode 06 relu au premier démarrage
-bool          modScanPending = false; // lecture des calculateurs à faire (Ford branchée, demande du site)
 Preferences   prefs;                  // mémoire permanente (mode de connexion choisi)
 int           pendingMode   = -1;     // changement de mode demandé par le site
 
@@ -231,16 +230,35 @@ static void finishDiagnostic() {
   webServer.broadcastState(state);
 }
 
-// ─── Lecture des calculateurs (ECM, ABS, SRS, BCM, IPC… adresses Ford) ──
-// Bloque l'UART ~10 s : aucun envoi Warsha pendant ce temps. Le résultat va au
-// backend (application web), à la page locale et au port série, jamais à Warsha.
-static void runModuleScan() {
-  modScanPending = false;
+// ─── Lecture des calculateurs (ECM, ABS, SRS, BCM, IPC…) ──
+// Adresses de la marque envoyées par le site (d'après le VIN) : {"m":[["ABS","713","77D"],…]}
+// (nom, requête, réponse en hexadécimal) ; sans elles, table Ford. Bloque l'UART environ
+// 0,7 s par adresse : aucun envoi Warsha pendant ce temps. Le résultat va au backend
+// (application web) et au port série, jamais à Warsha.
+static void runModuleScan(const String& payload) {
+  std::vector<ModuleTarget> list;
+  JsonDocument doc;
+  if (payload.length() && deserializeJson(doc, payload) == DeserializationError::Ok) {
+    for (JsonArrayConst a : doc["m"].as<JsonArrayConst>()) {
+      if (list.size() >= 40) break;
+      ModuleTarget t;
+      for (const char* p = a[0] | ""; *p && t.id.length() < 10; p++) {
+        if (isalnum((unsigned char)*p) || *p == '-') t.id += *p;   // texte sûr pour le JSON
+      }
+      t.tx = (uint16_t)strtoul(a[1] | "0", nullptr, 16);
+      t.rx = (uint16_t)strtoul(a[2] | "0", nullptr, 16);
+      if (t.id.length() && t.tx && t.tx <= 0x7FF && t.rx <= 0x7FF) list.push_back(t);
+    }
+  }
   if (state.obdReady) {
-    scanner.scanModules(state.modules, state.modError);
+    scanner.scanModules(list, state.modules, state.modError);
+    state.modEcus = scanner.ecuList();
+    state.modMs   = scanner.lastModulesMs();
   } else {
     state.modules.clear();
     state.modError = "Véhicule non connecté (contact mis ?)";
+    state.modEcus  = "";
+    state.modMs    = 0;
   }
   state.modSeq++;      // le backend enregistre cette lecture, même ratée (message affiché)
   dtcChanged = true;   // envoi immédiat au backend
@@ -297,12 +315,10 @@ static void onObdConnected() {
   if (state.dtcDetails.empty()) {
     history.record(state, "Connexion — " + uptimeStamp());
   }
-  // Ford (d'après le VIN lu dans la voiture) : calculateurs lus juste après la connexion.
-  // Autres marques : seulement à la demande du site (la table d'adresses est celle de Ford).
+  // Calculateurs : lus à la demande du site, qui envoie les adresses de la marque après
+  // avoir décodé le VIN (et lance lui-même une lecture quand il découvre une nouvelle voiture)
   state.modules.clear();
   state.modError = "";
-  const VinInfo vi = vin::decode(state.ecuVin, false);
-  modScanPending = vi.make && strcmp(vi.make, "Ford") == 0;
 }
 
 // ─── La voiture répond : moteur tournant ? ───────────────────
@@ -433,6 +449,7 @@ static void runClear(const String& payload) {
       ClearTarget t;
       t.tx  = strtoul(a[0] | "0", nullptr, 16);
       t.dtc = a[1] | 0xFFFFFFUL;
+      t.rx  = strtoul(a[2] | "0", nullptr, 16);   // adresse de réponse (absente : tx + 8)
       if (t.tx) list.push_back(t);
     }
   }
@@ -478,7 +495,7 @@ static void runBackendCommands(const std::vector<BackendCommand>& commands) {
         if (state.obdReady) finishDiagnostic();
       }
     } else if (cmd == "SCAN_MODULES") {
-      runModuleScan();
+      runModuleScan(c.payload);
     } else if (cmd == "REBOOT") {
       delay(200);
       ESP.restart();
@@ -740,9 +757,6 @@ void loop() {
   std::vector<BackendCommand> commands;
   if (backend.takeCommands(commands)) runBackendCommands(commands);
 #endif
-
-  // Lecture des calculateurs demandée à la connexion (Ford)
-  if (modScanPending && state.obdReady && pendingMode < 0) runModuleScan();
 
 #if ENABLE_BACKEND_PUSH
 

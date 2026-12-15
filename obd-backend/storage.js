@@ -38,6 +38,7 @@ const DEFAULT_STORE = {
   diagnostics: [],
   // Lectures des calculateurs envoyées par le boîtier (ecu_modules.js), la plus récente en premier
   moduleScans: [],
+  moduleTables: {},     // adresses des calculateurs corrigées à l'atelier, par voiture (module_tables.js)
   // Test en cours (voiture diagnostiquée) ; nouveau test automatique quand la voiture change
   currentTest: null,
   autoNewTest: true,
@@ -46,6 +47,9 @@ const DEFAULT_STORE = {
   lastClear: null,
   // Conduite, par voiture (drive_profile.js) : rapports appris, pics de couple / puissance mesurés
   driveProfiles: {},
+  // Page « Tous les PID » (all_pids.js) : seuils d'alerte par valeur, journal des dépassements
+  pidAlerts: {},
+  pidAlertLog: [],
   pendingCommands: [],
   telemetryLogsCount: 0
 };

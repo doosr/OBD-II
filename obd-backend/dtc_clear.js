@@ -10,8 +10,9 @@
 //  tous ses codes. Le site n'affiche « effacé » qu'après la réponse du boîtier, qui relit
 //  ensuite les défauts : un code effacé qui revient = panne toujours présente.
 //
-//  Commande au boîtier : CLEAR_DTC, payload {"t":[["760", dtc], …]} (adresse de requête hex,
-//  dtc = code + sous-code sur 3 octets, 16777215 = tous ses codes) ; sans payload = mode 04.
+//  Commande au boîtier : CLEAR_DTC, payload {"t":[["760", dtc, "768"], …]} (adresse de requête hex,
+//  dtc = code + sous-code sur 3 octets, 16777215 = tous ses codes, adresse de réponse si elle
+//  n'est pas requête + 8 : VW 713 → 77D…) ; sans payload = mode 04.
 //  Réponse du boîtier : "clr_seq" (+1 par effacement), "clr_msg", "clr": [[adresse, dtc, résultat, nrc]…]
 //  avec adresse "0" = effacement complet (mode 04) ; résultat 1 effacé, 0 refusé, -1 pas de
 //  réponse, -2 impossible (ligne K, adaptateur sans filtre).
@@ -94,7 +95,9 @@ function buildTargets(items) {
         continue;
       }
     }
-    targets.push({ tx, dtc, all: dtc === ALL, code, ftb, name: String(it?.name || '').slice(0, 30) });
+    const rxRaw = String(it?.rx || '').toUpperCase().trim();
+    const rx = /^[0-7][0-9A-F]{2}$/.test(rxRaw) && tx.length === 3 && rxRaw !== tx ? rxRaw : '';
+    targets.push({ tx, rx, dtc, all: dtc === ALL, code, ftb, name: String(it?.name || '').slice(0, 30) });
   }
   // Doublons retirés ; « tout le calculateur » remplace ses codes un par un
   const allTx = new Set(targets.filter((t) => t.all).map((t) => t.tx));
@@ -110,7 +113,7 @@ function buildTargets(items) {
 }
 
 function payloadFor(targets) {
-  return { t: targets.map((t) => [t.tx, t.dtc]) };
+  return { t: targets.map((t) => (t.rx ? [t.tx, t.dtc, t.rx] : [t.tx, t.dtc])) };
 }
 
 function resultText(res, nrc, full) {

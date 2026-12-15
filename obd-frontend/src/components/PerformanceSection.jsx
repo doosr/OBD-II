@@ -184,6 +184,14 @@ function ShiftAdviceCard({ liveData, profile }) {
           accélération ou en côte, restez un rapport plus bas. ≈ : rapport pas encore vu sur cette voiture.
         </div>
       )}
+      {learnedTable && profile?.table?.dropped?.length > 0 && (
+        <div style={{ color: 'var(--orange)', fontSize: '0.76rem', marginTop: 4 }}>
+          {profile.table.dropped.length === 1 ? 'Un rapport appris a été écarté' : `${profile.table.dropped.length} rapports appris ont été écartés`} :
+          trop proche d’un autre pour être un vrai rapport (embrayage qui patine, ou vitesse trop basse pour être
+          précise{profile.table.dropped.some((c) => c.v) ? `, vu jusqu’à ${Math.max(...profile.table.dropped.map((c) => c.v || 0))} km/h` : ''}).
+          {profile.table.gears?.[0] && !profile.table.gears[0].learned ? ' La 1re n’a pas encore été vue au-dessus de 15 km/h : elle est estimée (≈).' : ''}
+        </div>
+      )}
       {!noGears && !revK && (
         <div className="drive-dim" style={{ marginTop: 4 }}>
           Marche arrière : sa vitesse s’affiche quand le rapport de marche arrière, le pont et le pneu sont renseignés (carte

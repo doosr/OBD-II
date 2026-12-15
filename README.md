@@ -179,7 +179,11 @@ performances » de la vue d'ensemble :
   pour chaque voiture en roulant (deux lectures stables de suite, au-dessus de 15 km/h et de
   1 000 tr/min). Le rapport est **exact** quand tous les rapports ont été vus et que le nombre de
   rapports est renseigné. Il est « probable » quand certains rapports n'ont pas encore été vus :
-  ils sont alors placés d'après l'étagement habituel des boîtes. Avec trop peu de rapports
+  ils sont alors placés d'après l'étagement habituel des boîtes. Deux valeurs à moins de 12 %
+  l'une de l'autre (6 % pour 9 rapports et plus) ne peuvent pas être deux vrais rapports : c'est
+  un embrayage qui patine au démarrage, ou une vitesse trop basse pour être précise. Le serveur
+  garde celle vue à la vitesse la plus haute, écarte l'autre et affiche « probable » avec une
+  note. Avec trop peu de rapports
   vus, l'application affiche « apprentissage » plutôt qu'un numéro faux. Point mort ou
   embrayage enfoncé : « N ». Électrique et CVT : sans rapports.
 - **Rapport optimal.** C'est le plus haut rapport qui garde le moteur dans sa plage économique :
@@ -319,6 +323,34 @@ jour tout seul à chaque envoi sur la branche `main`.
 | `AI_MAX_PER_HOUR` / `AI_MAX_PER_DAY` | plafond d'analyses automatiques, 10 par heure et 30 par jour par défaut |
 | `WARSHA_DEVICE_SECRET` | secret de l'appareil Warsha pour le simulateur |
 | `DEVICE_SECRET`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` | liaison boîtier et Supabase |
+| `STORE_SUPABASE_URL`, `STORE_SUPABASE_KEY` | projet Supabase où garder les données du site (URL et clé publique) ; sans elles, rien n'est gardé |
+| `STORE_SECRET` | secret de cette copie, 8 caractères au moins ; à défaut `ADMIN_TOKEN` |
+
+### Données du site gardées dans Supabase
+
+Le disque de Render (offre gratuite) est effacé à chaque mise en ligne, redémarrage ou mise en
+veille : `data/obd_store.json` repart alors de la version du dépôt. Le serveur garde donc aussi
+toutes ses données dans une ligne de la table `obd_site_store` (`supabase_store.sql`) : voiture
+active, rapports appris, lectures des calculateurs, adresses corrigées, alertes, historique,
+analyses IA.
+
+- Il lit la copie au démarrage, avant d'ouvrir le port, puis la réécrit au plus toutes les 20 s
+  et à l'arrêt (signal `SIGTERM` de Render).
+- Si Supabase ne répond pas au démarrage, il réessaie chaque minute et n'écrit rien avant
+  d'avoir lu la copie : une copie ne peut pas être remplacée par des données vides.
+- La table n'est pas lisible avec la clé publique. Seules les fonctions `obd_store_load` et
+  `obd_store_save` y accèdent, avec le secret : le premier appel enregistre son empreinte, puis
+  un autre secret est refusé.
+- Le secret du boîtier (`DEVICE_SECRET`) n'est pas copié.
+- Aucune valeur par défaut : sans `STORE_SUPABASE_URL`, rien ne part, pour ne jamais écrire par
+  erreur dans le projet Supabase de Warsha.
+- La page **Contrôles** affiche l'état (carte « Données du site ») ; détail :
+  `GET /api/storage/status`.
+
+Mise en place : exécuter `supabase_store.sql` dans Supabase › SQL Editor, puis ajouter les trois
+variables dans Render › Environment. Pour changer de secret :
+`update public.obd_site_store set secret_hash = null where id = 'main';` puis redémarrer le
+service avec le nouveau.
 
 Modèle pour un PC : `obd-backend/.env.example`, à copier en `.env`. Le fichier `.env` n'est jamais
 commité.
@@ -513,6 +545,7 @@ dtc_db.js         base des codes défaut (lue par le serveur et le boîtier)
 vehicles_db.js    catalogue des marques et des préfixes VIN
 source-data/      listes de codes constructeur qui ont servi à construire la base
 supabase_setup.sql  tables et fonction push_obd_data côté Supabase
+supabase_store.sql  copie permanente des données du site (table obd_site_store)
 render.yaml       déploiement Render
 ```
 
@@ -543,4 +576,5 @@ render.yaml       déploiement Render
 - Le mode 06 ne marche qu'en CAN, en général sur les voitures de 2008 et après. Certains tests
   constructeur s'affichent en valeur brute.
 - Sur l'offre gratuite, Render met le service en veille après 15 minutes sans trafic : le premier
-  chargement est alors lent. L'offre gratuite de Groq limite à environ une analyse IA par minute.
+  chargement est alors lent. Son disque est effacé à chaque redémarrage : sans les variables
+  `STORE_SUPABASE_*`, la voiture active et tout ce qui a été appris sont perdus. L'offre gratuite de Groq limite à environ une analyse IA par minute.

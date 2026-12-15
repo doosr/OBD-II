@@ -23,6 +23,14 @@ services:
       # Simulateur Warsha (POST /api/warsha-sim) : secret de l'appareil dans Warsha, à saisir dans Render
       - key: WARSHA_DEVICE_SECRET
         sync: false
+      # Données du site gardées dans Supabase (storage.js, supabase_store.sql) : le disque de Render
+      # est effacé à chaque mise en ligne. URL et clé publique du projet, secret long (sinon ADMIN_TOKEN)
+      - key: STORE_SUPABASE_URL
+        sync: false
+      - key: STORE_SUPABASE_KEY
+        sync: false
+      - key: STORE_SECRET
+        sync: false
       - key: SUPABASE_URL
         value: https://wyfgchvdywttajkyezxb.supabase.co
       - key: SUPABASE_ANON_KEY

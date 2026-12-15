@@ -20,6 +20,10 @@ const STABLE = 0.03;          // deux lectures de suite à moins de 3 % : embray
 const SAME_GEAR = 0.04;       // même rapport si à moins de 4 %
 const MATCH = 0.06;           // lecture reconnue comme un rapport si à moins de 6 %
 const CONFIRM_N = 3;          // lectures stables pour retenir un rapport
+// Écart minimal entre deux rapports voisins d'une vraie boîte (rapport ÷ rapport suivant) :
+// 12 % jusqu'à 6 rapports, 10 % pour 7 et 8 (Mercedes 7G : 1,12), 6 % pour 9 et 10 (Ford 10R : 1,08).
+// Plus proches, l'un des deux est faux : embrayage qui patine, vitesse lue au km/h près à basse vitesse.
+const minStep = (total) => (total >= 9 ? 1.06 : total >= 7 || !total ? 1.10 : 1.12);
 const MAX_CLUSTERS = 14;
 const MAX_PROFILES = 60;
 const SAMPLE_GAP_MS = 6000;   // deux lectures plus espacées ne se comparent pas
@@ -360,8 +364,9 @@ function learnRatio(profile, mem, rpm, speed, now) {
   if (best) {
     best.c.n += 1;
     best.c.k = Math.round((best.c.k + (k - best.c.k) / Math.min(best.c.n, 50)) * 1000) / 1000;
+    best.c.v = Math.max(best.c.v || 0, Math.round(speed));   // plus haute vitesse vue dans ce rapport
   } else {
-    cl.push({ k: Math.round(k * 1000) / 1000, n: 1 });
+    cl.push({ k: Math.round(k * 1000) / 1000, n: 1, v: Math.round(speed) });
   }
   // Deux groupes devenus voisins : un seul rapport
   cl.sort((a, b) => b.k - a.k);
@@ -370,6 +375,7 @@ function learnRatio(profile, mem, rpm, speed, now) {
       const a = cl[i - 1], b = cl[i], n = a.n + b.n;
       a.k = Math.round(((a.k * a.n + b.k * b.n) / n) * 1000) / 1000;
       a.n = n;
+      a.v = Math.max(a.v || 0, b.v || 0);
       cl.splice(i, 1);
     }
   }
@@ -394,7 +400,19 @@ function* combos(n, m, start = 0, acc = []) {
 function gearTable(profile, gearsSetting = 0) {
   const n0 = Number(gearsSetting) >= 4 && Number(gearsSetting) <= 10 ? Number(gearsSetting) : 0;
   let pool = (profile?.clusters || []).filter((c) => c.n >= CONFIRM_N);
-  if (!pool.length) return { gears: [], total: n0, learned: 0, confidence: 'none', gearsKnown: Boolean(n0) };
+  if (!pool.length) return { gears: [], total: n0, learned: 0, confidence: 'none', gearsKnown: Boolean(n0), dropped: [] };
+  // Deux rapports appris trop proches : on garde celui vu à la plus haute vitesse (lecture plus
+  // précise), puis le plus vu ; l'autre est écarté (pas effacé : il reste dans le profil).
+  pool = [...pool].sort((a, b) => b.k - a.k);
+  const dropped = [];
+  const step = minStep(n0);
+  for (let i = 1; i < pool.length;) {
+    if (pool[i - 1].k / pool[i].k >= step) { i++; continue; }
+    const a = pool[i - 1], b = pool[i];
+    const keepA = (a.v || 0) !== (b.v || 0) ? (a.v || 0) > (b.v || 0) : a.n >= b.n;
+    dropped.push(keepA ? b : a);
+    pool.splice(keepA ? i : i - 1, 1);
+  }
   if (n0 && pool.length > n0) pool = [...pool].sort((a, b) => b.n - a.n).slice(0, n0);
   pool = [...pool].sort((a, b) => b.k - a.k);   // 1re = régime ÷ vitesse le plus grand
   // Nombre de rapports inconnu : 5 ou 6 (boîtes manuelles courantes), celui qui colle le mieux
@@ -426,10 +444,13 @@ function gearTable(profile, gearsSetting = 0) {
       : { gear: g + 1, k: Math.round(Math.exp(best.scale) * ti * 1000) / 1000, learned: false, n: 0 };
   });
   let confidence;
-  if (pool.length === total && n0) confidence = 'exact';
+  if (pool.length === total && n0 && !dropped.length) confidence = 'exact';
   else if (pool.length >= 2 && second - best.score > 0.01) confidence = 'probable';
   else confidence = 'incertain';
-  return { gears, total, learned: pool.length, confidence, gearsKnown: Boolean(n0) };
+  return {
+    gears, total, learned: pool.length, confidence, gearsKnown: Boolean(n0),
+    dropped: dropped.map((c) => ({ k: c.k, n: c.n, v: c.v || null }))
+  };
 }
 
 // Rapport engagé d'après régime ÷ vitesse

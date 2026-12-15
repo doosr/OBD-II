@@ -112,6 +112,7 @@ export default function ControlsSection({ liveData, simState, bridgeState, stats
             <option value="misfire">Ratés d&apos;allumage</option>
             <option value="rail_pressure">Pression rail faible</option>
             <option value="hybrid_hv">Défaut HV hybride</option>
+            <option value="drive">Conduite et boîte de vitesses (réglages : page Moteur &amp; Boîte)</option>
           </select>
         </div>
 

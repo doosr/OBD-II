@@ -9,6 +9,7 @@ import { GEAR_SPEEDS, gearsOf } from './EcoDriveCard';
 import PowerMapCard from './PowerMapCard';
 import TireSpeedCard from './TireSpeedCard';
 import ReverseCard from './ReverseCard';
+import DriveSimCard from './DriveSimCard';
 import { ECO_BAND_FILL, fmt, interp, nearest, niceMax, niceStep, ticks } from '../lib/scale';
 
 // Moteur & boîte : quel rapport mettre (tableau des vitesses), diagramme des vitesses
@@ -25,16 +26,20 @@ export default function PerformanceSection({ liveData, streamData, notify }) {
   const learned = d?.gears_learned || 0;
 
   // Relu quand la voiture change, quand un rapport est appris, et toutes les 15 s (courbe mesurée)
+  // (toutes les 3 s pendant le simulateur de conduite, pour suivre l'apprentissage)
+  const [reloadTick, setReloadTick] = useState(0);
+  const simOn = Boolean(profile?.sim);
   useEffect(() => {
     let alive = true;
     const load = () => apiFetch('/api/obd/drive').then((j) => alive && setProfile(j.data || null)).catch(() => {});
     load();
-    const t = setInterval(load, 15000);
+    const t = setInterval(load, simOn ? 3000 : 15000);
     return () => { alive = false; clearInterval(t); };
-  }, [carKey, learned]);
+  }, [carKey, learned, reloadTick, simOn]);
 
   return (
     <div>
+      <DriveSimCard liveData={liveData} profile={profile} notify={notify} onChanged={() => setReloadTick((n) => n + 1)} />
       <ShiftAdviceCard liveData={liveData} profile={profile} />
       <DriveCard liveData={liveData} notify={notify} />
       <GearDiagramCard liveData={liveData} profile={profile} />
@@ -121,11 +126,14 @@ function ShiftAdviceCard({ liveData, profile }) {
     <div className="card">
       <div className="card-header">
         <div className="card-title"><Route size={16} style={{ verticalAlign: '-2px', marginRight: 6 }} />Quel rapport mettre ?</div>
-        {learnedTable && (
-          <span className={`card-badge ${exact ? 'ok' : 'warn'}`}>
-            {exact ? 'Exact pour cette voiture' : `Probable (${profile.table.learned}/${profile.table.total} rapports appris)`}
-          </span>
-        )}
+        <span className="card-badges">
+          {profile?.sim && <span className="card-badge sim" title="Simulateur de conduite en marche : voiture simulée, pas la vraie">Simulation</span>}
+          {learnedTable && (
+            <span className={`card-badge ${exact ? 'ok' : 'warn'}`}>
+              {exact ? 'Exact pour cette voiture' : `Probable (${profile.table.learned}/${profile.table.total} rapports appris)`}
+            </span>
+          )}
+        </span>
       </div>
 
       <div className="perf-hero">{headline}</div>

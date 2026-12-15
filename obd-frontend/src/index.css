@@ -274,6 +274,8 @@ code, .mono {
 .card-badge.ok { background: rgba(0, 230, 118, 0.15); color: var(--green); border: 1px solid rgba(0, 230, 118, 0.3); }
 .card-badge.warn { background: rgba(255, 145, 0, 0.15); color: var(--orange); border: 1px solid rgba(255, 145, 0, 0.3); }
 .card-badge.error { background: rgba(255, 23, 68, 0.15); color: var(--red); border: 1px solid rgba(255, 23, 68, 0.3); }
+.card-badge.sim { background: rgba(140, 92, 255, 0.15); color: #b394ff; border: 1px solid rgba(140, 92, 255, 0.35); }
+.card-badges { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 
 .action-btn {
   background: linear-gradient(135deg, var(--cyan2), var(--purple2));
@@ -899,4 +901,24 @@ code, .mono {
   .report-section-title, .vin-detail-value.highlight { color: #0f172a !important; }
   .vin-detail-label, .stat-label, .gauge-label { color: #475569 !important; }
   .report-notes { border: 1px solid #94a3b8 !important; color: #111827 !important; }
+}
+
+/* Simulateur de conduite (DriveSimCard) */
+.dsim-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.dsim-seg { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.dsim-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px; align-items: end; }
+.dsim-check { display: flex; align-items: flex-start; gap: 8px; font-size: 0.82rem; min-height: 38px; }
+.dsim-check small { display: block; margin-top: 2px; }
+.dsim-check input { accent-color: var(--cyan); width: 16px; height: 16px; }
+.dsim-manual { margin-top: 14px; display: grid; gap: 10px; }
+.dsim-slider { display: grid; grid-template-columns: 90px 1fr 120px; gap: 12px; align-items: center; }
+.dsim-slider .field-label { margin: 0; }
+.dsim-slider input[type=range] { width: 100%; accent-color: var(--cyan); height: 28px; }
+.dsim-val { font-variant-numeric: tabular-nums; text-align: right; }
+.dsim-gears { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dsim-now { margin-top: 12px; font-size: 0.84rem; font-weight: 400; color: var(--text2); font-variant-numeric: tabular-nums; }
+.dsim-now strong { color: var(--text); }
+@media (max-width: 640px) {
+  .dsim-slider { grid-template-columns: 1fr auto; }
+  .dsim-slider input[type=range] { grid-column: 1 / -1; grid-row: 2; }
 }

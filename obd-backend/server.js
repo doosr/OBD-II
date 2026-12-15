@@ -22,6 +22,7 @@ const dtcClear = require('./dtc_clear');
 const driveProfile = require('./drive_profile');
 const allPids = require('./all_pids');
 const moduleTables = require('./module_tables');
+const driveSim = require('./drive_sim');
 
 const PORT = process.env.PORT || 3001;
 const app = express();
@@ -92,8 +93,20 @@ const simState = {
   active: false,
   scenario: 'normal',
   phase: 0,
-  timer: null
+  timer: null,
+  // Scénario « drive » : voiture simulée à boîte connue (drive_sim.js), apprise à part
+  drive: driveSim.create()
 };
+
+// Store dont la page Moteur & Boîte lit les rapports : celui de la voiture simulée pendant le
+// simulateur de conduite, sinon le vrai (les vraies voitures n'apprennent jamais du simulateur)
+function driveStore() {
+  return simState.active && simState.scenario === 'drive' ? simState.drive.store : store;
+}
+
+function driveSimView() {
+  return driveSim.view(simState.drive, simState.active && simState.scenario === 'drive');
+}
 
 // Valeur capteur : le premier champ présent l'emporte ; null (non lu par le boîtier),
 // absent ou invalide = null. Jamais de valeur inventée (12,6 V, 65 % de carburant…).
@@ -750,8 +763,11 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     stopSimulator();
   }
   const frame = normalizeObdFrame(rawBody, source);
-  // Rapport engagé / optimal, couple, puissance (frame.drive) ; le simulateur n'apprend rien
-  if (driveProfile.onFrame(frame, store, { learn: source !== 'simulator' }) && Date.now() - lastDriveSave > 30000) {
+  // Rapport engagé / optimal, couple, puissance (frame.drive). Le simulateur n'apprend rien,
+  // sauf le simulateur de conduite, dans le store de sa voiture simulée (en mémoire)
+  const ds = source === 'simulator' ? driveStore() : store;
+  if (driveProfile.onFrame(frame, ds, { learn: source !== 'simulator' || ds !== store })
+      && ds === store && Date.now() - lastDriveSave > 30000) {
     lastDriveSave = Date.now();
     saveStore(store);
   }
@@ -797,8 +813,9 @@ function processIncomingFrame(rawBody, source = 'esp32') {
   // Copie vers Supabase (throttled 5s) : seulement pour le simulateur de ce backend.
   // Le boîtier ESP32 envoie lui-même à Warsha (rpc/push_obd_data, avec son propre secret) :
   // renvoyer ses trames ici les doublerait, dans l'ancien format et sous un autre appareil.
+  // Le simulateur de conduite n'envoie rien (aucune nouvelle donnée vers Warsha).
   if (source === 'simulator') {
-    supabaseService.pushLiveTelemetry(frame).catch(() => {});
+    if (simState.scenario !== 'drive') supabaseService.pushLiveTelemetry(frame).catch(() => {});
   } else {
     syncVehicleWithBox(rawBody, frame).catch(() => {});
     ai.onFrame(frame);
@@ -929,7 +946,21 @@ function generateSimTick() {
   // Freeze frame (mode 02) : état moteur figé au déclenchement du défaut
   let ff = { ff_rpm: 0, ff_spd: 0, ff_tmp: 0, ff_load: 0 };
 
+  let gearsFrame;
+  let carV = v;
+  let tag = simState.scenario;
   switch (simState.scenario) {
+    case 'drive': {
+      // Simulateur de conduite : régime et vitesse d'une vraie boîte (ou réglés à la main)
+      const t = driveSim.tick(simState.drive);
+      rpm = t.rpm; speed = t.speed; load = t.load; tps = t.tps;
+      map = Math.round(30 + load * 0.7);
+      maf = Number((rpm > 0 ? 2 + (rpm / 1000) * (load / 12) : 0).toFixed(1));
+      carV = simState.drive.store.activeVehicle;
+      gearsFrame = simState.drive.gears;
+      tag = simState.drive.mode === 'manual' ? 'conduite, manuel' : 'conduite';
+      break;
+    }
     case 'overheat':
       temp = Math.round(109 + Math.sin(p) * 3);
       dtc = ['P0128'];
@@ -972,16 +1003,17 @@ function generateSimTick() {
     ecus: 1,
     readiness_known: true,
     obd_ready: true,
-    conn_mode: `Simulateur (${simState.scenario})`,
+    conn_mode: `Simulateur (${tag})`,
     proto: 'ISO 15765-4 CAN 11b/500k',
     baud: 500000,
     elm: 'ELM327 v1.5 (Sim)',
-    make: v.make,
-    model: v.model,
-    year: v.year,
-    engine: v.engine,
-    fuel: v.fuel,
-    vin: v.vin,
+    make: carV.make,
+    model: carV.model,
+    year: carV.year,
+    engine: carV.engine,
+    fuel: carV.fuel,
+    vin: carV.vin,
+    ...(gearsFrame ? { gears: gearsFrame, gearbox: 'manual' } : {}),
     dtc
   }, 'simulator');
 }
@@ -992,7 +1024,7 @@ function startSimulator(scenario = 'normal') {
   simState.active = true;
   if (simState.timer) clearInterval(simState.timer);
   generateSimTick();
-  simState.timer = setInterval(generateSimTick, 1200);
+  simState.timer = setInterval(generateSimTick, simState.scenario === 'drive' ? driveSim.intervalMs(simState.drive) : 1200);
   broadcastWs({ type: 'simulator_status', simulator: { active: true, scenario: simState.scenario } });
 }
 
@@ -1430,7 +1462,30 @@ app.post('/api/obd/pids/alerts/clear-log', requireAdmin, (req, res) => {
 });
 
 app.get('/api/obd/drive', (req, res) => {
-  res.json({ success: true, data: driveProfile.profileView(store) });
+  const sim = driveSimView();
+  res.json({ success: true, data: { ...driveProfile.profileView(driveStore()), sim: sim.active ? sim : null } });
+});
+
+// Simulateur de conduite (page Moteur & Boîte) : réglages, régime et vitesse à la main
+app.get('/api/obd/simulator/drive', (req, res) => {
+  res.json({ success: true, data: driveSimView() });
+});
+
+app.post('/api/obd/simulator/drive', requireAdmin, (req, res) => {
+  const b = req.body || {};
+  if (b.enabled === false) {
+    if (simState.scenario === 'drive') stopSimulator();
+    return res.json({ success: true, data: driveSimView() });
+  }
+  const d = simState.drive;
+  const before = { mode: d.mode, rate: d.rate };
+  driveSim.update(d, b);
+  if (b.reset === true) driveProfile.resetProfile(d.store, d.store.activeVehicle, true);
+  const running = simState.active && simState.scenario === 'drive';
+  // Démarrage, ou cadence changée (manuel : une lecture par seconde ; auto : ×1 ou ×4)
+  if (b.enabled === true && !running) startSimulator('drive');
+  else if (running && (before.mode !== d.mode || before.rate !== d.rate)) startSimulator('drive');
+  res.json({ success: true, data: driveSimView() });
 });
 
 // Pneu et rapports de boîte / pont de la voiture active (page Moteur & Boîte). Gardés sur le
@@ -1474,9 +1529,10 @@ app.post('/api/obd/vehicle/transmission', requireAdmin, (req, res) => {
 
 // Réapprendre la boîte (rapports) ; all = true : aussi les pics de couple / puissance mesurés
 app.post('/api/obd/drive/reset', requireAdmin, (req, res) => {
-  const done = driveProfile.resetProfile(store, store.activeVehicle, req.body?.all === true);
-  if (done) saveStore(store);
-  res.json({ success: true, reset: done, data: driveProfile.profileView(store) });
+  const ds = driveStore();   // simulateur de conduite en marche : sa voiture simulée
+  const done = driveProfile.resetProfile(ds, ds.activeVehicle, req.body?.all === true);
+  if (done && ds === store) saveStore(store);
+  res.json({ success: true, reset: done, data: driveProfile.profileView(ds) });
 });
 
 // 5. Commandes ESP32 (CLEAR_DTC, RESCAN_DTC, SCAN_MODULES, REBOOT)

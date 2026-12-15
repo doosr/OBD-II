@@ -309,6 +309,20 @@ jour tout seul à chaque envoi sur la branche `main`.
   atelier `ADMIN_TOKEN`.
 - **Simulateur Warsha** (`warsha_simulator.js`) : il envoie à Warsha exactement ce qu'enverrait le
   boîtier, pour tester sans voiture.
+- **Simulateur de conduite** (`drive_sim.js`, page Moteur & Boîte) : une voiture simulée à boîte
+  manuelle connue (4 à 7 rapports, pont, pneu 205/55 R16) envoie le régime et la vitesse comme le
+  boîtier, vitesse tronquée au km/h comme l'OBD. Il sert à essayer l'apprentissage des rapports et
+  « Quel rapport mettre ? » sans voiture.
+  - Trajet automatique (temps réel ou ×4) : démarrage, allure stable dans chaque rapport,
+    changements de rapport débrayé, freinage. Option « embrayage qui patine » : la 1re est lâchée
+    sous 15 km/h et la 2e repart en patinant, ce qui crée un faux rapport, que le serveur doit
+    écarter.
+  - Régime et vitesse à la main : deux curseurs, et des boutons de rapport (le régime suit alors
+    la vitesse).
+  - Le tableau compare la vraie boîte simulée à ce que le serveur a appris.
+  - La voiture simulée apprend dans son propre store, en mémoire : les vraies voitures ne sont
+    pas touchées, et rien n'est envoyé à Warsha. Un vrai boîtier qui se connecte arrête le
+    simulateur. Mot de passe atelier demandé.
 - **Pont local** (`esp32_bridge.js`) : il relaie les données d'un ESP32 joignable seulement en local
   (192.168.4.1) vers le serveur. Il ne sert que sur un PC.
 
@@ -365,7 +379,7 @@ serveur et l'application, utilisable sur téléphone comme sur PC.
 | Onglet | Contenu |
 |---|---|
 | Vue d'ensemble | état de la voiture, **kilométrage**, **diagnostic IA**, **autotests mode 06**, éco-conduite, **rapport engagé / optimal, couple, puissance**, score de santé |
-| Moteur & Boîte | **quel rapport mettre** (vitesses de chaque rapport, marche arrière comprise), **diagramme des vitesses**, **courbe caractéristique du moteur** (couple et puissance selon le régime), **pneu, roue et vitesse optimale**, **marche arrière** (signal lu dans un calculateur, ou estimée par régime ÷ vitesse), **puissance en temps réel** (couple × régime) |
+| Moteur & Boîte | **quel rapport mettre** (vitesses de chaque rapport, marche arrière comprise), **diagramme des vitesses**, **courbe caractéristique du moteur** (couple et puissance selon le régime), **pneu, roue et vitesse optimale**, **marche arrière** (signal lu dans un calculateur, ou estimée par régime ÷ vitesse), **puissance en temps réel** (couple × régime), **simulateur de conduite** |
 | Capteurs Live / Graphiques PID | jauges et courbes des valeurs en direct |
 | Tous les PID | **tous les PID annoncés par la voiture** : nom, valeur, unité, octets bruts, âge de la lecture ; recherche et filtres ; **courbe de n'importe quelle valeur** (6 au plus, 1, 5 ou 15 min) ; **alertes de seuil** mini / maxi avec journal ; **export CSV** du tableau et des courbes |
 | Codes Défauts | défauts de chaque calculateur, statut, description, « Rescanner » |

@@ -9,7 +9,7 @@
 // ═══════════════════════════════════════════════════════════════
 //  web_server.h — Serveur HTTP ESP32
 //  Routes : /, /setup, /data, /history, /history_data, /mfr_codes,
-//           /set_vehicle*, /cleardtc*, /clear_history*, /reboot*, /set_mode*, /set_brake*
+//           /set_vehicle*, /cleardtc*, /clear_history*, /reboot*, /set_mode*
 //  * = mot de passe atelier (WEB_ADMIN_USER / WEB_ADMIN_PASSWORD, secrets.h)
 // ═══════════════════════════════════════════════════════════════
 
@@ -31,9 +31,6 @@ public:
   // Changement de mode de connexion (0 câble, 1 Bluetooth, 2 auto) fourni par main.cpp
   void setModeHandler(std::function<void(int)> fn) { _modeHandler = fn; }
 
-  // Réglage du contacteur de frein (« bsig ») fourni par main.cpp : false si format invalide
-  void setBrakeHandler(std::function<bool(const String&)> fn) { _brakeHandler = fn; }
-
 private:
   WebServer         _server;
   WebSocketsServer  _ws;
@@ -41,7 +38,6 @@ private:
   DiagHistory&      _history;
   std::function<bool(String&)> _clearHandler;
   std::function<void(int)>     _modeHandler;
-  std::function<bool(const String&)> _brakeHandler;
 
   void _handleRoot();
   void _handleSetupPage();
@@ -54,7 +50,6 @@ private:
   void _handleClearHistory();
   void _handleReboot();
   void _handleSetMode();
-  void _handleSetBrake();
   bool _requireAdmin();
 
   String _buildJson();

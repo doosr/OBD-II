@@ -41,16 +41,6 @@ struct LiveData {
   // réponse, 4 impossible (K-Line, adaptateur sans ATCRA, en-tête d'un autre bus CAN)
   uint8_t leverSt     = 0;
   String  leverData;
-  // Freinage (brake.h) : contacteur lu par « bsig » (mêmes états que leverSt) et freinages du
-  // trajet, comptés par le boîtier. Remis à zéro au démarrage du moteur. Jamais envoyé à Warsha.
-  uint8_t  brakeSt    = 0;
-  String   brakeData;           // réponse brute du contacteur (hexadécimal)
-  int8_t   brakeOn    = -1;     // pédale : 1 appuyée, 0 relâchée, -1 inconnue (pas d'octet réglé, non lu)
-  float    decel      = NAN;    // m/s², > 0 = ralentit (entre les deux dernières lectures de vitesse)
-  uint16_t brakeCount = 0;      // freinages du trajet
-  uint16_t brakeHard  = 0;      // dont brusques (≥ BRAKE_HARSH)
-  float    brakeMax   = NAN;    // m/s² : ralentissement le plus fort du freinage en cours ou du dernier
-  uint32_t brakeMs    = 0;      // durée du dernier freinage terminé (ms, à un cycle près)
 };
 
 struct FreezeFrame {
@@ -197,34 +187,11 @@ struct OBDState {
   String        leverSig;
   uint32_t      leverTx = 0;                   // en-tête CAN du calculateur de boîte
   std::vector<uint8_t> leverReq;               // requête de lecture (services 21, 22 seulement)
-  // Contacteur de frein à lire (« bsig » : « 7E0:22XXXX:0:01 », vide = aucun), réglé sur la page
-  // locale (/setup) ou par le backend. Gardé en mémoire permanente avec le VIN de la voiture.
-  String        brakeSig;
-  uint32_t      brakeTx = 0;
-  std::vector<uint8_t> brakeReq;
-  int8_t        brakeByte = -1;   // octet de la réponse (0 = premier après le DID) ; -1 = réponse brute seulement
-  uint8_t       brakeMask = 0;
-  int16_t       brakeVal  = -1;   // (octet & masque) pédale appuyée ; -1 = résultat non nul
 };
 
-// « 7E1 » + « 223815 » : en-tête (3 ou 8 chiffres hexadécimaux) et requête de 2 à 8 octets,
-// lecture seule (services 21 et 22). Renvoie false si invalide (tx et req inchangés).
-inline bool parseDidRequest(const String& txHex, const String& reqHex, uint32_t& tx, std::vector<uint8_t>& req) {
-  if ((txHex.length() != 3 && txHex.length() != 8) || reqHex.length() < 4 || reqHex.length() > 16 || reqHex.length() % 2) return false;
-  const String all = txHex + reqHex;
-  for (unsigned i = 0; i < all.length(); i++) {
-    if (!isHexadecimalDigit(all[i])) return false;
-  }
-  std::vector<uint8_t> bytes;
-  for (unsigned i = 0; i < reqHex.length(); i += 2) bytes.push_back((uint8_t)strtoul(reqHex.substring(i, i + 2).c_str(), nullptr, 16));
-  if (bytes[0] != 0x21 && bytes[0] != 0x22) return false;   // lecture seule
-  tx = strtoul(txHex.c_str(), nullptr, 16);
-  req = bytes;
-  return true;
-}
-
-// Règle la lecture du levier : « 7E1:223815 » (voir parseDidRequest). Vide ou invalide = plus de
-// lecture. Renvoie true si le réglage a changé.
+// Règle la lecture du levier : « 7E1:223815 » = en-tête (3 ou 8 chiffres hexadécimaux) et requête
+// de 2 à 8 octets, lecture seule (services 21 et 22). Vide ou invalide = plus de lecture.
+// Renvoie true si le réglage a changé.
 inline bool setLeverSignal(OBDState& st, const String& s) {
   String sig = s;
   sig.trim();
@@ -237,59 +204,16 @@ inline bool setLeverSignal(OBDState& st, const String& s) {
   st.live.leverData = "";
   const int colon = sig.indexOf(':');
   if (colon < 3) return true;
-  if (parseDidRequest(sig.substring(0, colon), sig.substring(colon + 1), st.leverTx, st.leverReq)) st.leverSig = sig;
-  return true;
-}
-
-// Règle la lecture du contacteur de frein : « TX:REQ[:OCTET:MASQUE[:VALEUR]] », par exemple
-//   « 7E0:22XXXX »         réponse brute seulement (pour trouver l'octet qui suit la pédale) ;
-//   « 7E0:22XXXX:0:01 »    pédale appuyée quand le bit 01 du premier octet après le DID est à 1 ;
-//   « 7E0:22XXXX:2:10:00 » pédale appuyée quand (3e octet & 10) vaut 00.
-// OCTET en décimal (0 à 15), MASQUE et VALEUR en hexadécimal. Vide = plus de lecture.
-// Renvoie false si invalide (réglage précédent gardé).
-inline bool setBrakeSignal(OBDState& st, const String& s) {
-  String sig = s;
-  sig.trim();
-  sig.toUpperCase();
-  if (sig == st.brakeSig) return true;     // inchangé : la dernière lecture reste valable
-  String p[5];
-  uint8_t n = 0;
-  int from = 0;
-  while (sig.length()) {
-    const int c = sig.indexOf(':', from);
-    if (n == 5) return false;               // trop de parties
-    p[n++] = sig.substring(from, c < 0 ? sig.length() : c);
-    if (c < 0) break;
-    from = c + 1;
+  const String tx = sig.substring(0, colon), req = sig.substring(colon + 1);
+  if ((tx.length() != 3 && tx.length() != 8) || req.length() < 4 || req.length() > 16 || req.length() % 2) return true;
+  for (unsigned i = 0; i < sig.length(); i++) {
+    if ((int)i != colon && !isHexadecimalDigit(sig[i])) return true;
   }
-  uint32_t tx = 0;
-  std::vector<uint8_t> req;
-  int8_t byteIdx = -1;
-  uint8_t mask = 0;
-  int16_t val = -1;
-  if (n) {
-    if (n < 2 || n == 3 || !parseDidRequest(p[0], p[1], tx, req)) return false;
-    if (n >= 4) {
-      const String& b = p[2];
-      if (b.length() < 1 || b.length() > 2 || !isDigit(b[0]) || (b.length() == 2 && !isDigit(b[1]))) return false;
-      for (uint8_t k = 3; k < n; k++) {
-        if (p[k].length() < 1 || p[k].length() > 2 || !isHexadecimalDigit(p[k][0]) ||
-            (p[k].length() == 2 && !isHexadecimalDigit(p[k][1]))) return false;
-      }
-      byteIdx = (int8_t)b.toInt();
-      mask = (uint8_t)strtoul(p[3].c_str(), nullptr, 16);
-      if (byteIdx > 15 || mask == 0) return false;
-      if (n == 5) val = (int16_t)(strtoul(p[4].c_str(), nullptr, 16) & mask);
-    }
-  }
-  st.brakeSig = sig;
-  st.brakeTx = tx;
-  st.brakeReq = req;
-  st.brakeByte = byteIdx;
-  st.brakeMask = mask;
-  st.brakeVal = val;
-  st.live.brakeSt = 0;
-  st.live.brakeData = "";
-  st.live.brakeOn = -1;
+  std::vector<uint8_t> bytes;
+  for (unsigned i = 0; i < req.length(); i += 2) bytes.push_back((uint8_t)strtoul(req.substring(i, i + 2).c_str(), nullptr, 16));
+  if (bytes[0] != 0x21 && bytes[0] != 0x22) return true;   // lecture seule
+  st.leverTx = strtoul(tx.c_str(), nullptr, 16);
+  st.leverReq = bytes;
+  st.leverSig = sig;
   return true;
 }

@@ -16,7 +16,6 @@
 #include "cloud_push.h"
 #include "backend_push.h"
 #include "eco_drive.h"
-#include "brake.h"
 #include "vin_decode.h"
 #include <ArduinoJson.h>
 
@@ -49,7 +48,6 @@ BackendPush    backend;    // backend Node (tâche réseau, cœur 0)
 #endif
 OBDReader      reader(elm);
 EcoDrive       eco;        // conseil de passage de rapport (éco-conduite)
-BrakeTracker   brakes;     // freinages du trajet (contacteur + ralentissement)
 DtcScanner     scanner(elm);
 OBDWebServer   webServer(state, history);
 
@@ -70,7 +68,6 @@ bool          ntpStarted    = false;
 bool          dtcChanged    = false;  // force un envoi immédiat au backend
 bool          mode06OnStart = false;  // branché contact mis : mode 06 relu au premier démarrage
 Preferences   prefs;                  // mémoire permanente (mode de connexion choisi)
-String        brakeVin;               // VIN de la voiture pour laquelle « bsig » a été réglé
 int           pendingMode   = -1;     // changement de mode demandé par le site
 
 static String uptimeStamp() {
@@ -159,7 +156,6 @@ static void startEngineSession() {
   reader.startSlowSweep();     // groupe lent relu dès les premiers cycles
   lastSlowSweep = millis();
   eco.resetTrip();
-  brakes.reset();              // compteurs remis à zéro avec state.live
   state.ecoShift = 0;
   state.ecoGear = 0;
   dtcChanged = true;
@@ -267,36 +263,11 @@ static void runModuleScan(const String& payload) {
   webServer.broadcastState(state);
 }
 
-// ─── Contacteur de frein : réglage « bsig » (page locale /setup, backend) ───
-// Gardé en mémoire permanente avec le VIN de la voiture (une autre voiture l'efface, voir
-// applyEcuVin). Renvoie false si le format est invalide (réglage précédent gardé).
-static bool applyBrakeSignal(const String& sig) {
-  const String before = state.brakeSig;
-  if (!setBrakeSignal(state, sig)) return false;
-  if (state.brakeSig == before) return true;
-  brakeVin = state.brakeSig.length() ? state.ecuVin : "";
-  prefs.putString("bsig", state.brakeSig);
-  prefs.putString("bsig_vin", brakeVin);
-  Serial.printf("[FREIN] Contacteur de frein : %s\n", state.brakeSig.length() ? state.brakeSig.c_str() : "pas de lecture");
-  return true;
-}
-
 // ─── VIN lu dans la voiture ──────────────────────────────────
 // Autre voiture que la précédente : on oublie sa marque et son modèle. Le backend
 // renvoie ceux du nouveau VIN (SET_VEHICLE) après l'avoir décodé.
 static void applyEcuVin() {
   if (state.ecuVin.length() != 17) return;
-  // Contacteur de frein réglé pour une autre voiture : oublié. Réglé avant la lecture du VIN :
-  // rattaché à cette voiture.
-  if (state.brakeSig.length() && brakeVin != state.ecuVin) {
-    if (brakeVin.length() == 17) {
-      Serial.println("[FREIN] Autre véhicule — lecture du contacteur de frein oubliée");
-      applyBrakeSignal("");
-    } else {
-      brakeVin = state.ecuVin;
-      prefs.putString("bsig_vin", brakeVin);
-    }
-  }
   if (state.vehicle.vin.length() == 17 && state.vehicle.vin != state.ecuVin) {
     state.vehicle.make   = "Inconnu";
     state.vehicle.model  = "Inconnu";
@@ -398,9 +369,6 @@ static void applyVehicle(const String& json) {
   if (state.vehicle.vin.length() != 17 && doc["vin"].is<const char*>()) state.vehicle.vin = doc["vin"].as<String>();
   if (doc["lsig"].is<const char*>() && setLeverSignal(state, doc["lsig"].as<String>())) {
     Serial.printf("[LEV] Levier de boîte : %s\n", state.leverSig.length() ? state.leverSig.c_str() : "pas de lecture");
-  }
-  if (doc["bsig"].is<const char*>() && !applyBrakeSignal(doc["bsig"].as<String>())) {
-    Serial.println("[FREIN] Réglage « bsig » du backend invalide — ignoré");
   }
   Serial.printf("[VEH] %s %s %s\n", state.vehicle.make.c_str(), state.vehicle.model.c_str(), state.vehicle.year.c_str());
 }
@@ -541,21 +509,6 @@ static void logAllValues(const char* when) {
                 v2s(l.odometerKm, 1, " km").c_str());
 }
 
-// Réponse d'une lecture constructeur (DtcScanner::readDid) : 16 premiers octets en hexadécimal
-static String didHex(const std::vector<uint8_t>& data) {
-  String s;
-  char h[3];
-  for (size_t i = 0; i < data.size() && i < 16; i++) {
-    snprintf(h, sizeof(h), "%02X", data[i]);
-    s += h;
-  }
-  return s;
-}
-
-static const char* didResult(uint8_t st, const String& hex) {
-  return st == 1 ? hex.c_str() : st == 2 ? "refusé" : st == 3 ? "pas de réponse" : "impossible";
-}
-
 // ─── Levier de boîte automatique (lecture réglée par le backend) ───
 // Toutes les LEVER_PERIOD_MS, contact mis ou moteur tournant (après l'envoi Warsha) ; refusé ou
 // sans réponse : nouvel essai toutes les LEVER_RETRY_MS. Réponse brute pour le backend seulement,
@@ -569,40 +522,18 @@ static void readLever() {
   lastRead = millis();
   std::vector<uint8_t> data;
   l.leverSt = scanner.readDid(state.leverTx, state.leverReq, data);
-  l.leverData = didHex(data);
+  l.leverData = "";
+  char h[3];
+  for (size_t i = 0; i < data.size() && i < 16; i++) {
+    snprintf(h, sizeof(h), "%02X", data[i]);
+    l.leverData += h;
+  }
   static String last;
   const String now = String(l.leverSt) + ":" + l.leverData;
   if (now != last) {
     last = now;
-    Serial.printf("[LEV] %s → %s\n", state.leverSig.c_str(), didResult(l.leverSt, l.leverData));
-  }
-}
-
-// ─── Contacteur de frein (lecture réglée par « bsig ») ───────
-// À chaque appel : chaque cycle moteur tournant, toutes les ENGINE_POLL_MS contact mis.
-// Refusé ou sans réponse : nouvel essai toutes les LEVER_RETRY_MS seulement. Pédale décodée
-// avec l'octet et le masque du réglage ; sans eux, réponse brute seulement (pour les trouver).
-static void readBrakeSwitch() {
-  static unsigned long lastFail = 0;
-  LiveData& l = state.live;
-  if (!state.brakeTx || state.brakeReq.empty()) return;
-  if (l.brakeSt >= 2 && millis() - lastFail < LEVER_RETRY_MS) return;
-  std::vector<uint8_t> data;
-  l.brakeSt = scanner.readDid(state.brakeTx, state.brakeReq, data);
-  if (l.brakeSt >= 2) lastFail = millis();
-  l.brakeData = didHex(data);
-  const int8_t b = state.brakeByte;
-  l.brakeOn = -1;
-  if (l.brakeSt == 1 && b >= 0 && (size_t)b < data.size()) {
-    const uint8_t v = data[b] & state.brakeMask;
-    l.brakeOn = (state.brakeVal < 0 ? v != 0 : v == state.brakeVal) ? 1 : 0;
-  }
-  static String last;
-  const String now = String(l.brakeSt) + ":" + l.brakeData;
-  if (now != last) {
-    last = now;
-    Serial.printf("[FREIN] %s → %s%s\n", state.brakeSig.c_str(), didResult(l.brakeSt, l.brakeData),
-                  l.brakeOn == 1 ? " (pédale appuyée)" : l.brakeOn == 0 ? " (pédale relâchée)" : "");
+    Serial.printf("[LEV] %s → %s\n", state.leverSig.c_str(),
+                  l.leverSt == 1 ? l.leverData.c_str() : l.leverSt == 2 ? "refusé" : l.leverSt == 3 ? "pas de réponse" : "impossible");
   }
 }
 
@@ -646,7 +577,6 @@ static void runIdleRead() {
       if (reader.readVIN(state.ecuVin)) applyEcuVin();
     }
     readLever();   // contact mis, pied sur le frein : levier P, R, N, D, S, M
-    readBrakeSwitch();   // contact mis : pédale appuyée / relâchée pour trouver l'octet
     logAllValues("contact");
   }
   webServer.broadcastState(state);
@@ -702,8 +632,6 @@ static void runFastCycle() {
   const unsigned long gap = pushToWarsha(true);
   reader.readGear(state.live);   // après l’envoi Warsha : ne le retarde pas
   readLever();
-  readBrakeSwitch();
-  brakes.update(state.live, start);   // vitesse lue au début du cycle
 
   // Groupe lent : un tour toutes les 10 s (le suivant ne commence qu'une fois le précédent
   // fini), lu dans le temps qui reste avant le cycle suivant. Au moins un élément par cycle
@@ -768,11 +696,6 @@ void setup() {
   }
   Serial.printf("[RAM] Libre au démarrage : %u o\n", (unsigned)ESP.getFreeHeap());
   state.connSetting = savedMode;
-  // Contacteur de frein réglé avant le redémarrage, et la voiture pour laquelle il l'a été
-  setBrakeSignal(state, prefs.getString("bsig", ""));
-  brakeVin = prefs.getString("bsig_vin", "");
-  if (state.brakeSig.length()) Serial.printf("[FREIN] Contacteur de frein : %s\n", state.brakeSig.c_str());
-  webServer.setBrakeHandler(applyBrakeSignal);
   scanner.setUdsEnabled(OBD_UDS_SCAN != 0);
   webServer.begin();
 

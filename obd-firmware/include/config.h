@@ -168,16 +168,6 @@ static const char* const OBD_PROTO_NAMES[OBD_PROTO_COUNT] = {
 // LEVER_PERIOD_MS ; refusé ou sans réponse, nouvel essai toutes les LEVER_RETRY_MS seulement
 #define LEVER_PERIOD_MS 2000UL
 #define LEVER_RETRY_MS  30000UL
-// ── Freinages du trajet (brake.h) : page locale, backend, port série ; jamais Warsha ──
-// Contacteur de frein (lecture constructeur « bsig ») : relu à chaque cycle moteur tournant,
-// toutes les ENGINE_POLL_MS contact mis ; refusé ou sans réponse, nouvel essai toutes les
-// LEVER_RETRY_MS. Ralentissement d'après la vitesse, en m/s² (1 m/s² = 3,6 km/h perdus par seconde).
-#define BRAKE_DECEL      1.5f    // freinage, sans contacteur : pied levé et plus que le frein moteur
-#define BRAKE_DECEL_END  1.0f    // fin du freinage, sans contacteur
-#define BRAKE_HARSH      3.5f    // freinage brusque (avec ou sans contacteur)
-#define BRAKE_LOAD_OFF   25.0f   // charge moteur (%) en dessous de laquelle le pied est levé
-#define BRAKE_MIN_SPEED  5.0f    // km/h : à l'arrêt ou presque, un appui n'est pas un freinage
-#define BRAKE_MAX_GAP_MS 3000UL  // deux lectures de vitesse plus espacées : pas de calcul
 // 1 = une ligne par cycle sur le port série (durée de lecture, écart entre envois)
 #define LOG_CYCLES      1
 // 1 = toutes les valeurs lues dans la voiture sur le port série : chaque seconde moteur

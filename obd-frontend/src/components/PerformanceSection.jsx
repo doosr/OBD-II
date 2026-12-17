@@ -64,7 +64,7 @@ function notExactText(profile) {
   }
   if (t.why === 'missing') {
     const missing = (t.gears || []).filter((g) => !g.learned).map((g) => `la ${gearName(g.gear)}`);
-    return `Pas « Exact » : ${list(missing)} ${missing.length > 1 ? 'n’ont' : 'n’a'} pas encore été ${missing.length > 1 ? 'vues' : 'vue'} au-dessus de 15 km/h et 1 000 tr/min. Roulez quelques secondes à allure stable dans ce rapport.`;
+    return `Pas « Exact » : ${list(missing)} ${missing.length > 1 ? 'n’ont' : 'n’a'} pas encore été ${missing.length > 1 ? 'vues' : 'vue'} au-dessus de 15 km/h et 1 000 tr/min. Roulez quelques secondes à allure stable dans ce rapport.${t.basis === 'entry' ? ` En attendant, ${missing.length > 1 ? 'elles sont calculées' : 'elle est calculée'} avec les rapports de boîte, le pont et le pneu saisis (≈).` : ''}`;
   }
   if (t.why === 'ambiguous') {
     const vals = (t.extra || []).map((c) => fmt(c.k, 1));

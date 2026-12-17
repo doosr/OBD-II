@@ -8,6 +8,8 @@
 //      embrayage relâché. Le serveur apprend ces valeurs pour chaque voiture en roulant.
 //      Tous les rapports vus (et nombre de rapports renseigné) : le rapport affiché est exact.
 //      Avant : position estimée d'après l'étagement habituel des boîtes (« probable »).
+//      Rapports de boîte, pont et pneu saisis (page Moteur & Boîte) : chaque rapport est
+//      numéroté d'après eux dès le départ ; rouler sert seulement à corriger le calcul.
 //
 //  Couple : PID 62 (couple réel, % du couple de référence) × PID 63 (couple de référence, N·m).
 //  Puissance = couple × régime ÷ 9549 (kW). Pics mesurés gardés pour chaque voiture.
@@ -27,6 +29,11 @@ const CONFIRM_N = 3;          // lectures stables pour retenir un rapport
 // du nombre de lectures du rapport retenu le moins vu (sinon : patinage passager, négligeable)
 const EXTRA_RATIO = 4;
 const minStep = (total) => (total >= 9 ? 1.06 : total >= 7 || !total ? 1.10 : 1.12);
+// Rapports de boîte saisis (page Moteur & Boîte) avec pont et pneu : valeur apprise reconnue
+// comme un rapport calculé si à moins de 10 % (pneu usé, vitesse OBD un peu fausse) ; le calcul
+// des rapports pas encore vus est corrigé d'après les rapports vus, de 10 % au plus.
+const ENTRY_MATCH = 0.10;
+const ENTRY_MAX_SCALE = 0.10;
 const MAX_CLUSTERS = 14;
 const MAX_PROFILES = 60;
 const SAMPLE_GAP_MS = 6000;   // deux lectures plus espacées ne se comparent pas
@@ -398,17 +405,106 @@ function* combos(n, m, start = 0, acc = []) {
   for (let i = start; i <= n - (m - acc.length); i++) yield* combos(n, m, i + 1, [...acc, i]);
 }
 
+const brief = (c) => ({ k: c.k, n: c.n, v: c.v || null });
+
+// Rapports de boîte saisis → étagement réel de la boîte, et régime ÷ vitesse de chaque rapport.
+//  shape   : rapport total (boîte × pont) ÷ celui du dernier rapport, à la place de l'étagement
+//            habituel (TEMPLATES) ;
+//  abs     : tr/min par km/h de chaque rapport, avec le pont et le pneu (null s'il en manque un) ;
+//  minStep : plus petit écart entre deux rapports voisins de cette boîte.
+// null si moins de 4 rapports saisis, pas autant que le nombre de rapports renseigné, ou rapports
+// totaux pas décroissants (2e pont d'une boîte à double embrayage oublié, par exemple).
+function entryGears(tr, n0) {
+  const ratios = tr?.gearRatios || [];
+  const n = ratios.length;
+  if (n < 4 || n > 10 || (n0 && n !== n0)) return null;
+  const fdOf = (i) => (tr.finalDrive2 && i + 1 > tr.finalDriveSplit ? tr.finalDrive2 : tr.finalDrive || 1);
+  const totals = ratios.map((r, i) => r * fdOf(i));
+  let step = Infinity;
+  for (let i = 1; i < n; i++) step = Math.min(step, totals[i - 1] / totals[i]);
+  if (!(step >= 1.03)) return null;
+  const circ = tr.finalDrive ? tireCircumferenceMm(tr.tire) : 0;
+  return {
+    total: n,
+    shape: totals.map((x) => x / totals[n - 1]),
+    abs: circ ? totals.map((x) => r3(x / ((circ / 1e6) * 60))) : null,
+    minStep: step
+  };
+}
+
+// Table d'après les rapports saisis, pont et pneu compris : chaque valeur apprise prend le numéro
+// du rapport calculé le plus proche (à moins de 10 %), sans deviner d'après l'étagement. Les
+// rapports pas encore vus sont calculés, corrigés de l'écart médian des rapports vus. null si la
+// plupart des valeurs apprises ne collent à aucun rapport calculé (pneu ou rapports saisis faux) :
+// l'appelant numérote alors d'après l'étagement seul.
+function entryTable(entry, pool, dropped) {
+  const tol = Math.log(1 + ENTRY_MATCH);
+  const byGear = new Map();   // n° de rapport (0 = 1re) → valeur apprise
+  const unmatched = [];
+  for (const c of pool) {
+    let g = -1, d = Infinity;
+    entry.abs.forEach((a, i) => {
+      const x = Math.abs(Math.log(c.k / a));
+      if (x < d) { d = x; g = i; }
+    });
+    if (d > tol) { unmatched.push(c); continue; }
+    const prev = byGear.get(g);
+    if (!prev) { byGear.set(g, c); continue; }
+    // Deux valeurs pour le même rapport : celle vue à la plus haute vitesse, puis la plus vue
+    const keepPrev = (prev.v || 0) !== (c.v || 0) ? (prev.v || 0) > (c.v || 0) : prev.n >= c.n;
+    dropped.push(keepPrev ? c : prev);
+    if (!keepPrev) byGear.set(g, c);
+  }
+  if (byGear.size * 2 < pool.length) return null;
+  const offs = [...byGear].map(([g, c]) => Math.log(c.k / entry.abs[g])).sort((a, b) => a - b);
+  const mid = offs.length ? (offs[(offs.length - 1) >> 1] + offs[offs.length >> 1]) / 2 : 0;
+  const lim = Math.log(1 + ENTRY_MAX_SCALE);
+  const scale = Math.exp(clamp(mid, -lim, lim));
+  const gears = entry.abs.map((a, i) => {
+    const c = byGear.get(i);
+    return c
+      ? { gear: i + 1, k: c.k, learned: true, n: c.n }
+      : { gear: i + 1, k: r3(a * scale), learned: false, n: 0, entry: true };
+  });
+  const kept = [...byGear.values()];
+  const minKept = kept.length ? Math.min(...kept.map((c) => c.n)) : Infinity;
+  const doubtful = unmatched.filter((c) => c.n * EXTRA_RATIO > minKept);
+  let why = null;
+  if (kept.length < entry.total) why = 'missing';
+  else if (doubtful.length) why = 'ambiguous';
+  return {
+    gears, total: entry.total, learned: kept.length,
+    // Numéros sûrs (rapports constructeur) : « probable » tant que tous n'ont pas été vus
+    confidence: why ? 'probable' : 'exact',
+    gearsKnown: true, why, basis: 'entry', entryMismatch: false,
+    dropped: dropped.map(brief),
+    extra: doubtful.map(brief)
+  };
+}
+
 // Table des rapports de la voiture : régime ÷ vitesse pour chaque rapport, appris ou estimé.
 // gearsSetting : nombre de rapports renseigné (0 = inconnu).
-function gearTable(profile, gearsSetting = 0) {
-  const n0 = Number(gearsSetting) >= 4 && Number(gearsSetting) <= 10 ? Number(gearsSetting) : 0;
-  let pool = (profile?.clusters || []).filter((c) => c.n >= CONFIRM_N);
-  if (!pool.length) return { gears: [], total: n0, learned: 0, confidence: 'none', gearsKnown: Boolean(n0), dropped: [], extra: [], why: 'none' };
+// tr : pneu et rapports saisis (cleanTransmission). Rapports, pont et pneu saisis : numéros
+// d'après eux (entryTable) ; sinon d'après l'étagement de la boîte saisie, sinon l'habituel.
+// basis : entry (rapports, pont et pneu saisis) | entry_shape (étagement saisi) | template.
+function gearTable(profile, gearsSetting = 0, tr = null) {
+  let n0 = Number(gearsSetting) >= 4 && Number(gearsSetting) <= 10 ? Number(gearsSetting) : 0;
+  const entry = entryGears(tr, n0);
+  if (entry && !n0) n0 = entry.total;   // rapports saisis : leur nombre est celui de la boîte
+  const shapeOf = (n) => (entry && n === entry.total ? entry.shape : template(n));
+  // Valeur vue 2 fois seulement, mais qui tombe sur un rapport calculé : retenue
+  const nearEntry = (c) => Boolean(entry?.abs) && entry.abs.some((a) => Math.abs(Math.log(c.k / a)) <= Math.log(1 + MATCH));
+  let pool = (profile?.clusters || []).filter((c) => c.n >= CONFIRM_N || (c.n >= 2 && nearEntry(c)));
+  if (!pool.length) {
+    if (entry?.abs) return entryTable(entry, [], []);
+    return { gears: [], total: n0, learned: 0, confidence: 'none', gearsKnown: Boolean(n0), dropped: [], extra: [], why: 'none', basis: entry ? 'entry_shape' : 'template', entryMismatch: false };
+  }
   // Deux rapports appris trop proches : on garde celui vu à la plus haute vitesse (lecture plus
   // précise), puis le plus vu ; l'autre est écarté (pas effacé : il reste dans le profil).
+  // Boîte saisie : l'écart minimal est celui de ses rapports (un peu moins : lectures imprécises).
   pool = [...pool].sort((a, b) => b.k - a.k);
   const dropped = [];
-  const step = minStep(n0);
+  const step = entry ? Math.min(minStep(n0), Math.max(1.03, entry.minStep * 0.97)) : minStep(n0);
   for (let i = 1; i < pool.length;) {
     if (pool[i - 1].k / pool[i].k >= step) { i++; continue; }
     const a = pool[i - 1], b = pool[i];
@@ -416,6 +512,13 @@ function gearTable(profile, gearsSetting = 0) {
     dropped.push(keepA ? b : a);
     pool.splice(keepA ? i : i - 1, 1);
   }
+  // Rapports, pont et pneu saisis : numéros d'après eux. Valeurs apprises qui n'y collent pas :
+  // numéros d'après l'étagement saisi seul (entryMismatch, saisie à vérifier).
+  if (entry?.abs) {
+    const fromEntry = entryTable(entry, pool, [...dropped]);
+    if (fromEntry) return fromEntry;
+  }
+  const entryMismatch = Boolean(entry?.abs);
   // Plus de valeurs plausibles que de rapports : parmi celles vues assez souvent pour être un
   // rapport, on garde le jeu dont l'étagement ressemble le plus à une vraie boîte (à égalité, le
   // plus vu). Une valeur tenue longtemps sans être un rapport (régime choisi à la main, patinage)
@@ -427,7 +530,7 @@ function gearTable(profile, gearsSetting = 0) {
     const cand = byN.filter((c) => c.n * EXTRA_RATIO > minTop).sort((a, b) => b.k - a.k);
     let chosen = byN.slice(0, n0);
     if (cand.length > n0) {
-      const t = template(n0);
+      const t = shapeOf(n0);
       let bestFit = null;
       for (const idx of combos(cand.length, n0)) {
         const r = idx.map((i, j) => Math.log(cand[i].k) - Math.log(t[j]));
@@ -451,7 +554,7 @@ function gearTable(profile, gearsSetting = 0) {
   let best = null;
   const byNumbering = new Map();
   for (const total of totals) {
-    const t = template(total);
+    const t = shapeOf(total);
     for (const slots of combos(total, pool.length)) {
       const r = slots.map((s, j) => Math.log(pool[j].k) - Math.log(t[s]));
       const mean = r.reduce((a, x) => a + x, 0) / r.length;
@@ -464,13 +567,13 @@ function gearTable(profile, gearsSetting = 0) {
   let second = Infinity;
   for (const [key, score] of byNumbering) if (key !== best.slots.join(',')) second = Math.min(second, score);
   const total = best.total;
-  const t = template(total);
+  const t = shapeOf(total);
 
   const gears = t.map((ti, g) => {
     const j = best.slots.indexOf(g);
     return j >= 0
       ? { gear: g + 1, k: pool[j].k, learned: true, n: pool[j].n }
-      : { gear: g + 1, k: Math.round(Math.exp(best.scale) * ti * 1000) / 1000, learned: false, n: 0 };
+      : { gear: g + 1, k: Math.round(Math.exp(best.scale) * ti * 1000) / 1000, learned: false, n: 0, entry: Boolean(entry) };
   });
   // « exact » : nombre de rapports renseigné, tous vus, et aucune autre valeur vue presque aussi
   // souvent qu'eux. Une valeur écartée (trop proche d'un vrai rapport) ne l'empêche pas : la 1re
@@ -485,9 +588,9 @@ function gearTable(profile, gearsSetting = 0) {
   if (!why) confidence = 'exact';
   else if (pool.length >= 2 && second - best.score > 0.01) confidence = 'probable';
   else confidence = 'incertain';
-  const brief = (c) => ({ k: c.k, n: c.n, v: c.v || null });
   return {
     gears, total, learned: pool.length, confidence, gearsKnown: Boolean(n0), why,
+    basis: entry ? 'entry_shape' : 'template', entryMismatch,
     dropped: dropped.map(brief),
     extra: doubtful.map(brief)
   };
@@ -505,7 +608,7 @@ function gearFromRatio(table, rpm, speed) {
     const d = Math.abs(Math.log(k / g.k));
     if (d <= tol && (!best || d < best.d)) best = { g, d };
   }
-  if (best) return { state: 'gear', gear: best.g.gear, estimated: !best.g.learned };
+  if (best) return { state: 'gear', gear: best.g.gear, estimated: !best.g.learned, fromEntry: Boolean(best.g.entry) };
   if (rpm < 1100) return { state: 'neutral' };   // ralenti en roulant : point mort ou débrayé
   return { state: 'slipping' };                   // changement de rapport, embrayage
 }
@@ -674,9 +777,9 @@ function onFrame(frame, store, { learn = true } = {}) {
     }
   }
 
-  const table = noGears ? gearTable(null) : gearTable(profile, vehicle.gears);
+  const table = noGears ? gearTable(null) : gearTable(profile, vehicle.gears, tr);
   const band = rpmBand(vehicle.fuel, specs);
-  let gear = null, gearState, gearSource = '', estimated = false, confidence = table.confidence;
+  let gear = null, gearState, gearSource = '', estimated = false, fromEntry = false, confidence = table.confidence;
   if (noGears) {
     gearState = noGears;
   } else if (a4 && a4.gear !== null && speed >= 0) {
@@ -693,6 +796,7 @@ function onFrame(frame, store, { learn = true } = {}) {
     if (r.state === 'gear') {
       gear = r.gear;
       estimated = r.estimated;
+      fromEntry = r.estimated && r.fromEntry;
       gearSource = 'ratio';
     }
   }
@@ -723,7 +827,9 @@ function onFrame(frame, store, { learn = true } = {}) {
     reverse_ratio: revRef.status,          // estimation de la marche arrière possible : ok | missing | no_first | too_close | no_gears
     gear_confidence: confidence,           // exact | probable | incertain | none
     gear_estimated: estimated,             // rapport pas encore vu, placé d'après l'étagement habituel
+    gear_from_entry: fromEntry,            // … ou calculé d'après les rapports de boîte saisis
     gear_ratio: a4?.ratio ?? null,         // rapport de boîte lu (PID A4)
+    gears_basis: table.basis || 'template', // numéros : entry (rapports, pont et pneu saisis) | entry_shape | template
     gears_learned: table.learned,
     gears_total: table.total,
     gears_known: table.gearsKnown,
@@ -745,7 +851,8 @@ function profileView(store, vehicle = store.activeVehicle || {}) {
   const profile = slot?.profile || null;
   const specs = cleanSpecs(vehicle);
   const noGears = noGearsOf(vehicle);
-  const table = noGears ? gearTable(null) : gearTable(profile, vehicle.gears);
+  const tr = cleanTransmission(vehicle);
+  const table = noGears ? gearTable(null) : gearTable(profile, vehicle.gears, tr);
   const band = rpmBand(vehicle.fuel, specs);
   const curveSpec = specCurve(specs, vehicle.fuel);
   const redline = curveSpec ? curveSpec.redline : redlineOf(vehicle.fuel, specs);
@@ -764,11 +871,11 @@ function profileView(store, vehicle = store.activeVehicle || {}) {
     measuredCurve,
     shifts: noGears ? [] : shiftTable(table, band, redline),
     specs,
-    transmission: cleanTransmission(vehicle),
+    transmission: tr,
     // Estimation de la marche arrière (A) : prête ou ce qui manque, écart avec la 1re
     reverseCheck: (() => {
       if (noGears) return { status: 'no_gears' };
-      const { gap, ...rest } = reverseRef(cleanTransmission(vehicle), table);
+      const { gap, ...rest } = reverseRef(tr, table);
       return rest;
     })(),
     catalogPower: catalogPower(vehicle.engine) || catalogPower(vehicle.model),

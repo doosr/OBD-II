@@ -187,7 +187,13 @@ performances » de la vue d'ensemble :
   boîte. Si les autres ont été vues presque aussi souvent que les rapports retenus (plus d'un
   quart des lectures du moins vu), le rapport reste « probable » : la page dit pourquoi, et
   « Réapprendre la boîte » repart de zéro. Avec trop peu de rapports
-  vus, l'application affiche « apprentissage » plutôt qu'un numéro faux. Point mort ou
+  vus, l'application affiche « apprentissage » plutôt qu'un numéro faux.
+  Si le pneu, les rapports de boîte et le pont (les deux ponts d'une boîte à double embrayage) sont
+  saisis dans la carte « Pneu, roue et vitesse optimale », chaque rapport est reconnu dès le départ :
+  une valeur vue en roulant prend le numéro du rapport calculé le plus proche (à moins de 10 %),
+  deux lectures suffisent alors pour la retenir, et les rapports pas encore vus sont calculés,
+  corrigés de l'écart des rapports vus (pneu usé, vitesse OBD un peu fausse). Si les valeurs vues
+  ne collent pas au calcul, la page demande de vérifier la saisie. Point mort ou
   embrayage enfoncé : « N ». Électrique et CVT : sans rapports.
 - **Rapport optimal.** C'est le plus haut rapport qui garde le moteur dans sa plage économique :
   diesel 1 300-2 000 tr/min, essence 1 500-2 500 tr/min. Si le couple maxi est connu, le bas de la

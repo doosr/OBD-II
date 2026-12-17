@@ -71,11 +71,15 @@ export default function DriveCard({ liveData, notify, onOpenPerformance }) {
       : 'estimé régime ÷ vitesse (≈) : plus proche de la marche arrière que de la 1re';
   } else if (inGear && d.gear_source === 'obd') source = 'lu dans la voiture (PID A4)';
   else if (inGear) {
-    source = d.gear_estimated
-      ? 'calculé régime ÷ vitesse · rapport pas encore appris (≈)'
-      : d.gear_confidence === 'exact'
-        ? 'calculé régime ÷ vitesse · exact (tous les rapports appris)'
-        : `calculé régime ÷ vitesse · probable (${d.gears_learned}/${d.gears_total} rapports appris)`;
+    source = d.gear_from_entry
+      ? 'calculé régime ÷ vitesse · d’après les rapports de boîte saisis, pas encore vu en roulant (≈)'
+      : d.gear_estimated
+        ? 'calculé régime ÷ vitesse · rapport pas encore appris (≈)'
+        : d.gear_confidence === 'exact'
+          ? 'calculé régime ÷ vitesse · exact (tous les rapports appris)'
+          : d.gears_basis === 'entry'
+            ? `calculé régime ÷ vitesse · vu en roulant, numéro d’après les rapports saisis (${d.gears_learned}/${d.gears_total} rapports vus)`
+            : `calculé régime ÷ vitesse · probable (${d.gears_learned}/${d.gears_total} rapports appris)`;
   }
 
   const band = d?.band || profile?.band;
@@ -227,7 +231,16 @@ export default function DriveCard({ liveData, notify, onOpenPerformance }) {
         <div className="drive-dim" style={{ marginTop: 8 }}>
           Apprentissage de la boîte : {table.learned} rapport(s) reconnu(s){table.gearsKnown ? ` sur ${table.total}` : ''}. Roulez quelques
           secondes à allure stable dans chaque rapport (1re comprise), embrayage relâché.
+          {table.basis === 'entry' && ' En attendant, les rapports pas encore vus sont calculés avec les rapports de boîte, le pont et le pneu saisis.'}
+          {table.basis !== 'entry' && !table.entryMismatch && ' Saisissez le pneu, les rapports de boîte et le pont (carte « Pneu, roue et vitesse optimale ») : chaque rapport est alors reconnu dès le départ.'}
           {!table.gearsKnown && ' Renseignez le nombre de rapports (onglet Véhicule) pour un résultat exact.'}
+        </div>
+      )}
+      {!noGears && table?.entryMismatch && (
+        <div className="drive-dim" style={{ marginTop: 6, color: 'var(--orange)' }}>
+          Les valeurs vues en roulant ne collent pas aux rapports calculés avec le pneu, le pont et les rapports saisis :
+          vérifiez-les (carte « Pneu, roue et vitesse optimale »). En attendant, les rapports sont numérotés d’après
+          l’étagement saisi seul.
         </div>
       )}
     </div>

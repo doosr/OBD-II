@@ -398,11 +398,77 @@ function optimalGear(table, speed, band) {
   return { gear: opt.gear, rpm: opt.rpm, rows };
 }
 
-// Voiture sans rapports : électrique (un seul rapport de réduction), boîte à variation continue
+// Voiture sans rapports fixes : électrique (un seul rapport de réduction), boîte à variation
+// continue (CVT : choisie dans l'onglet Véhicule, ou reconnue dans le moteur / modèle)
 function noGearsOf(vehicle = {}) {
   if (vehicle.fuel === 'electric') return 'single';
-  if (/(?<![a-z])(?:e-?cvt|cvt|multitronic|xtronic|lineartronic)(?![a-z])/i.test(`${vehicle.engine || ''} ${vehicle.model || ''}`)) return 'cvt';
+  if (vehicle.gearbox === 'cvt') return 'cvt';
+  if (/(?<![a-z])(?:e-?cvt|cvt|ivt|multitronic|xtronic|lineartronic)(?![a-z])/i.test(`${vehicle.engine || ''} ${vehicle.model || ''}`)) return 'cvt';
   return '';
+}
+
+// ─── Boîte CVT ─────────────────────────────────────────────────────────────────
+// Le rapport varie sans cesse : rien n'est appris en roulant (en D, n'importe quelle valeur peut
+// se maintenir). Rapport du moment = régime ÷ vitesse, et rapport de la boîte avec le pont et le
+// pneu. Rapports simulés (mode manuel, ou CVT qui imite des passages : « CVT 9 vitesses ») :
+// reconnus seulement si leurs rapports, le pont et le pneu sont saisis, lecture stable au-dessus de
+// 15 km/h, à moins de 5 % d'un rapport simulé (et de 40 % de l'écart avec ses voisins).
+const CVT_STEP_MATCH = 0.05;
+
+// Circonférence de roulement du pneu (mm), comme l'application (obd-frontend/src/lib/tire.js) :
+// 3,05 × diamètre extérieur. 0 si la référence est illisible.
+function tireCircumferenceMm(text) {
+  const t = String(text || '').toUpperCase().replace(/,/g, '.').replace(/\s+/g, '');
+  let m = t.match(/^(?:P|LT|T)?(\d{3})\/(\d{2})(?:ZR|R|D|B|-)?(\d{2}(?:\.5)?)/);
+  let dMm;
+  if (m) {
+    const w = Number(m[1]), a = Number(m[2]), rim = Number(m[3]);
+    if (w < 115 || w > 405 || a < 20 || a > 95 || rim < 10 || rim > 26) return 0;
+    dMm = rim * 25.4 + (2 * w * a) / 100;
+  } else if ((m = t.match(/^(\d{2}(?:\.\d)?)X(\d{1,2}(?:\.\d{1,2})?)(?:R|-)?(\d{2}(?:\.5)?)/))) {
+    const dIn = Number(m[1]), wIn = Number(m[2]), rim = Number(m[3]);
+    if (dIn < 22 || dIn > 46 || wIn < 6 || wIn > 18 || dIn <= rim || rim < 10 || rim > 26) return 0;
+    dMm = dIn * 25.4;
+  } else {
+    return 0;
+  }
+  return 3.05 * dMm;
+}
+
+// tr/min par km/h de chaque rapport simulé saisi (1er en premier) ; null s'il manque les rapports
+// (2 au moins, décroissants), le pont ou le pneu
+function cvtSteps(tr) {
+  const ratios = tr?.gearRatios || [];
+  const circ = tireCircumferenceMm(tr?.tire);
+  if (ratios.length < 2 || !tr.finalDrive || !circ) return null;
+  const ks = ratios.map((r) => (r * tr.finalDrive) / ((circ / 1e6) * 60));
+  if (ks.some((k, i) => i > 0 && !(k < ks[i - 1]))) return null;
+  return ks.map((k) => Math.round(k * 1000) / 1000);
+}
+
+function cvtState(steps, tr, mem, rpm, speed, now) {
+  if (!(speed >= 5) || !(rpm > 0)) {
+    mem.cvtK = null;
+    return { k: null, ratio: null, step: null };
+  }
+  const k = rpm / speed;
+  const circ = tireCircumferenceMm(tr.tire);
+  const ratio = circ && tr.finalDrive ? r3((k * (circ / 1e6) * 60) / tr.finalDrive) : null;
+  const prev = mem.cvtK, prevAt = mem.cvtAt;
+  mem.cvtK = k;
+  mem.cvtAt = now;
+  const stable = prev != null && now - prevAt <= SAMPLE_GAP_MS
+    && Math.abs(Math.log(k / prev)) <= Math.log(1 + Math.max(STABLE, 0.6 / speed));
+  let step = null;
+  if (steps && stable && speed >= LEARN_MIN_SPEED) {
+    steps.forEach((a, i) => {
+      const gaps = [steps[i - 1], steps[i + 1]].filter(Boolean).map((b) => Math.abs(Math.log(a / b)));
+      const tol = Math.min(Math.log(1 + CVT_STEP_MATCH), 0.4 * Math.min(...gaps));
+      const d = Math.abs(Math.log(k / a));
+      if (d <= tol && (!step || d < step.d)) step = { gear: i + 1, d };
+    });
+  }
+  return { k: Math.round(k * 10) / 10, ratio, step: step ? step.gear : null };
 }
 
 // ─── Trame reçue ───────────────────────────────────────────────────────────────
@@ -461,7 +527,23 @@ function onFrame(frame, store, { learn = true } = {}) {
   const table = noGears ? gearTable(null) : gearTable(profile, vehicle.gears);
   const band = rpmBand(vehicle.fuel, specs);
   let gear = null, gearState, gearSource = '', estimated = false, confidence = table.confidence;
-  if (noGears) {
+  // CVT : rapport du moment, et rapport simulé reconnu (rapports simulés saisis)
+  const tr = cleanTransmission(vehicle);
+  const steps = noGears === 'cvt' ? cvtSteps(tr) : null;
+  let cvt = null;
+  if (noGears === 'cvt') {
+    const memKey = slot?.key || '_';
+    const mem = memory.get(memKey) || {};
+    memory.set(memKey, mem);
+    cvt = cvtState(steps, tr, mem, rpm, speed, frame.ts || Date.now());
+  }
+  if (cvt?.step) {
+    gear = cvt.step;
+    gearState = 'gear';
+    gearSource = 'cvt_step';
+    estimated = true;
+    confidence = 'probable';
+  } else if (noGears) {
     gearState = noGears;
   } else if (a4 && a4.gear !== null && speed >= 0) {
     gear = a4.gear || null;
@@ -484,11 +566,14 @@ function onFrame(frame, store, { learn = true } = {}) {
 
   frame.drive = {
     gear,
-    gear_state: gearState,                 // gear | neutral | slipping | stopped | learning | unknown
-    gear_source: gearSource,               // obd (PID A4) | ratio (régime ÷ vitesse)
+    gear_state: gearState,                 // gear | neutral | slipping | stopped | learning | unknown | single | cvt
+    gear_source: gearSource,               // obd (PID A4) | ratio (régime ÷ vitesse) | cvt_step (rapport simulé de CVT)
     gear_confidence: confidence,           // exact | probable | incertain | none
     gear_estimated: estimated,             // rapport pas encore vu, placé d'après l'étagement habituel
     gear_ratio: a4?.ratio ?? null,         // rapport de boîte lu (PID A4)
+    cvt_k: cvt?.k ?? null,                 // CVT : régime ÷ vitesse du moment (tr/min par km/h)
+    cvt_ratio: cvt?.ratio ?? null,         // CVT : rapport de la boîte du moment (pont et pneu saisis)
+    cvt_steps: steps ? steps.length : 0,   // CVT : nombre de rapports simulés saisis
     gears_learned: table.learned,
     gears_total: table.total,
     gears_known: table.gearsKnown,
@@ -522,7 +607,10 @@ function profileView(store, vehicle = store.activeVehicle || {}) {
     key: slot?.key || '',
     noGears,
     fuel: vehicle.fuel || 'gasoline',
-    gearbox: vehicle.gearbox === 'auto' ? 'auto' : 'manual',
+    gearbox: ['auto', 'cvt'].includes(vehicle.gearbox) ? vehicle.gearbox : 'manual',
+    // CVT : tr/min par km/h de chaque rapport simulé saisi (null : pas saisis, ou pas une CVT)
+    cvtSteps: noGears === 'cvt' ? cvtSteps(cleanTransmission(vehicle)) : null,
+    gears: Number(vehicle.gears) >= 4 && Number(vehicle.gears) <= 10 ? Number(vehicle.gears) : 0,   // onglet Véhicule
     idleRpm: IDLE_RPM,
     redline,
     specCurve: curveSpec,

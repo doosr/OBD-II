@@ -45,6 +45,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
   const [edited, setEdited] = useState(false);
   const [busy, setBusy] = useState(false);
   const autoBox = profile?.gearbox === 'auto';
+  const cvtBox = profile?.gearbox === 'cvt';
 
   // Valeurs enregistrées pour cette voiture (relues quand la voiture change ou après un enregistrement)
   useEffect(() => {
@@ -186,10 +187,10 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
         </div>
         <div>
           <label className="field-label">
-            Rapports de boîte, 1re → {two ? '7e' : '6e'} (facultatif){ratios?.length ? ` · ${ratios.length} rapport${ratios.length > 1 ? 's' : ''}` : ''}
+            {cvtBox ? 'Rapports simulés de la CVT, 1er → dernier' : `Rapports de boîte, 1re → ${two ? '7e' : '6e'}`} (facultatif){ratios?.length ? ` · ${ratios.length} rapport${ratios.length > 1 ? 's' : ''}` : ''}
           </label>
           <input className="field-control mono" value={ratiosText} onChange={edit(setRatiosText)}
-            placeholder={two ? '3,77 2,27 1,52 1,03 1,10 0,92 0,75' : '3,73 2,05 1,36 1,03 0,82 0,69'} />
+            placeholder={cvtBox ? '2,50 1,95 1,60 1,33 1,12 0,96 0,83 0,72 0,63' : two ? '3,77 2,27 1,52 1,03 1,10 0,92 0,75' : '3,73 2,05 1,36 1,03 0,82 0,69'} />
         </div>
       </div>
 
@@ -197,7 +198,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
         <div>
           <label className="field-label">Type de boîte</label>
           <select className="field-control" value={ponts} onChange={edit(setPonts)}>
-            <option value="1">Manuelle : 1 pont</option>
+            <option value="1">{cvtBox ? 'CVT : 1 pont' : 'Manuelle : 1 pont'}</option>
             <option value="2">Automatique DCT : 2 ponts</option>
           </select>
         </div>
@@ -232,6 +233,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
         de pont : fiche technique constructeur ; sans eux, la démultiplication est déduite des rapports appris en roulant.
         Boîte à double embrayage 7 rapports : le pont 1 sert aux rapports 1 à 4, le pont 2 aux rapports 5 à 7. Boîte manuelle
         6 rapports : un seul pont.
+        {cvtBox && ' Boîte CVT : saisissez ses rapports simulés (mode manuel, par exemple 9 pour une « CVT 9 vitesses ») et son pont : le site reconnaît alors le rapport simulé tenu ; entre deux, il affiche le rapport de la boîte du moment.'}
       </div>
 
       {!tire ? null : (

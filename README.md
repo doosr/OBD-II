@@ -179,7 +179,13 @@ performances » de la vue d'ensemble :
   rapports est renseigné. Il est « probable » quand certains rapports n'ont pas encore été vus :
   ils sont alors placés d'après l'étagement habituel des boîtes. Avec trop peu de rapports
   vus, l'application affiche « apprentissage » plutôt qu'un numéro faux. Point mort ou
-  embrayage enfoncé : « N ». Électrique et CVT : sans rapports.
+  embrayage enfoncé : « N ». Électrique : sans rapports.
+- **Boîte CVT** (onglet Véhicule, « Variation continue ») : rien n'est appris en roulant, le rapport
+  varie sans cesse. La page affiche le rapport de la boîte du moment (régime ÷ vitesse, avec le pont
+  et le pneu). Une CVT qui simule des rapports (« CVT 9 vitesses ») : on choisit leur nombre, puis on
+  saisit leurs rapports et le pont dans la carte « Pneu, roue et vitesse optimale ». Le rapport
+  simulé tenu est alors reconnu (lecture stable au-dessus de 15 km/h, à moins de 5 %). Le boîtier
+  reçoit « auto » (il ne connaît que auto et manuelle) : conseil éco sur l'accélérateur.
 - **Rapport optimal.** C'est le plus haut rapport qui garde le moteur dans sa plage économique :
   diesel 1 300-2 000 tr/min, essence 1 500-2 500 tr/min. Si le couple maxi est connu, le bas de la
   plage suit son régime. L'application affiche aussi le régime de chaque rapport à la vitesse

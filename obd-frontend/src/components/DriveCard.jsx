@@ -31,7 +31,7 @@ const STATE_TEXT = {
 export default function DriveCard({ liveData, notify, onOpenPerformance }) {
   const [profile, setProfile] = useState(null);
   const d = liveData?.drive || null;
-  const automatic = liveData?.gearbox === 'auto';
+  const automatic = liveData?.gearbox === 'auto' || liveData?.gearbox === 'cvt';
   const carKey = [liveData?.make, liveData?.model, liveData?.year, liveData?.vin].join('|');
   const learned = d?.gears_learned || 0;
 
@@ -60,10 +60,21 @@ export default function DriveCard({ liveData, notify, onOpenPerformance }) {
 
   const state = d?.gear_state || (liveData ? 'unknown' : '');
   const inGear = state === 'gear' && d?.gear;
-  const [bigText, stateText] = inGear ? [gearName(d.gear), ''] : (STATE_TEXT[state] || ['—', 'En attente du boîtier']);
+  let [bigText, stateText] = inGear ? [gearName(d.gear), ''] : (STATE_TEXT[state] || ['—', 'En attente du boîtier']);
+  // CVT entre deux rapports simulés (ou sans rapports simulés) : rapport de la boîte du moment
+  const cvtNow = state === 'cvt' && hasNum(d?.cvt_k);
+  if (cvtNow) {
+    bigText = hasNum(d.cvt_ratio) ? fmtNum(d.cvt_ratio, 2) : 'CVT';
+    stateText = hasNum(d.cvt_ratio) ? 'Variation continue (CVT) : rapport de la boîte maintenant' : 'Variation continue (CVT)';
+  }
 
   let source = '';
-  if (inGear && d.gear_source === 'obd') source = 'lu dans la voiture (PID A4)';
+  if (cvtNow) {
+    source = `régime ÷ vitesse : ${fmtNum(d.cvt_k, 1)} tr/min par km/h`
+      + (hasNum(d.cvt_ratio) ? '' : ' · saisissez le pont et le pneu pour le rapport de boîte');
+  } else if (inGear && d.gear_source === 'cvt_step') {
+    source = `rapport simulé de la CVT (≈ rapport saisi)${hasNum(d.cvt_ratio) ? ` · rapport de boîte ${fmtNum(d.cvt_ratio, 2)}` : ''}`;
+  } else if (inGear && d.gear_source === 'obd') source = 'lu dans la voiture (PID A4)';
   else if (inGear) {
     source = d.gear_estimated
       ? 'calculé régime ÷ vitesse · rapport pas encore appris (≈)'
@@ -222,6 +233,16 @@ export default function DriveCard({ liveData, notify, onOpenPerformance }) {
           Apprentissage de la boîte : {table.learned} rapport(s) reconnu(s){table.gearsKnown ? ` sur ${table.total}` : ''}. Roulez quelques
           secondes à allure stable dans chaque rapport (1re comprise), embrayage relâché.
           {!table.gearsKnown && ' Renseignez le nombre de rapports (onglet Véhicule) pour un résultat exact.'}
+        </div>
+      )}
+      {profile?.noGears === 'cvt' && (
+        <div className="drive-dim" style={{ marginTop: 8 }}>
+          Boîte CVT : rien à apprendre en roulant, le rapport varie sans cesse.
+          {profile.cvtSteps
+            ? ` ${profile.cvtSteps.length} rapports simulés saisis : reconnus quand la boîte en tient un (mode manuel, ou passages imités en accélération).`
+            : profile.gears
+              ? ` Pour reconnaître ses ${profile.gears} rapports simulés, saisissez leurs rapports, le pont et le pneu (carte « Pneu, roue et vitesse optimale », page Moteur & Boîte).`
+              : ''}
         </div>
       )}
     </div>

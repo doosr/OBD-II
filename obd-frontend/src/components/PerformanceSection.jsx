@@ -48,7 +48,7 @@ function ShiftAdviceCard({ liveData, profile }) {
   const d = liveData?.drive || null;
   const speed = Number(liveData?.speed);
   const moving = hasNum(liveData?.speed) && speed >= 5;
-  const automatic = (profile?.gearbox || liveData?.gearbox) === 'auto';
+  const automatic = ['auto', 'cvt'].includes(profile?.gearbox || liveData?.gearbox);
   const shifts = profile?.shifts || [];
   const learnedTable = shifts.length > 0;
   const exact = profile?.table?.confidence === 'exact';

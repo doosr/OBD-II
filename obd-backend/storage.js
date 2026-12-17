@@ -26,8 +26,7 @@ const DEFAULT_STORE = {
     gearRatios: [],
     finalDrive: 0,
     finalDrive2: 0,        // 2e pont (boîte à double embrayage), 0 = un seul pont
-    finalDriveSplit: 0,    // dernier rapport sur le pont 1 (ex. 4 : rapports 1 à 4 / 5 à 7 et MA)
-    reverseRatio: 0,
+    finalDriveSplit: 0,    // dernier rapport sur le pont 1 (ex. 4 : rapports 1 à 4 / 5 à 7)
     vin: ''
   },
   // 'auto' = VIN lu par le boîtier au branchement ; 'manual' = VIN saisi dans l'application
@@ -65,10 +64,12 @@ function loadStore() {
     }
     const raw = fs.readFileSync(DB_PATH, 'utf8');
     const parsed = JSON.parse(raw);
+    const activeVehicle = { ...DEFAULT_STORE.activeVehicle, ...(parsed.activeVehicle || {}) };
+    delete activeVehicle.reverseRatio;   // marche arrière supprimée : ancien champ retiré
     return {
       ...DEFAULT_STORE,
       ...parsed,
-      activeVehicle: { ...DEFAULT_STORE.activeVehicle, ...(parsed.activeVehicle || {}) },
+      activeVehicle,
       diagnostics: Array.isArray(parsed.diagnostics) ? parsed.diagnostics : [],
       moduleScans: Array.isArray(parsed.moduleScans) ? parsed.moduleScans : [],
       pendingCommands: Array.isArray(parsed.pendingCommands) ? parsed.pendingCommands : []

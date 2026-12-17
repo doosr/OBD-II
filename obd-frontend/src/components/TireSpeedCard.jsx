@@ -20,7 +20,7 @@ import XYChart, { CHART_COLORS } from './XYChart';
 const ETA = 0.9;   // rendement de transmission supposé (boîte + pont)
 const LIMIT_FILL = 'rgba(255, 82, 82, 0.10)';
 const LIMIT_BORDER = 'rgba(255, 82, 82, 0.55)';
-const EMPTY = { tire: '', gearRatios: [], finalDrive: 0, finalDrive2: 0, finalDriveSplit: 0, reverseRatio: 0 };
+const EMPTY = { tire: '', gearRatios: [], finalDrive: 0, finalDrive2: 0, finalDriveSplit: 0 };
 const ratioText = (r) => String(r).replace('.', ',');
 const mm = (x, d = 0) => `${fmt(x, d)} mm`;
 
@@ -31,11 +31,10 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
   const [ratiosText, setRatiosText] = useState('');
   const [fdText, setFdText] = useState('');
   // Boîte à double embrayage (DCT 7) : deux ponts, le pont 1 jusqu'au rapport « split »,
-  // le pont 2 ensuite et pour la marche arrière. Boîte manuelle / automatique classique : un pont.
+  // le pont 2 ensuite. Boîte manuelle / automatique classique : un pont.
   const [ponts, setPonts] = useState('1');
   const [fd2Text, setFd2Text] = useState('');
   const [splitText, setSplitText] = useState('4');
-  const [revText, setRevText] = useState('');
   // Formules du passage optimal : régime de couple maxi (fiche du véhicule, modifiable ici) et
   // rayon de roue (de roulement, ou libre comme dans le cours) pour tous les calculs de la carte
   const tqRange = rpmRange(profile?.specs?.torqueRpm);
@@ -56,7 +55,6 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
     setPonts(saved.finalDrive2 || (!saved.finalDrive && autoBox) ? '2' : '1');
     setFd2Text(saved.finalDrive2 ? ratioText(saved.finalDrive2) : '');
     setSplitText(String(saved.finalDriveSplit || 4));
-    setRevText(saved.reverseRatio ? ratioText(saved.reverseRatio) : '');
     setEdited(false);
   }, [savedKey, autoBox]);
 
@@ -68,7 +66,6 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
   const split = Math.max(1, Math.min(Number(splitText) || 4, nG - 1));
   const fd = parseRatio(fdText);            // 0 non renseigné, null illisible
   const fd2 = two ? parseRatio(fd2Text) : 0;
-  const rev = parseRatio(revText, 0.3, 8);
   const errors = [];
   if (tireText.trim() && !tire) errors.push('Pneu : référence illisible (exemple : 205/55 R16 91V).');
   if (ratios === null) errors.push('Rapports de boîte : 1 à 10 nombres entre 0,3 et 8, séparés par des espaces, 1re en premier.');
@@ -76,7 +73,6 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
   if (fd2 === null) errors.push('Pont 2 : un nombre entre 1,5 et 8.');
   if (two && fd2 > 0 && !fd) errors.push('Renseignez aussi le pont 1.');
   if (two && ratios?.length === 1) errors.push('Deux ponts : saisissez au moins 2 rapports de boîte.');
-  if (rev === null) errors.push('Marche arrière : un nombre entre 0,3 et 8.');
 
   async function save() {
     if (errors.length) { notify(errors[0], 'error'); return; }
@@ -89,8 +85,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
           gearRatios: ratios || [],
           finalDrive: fd || 0,
           finalDrive2: two ? fd2 || 0 : 0,
-          finalDriveSplit: two ? split : 0,
-          reverseRatio: rev || 0
+          finalDriveSplit: two ? split : 0
         })
       });
       onSaved(json.drive);
@@ -128,11 +123,6 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
     gears = table.gears.map((g) => ({ gear: g.gear, total: totalRatioFromK(g.k, C), k: g.k, kMeas: null, learned: g.learned }));
   }
   const compare = gears.some((g) => g.kMeas);
-  // Marche arrière : sur le pont 2 s'il y en a deux (pas de vitesse optimale, hors courbe)
-  const reverse = tire && makerOk && rev > 0
-    ? { box: rev, pont: two ? 2 : 1, fdv: fdOfPont(two ? 2 : 1), total: rev * fdOfPont(two ? 2 : 1) }
-    : null;
-  if (reverse) reverse.k = kOf(reverse.total);
 
   // Plage d'utilisation du moteur
   const spec = profile?.specCurve || null;
@@ -201,10 +191,6 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
           <input className="field-control mono" value={ratiosText} onChange={edit(setRatiosText)}
             placeholder={two ? '3,77 2,27 1,52 1,03 1,10 0,92 0,75' : '3,73 2,05 1,36 1,03 0,82 0,69'} />
         </div>
-        <div>
-          <label className="field-label">Marche arrière (facultatif)</label>
-          <input className="field-control mono" inputMode="decimal" value={revText} onChange={edit(setRevText)} placeholder="3,99" />
-        </div>
       </div>
 
       <div className="tire-form tire-form-2">
@@ -222,7 +208,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
         {two && (
           <>
             <div>
-              <label className="field-label">Pont 2 : rapports {split + 1} à {nG} et marche arrière</label>
+              <label className="field-label">Pont 2 : rapports {split + 1} à {nG}</label>
               <input className="field-control mono" inputMode="decimal" value={fd2Text} onChange={edit(setFd2Text)} placeholder="3,44" />
             </div>
             <div>
@@ -244,8 +230,8 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
       <div className="drive-dim" style={{ marginTop: 6 }}>
         La référence est écrite sur le flanc du pneu (aussi sur l’étiquette de la portière conducteur). Rapports de boîte et
         de pont : fiche technique constructeur ; sans eux, la démultiplication est déduite des rapports appris en roulant.
-        Boîte à double embrayage 7 rapports : le pont 1 sert aux rapports 1 à 4, le pont 2 aux rapports 5 à 7 et à la marche
-        arrière. Boîte manuelle 6 rapports : un seul pont.
+        Boîte à double embrayage 7 rapports : le pont 1 sert aux rapports 1 à 4, le pont 2 aux rapports 5 à 7. Boîte manuelle
+        6 rapports : un seul pont.
       </div>
 
       {!tire ? null : (
@@ -323,7 +309,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
             <>
               <TireSpeedChart gears={gears} zone={zone} R={R} tire={tire} circ={C} source={source} engaged={engaged}
                 speed={speedOk ? speed : null} rpm={hasNum(liveData?.rpm) ? rpm : null} two={two && source === 'constructeur'}
-                split={split} reverse={reverse} compare={compare} shifts={shifts} nCmax={nCmax} />
+                split={split} compare={compare} shifts={shifts} nCmax={nCmax} />
               <ShiftFormulas shifts={shifts} Rm={Rm} rMode={rMode} nCmax={nCmax} nCmaxText={nCmaxText}
                 setNCmaxText={setNCmaxText} nCmaxDefault={nCmaxDefault} R={R} engaged={engaged} source={source} />
             </>
@@ -341,7 +327,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
 }
 
 // ─── Courbe : vitesse selon le régime dans chaque rapport ──────────────────────
-function TireSpeedChart({ gears, zone, R, tire, circ, source, engaged, speed, rpm, two, split, reverse, compare, shifts, nCmax }) {
+function TireSpeedChart({ gears, zone, R, tire, circ, source, engaged, speed, rpm, two, split, compare, shifts, nCmax }) {
   const kMin = Math.min(...gears.map((g) => g.k));
   const yMax = niceMax(Math.min(R / kMin, 300));
   const limit = tire.speedKmh && !tire.speedOver && tire.speedKmh < yMax ? tire.speedKmh : null;
@@ -393,7 +379,7 @@ function TireSpeedChart({ gears, zone, R, tire, circ, source, engaged, speed, rp
         {source !== 'constructeur'
           ? ' déduite des rapports appris en roulant'
           : two
-            ? ` = rapport de boîte × pont 1 (rapports 1 à ${split}) ou pont 2 (rapports ${split + 1} à ${gears.length} et marche arrière)`
+            ? ` = rapport de boîte × pont 1 (rapports 1 à ${split}) ou pont 2 (rapports ${split + 1} à ${gears.length})`
             : ' = rapport de boîte × pont (saisis)'}
       </div>
       <XYChart
@@ -451,15 +437,6 @@ function TireSpeedChart({ gears, zone, R, tire, circ, source, engaged, speed, rp
               </tr>
             );
           })}
-          {reverse && (
-            <tr>
-              <td><strong>Marche arrière</strong></td>
-              <td>{`${ratioText(reverse.box)} × ${ratioText(reverse.fdv)}${two ? ' (pont 2)' : ''} = ${fmt(reverse.total, 2)}`}</td>
-              <td className="drive-dim">sans objet</td>
-              <td>{fmt(2000 / reverse.k)} km/h à 2 000 tr/min</td>
-              {compare && <td>—</td>}
-            </tr>
-          )}
         </tbody>
       </table>
       <div className="drive-dim" style={{ marginTop: 6 }}>

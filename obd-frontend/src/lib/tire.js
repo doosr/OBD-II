@@ -106,7 +106,7 @@ export function parseRatios(text) {
   return list.length <= 10 && list.every((r) => Number.isFinite(r) && r >= 0.3 && r <= 8) ? list : null;
 }
 
-// Un rapport (pont : 1,5 à 8 ; marche arrière : 0,3 à 8) → nombre ; 0 si vide, null si illisible
+// Un rapport (pont : 1,5 à 8 par défaut) → nombre ; 0 si vide, null si illisible
 export function parseRatio(text, lo = 1.5, hi = 8) {
   const s = String(text || '').trim();
   if (!s) return 0;

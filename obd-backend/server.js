@@ -1309,9 +1309,6 @@ app.post('/api/obd/vehicle/transmission', requireAdmin, (req, res) => {
   if (b.finalDrive2 && !next.finalDrive2) {
     return res.status(400).json({ success: false, error: 'Pont 2 invalide : entre 1,5 et 8, avec le pont 1 renseigné.' });
   }
-  if (b.reverseRatio && !next.reverseRatio) {
-    return res.status(400).json({ success: false, error: 'Rapport de marche arrière invalide : entre 0,3 et 8.' });
-  }
   Object.assign(store.activeVehicle, next);
   saveStore(store);
   broadcastWs({ type: 'vehicle_updated', vehicle: vehicleView() });

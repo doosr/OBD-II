@@ -79,10 +79,8 @@ function cleanSpecs(b = {}) {
 //  gearRatios : rapports de boîte constructeur, 1re en premier (0,3 à 8 chacun, 10 au plus) ;
 //               une valeur hors plage et la liste entière est refusée (numérotation fausse sinon)
 //  finalDrive : rapport de pont (1,5 à 8), 0 = non renseigné ; pont 1 s'il y en a deux
-//  finalDrive2     : 2e pont des boîtes à double embrayage (DCT 7 : rapports 5 à 7 et marche
-//                    arrière), 0 = un seul pont
+//  finalDrive2     : 2e pont des boîtes à double embrayage (DCT 7 : rapports 5 à 7), 0 = un seul pont
 //  finalDriveSplit : dernier rapport sur le pont 1 (4 par défaut), 0 = un seul pont
-//  reverseRatio    : rapport de marche arrière (sur le pont 2 s'il y en a deux), 0 = non renseigné
 // Gardés sur le serveur avec le véhicule ; jamais envoyés au boîtier ni à Warsha.
 const r3 = (x) => Math.round(x * 1000) / 1000;
 function cleanTransmission(b = {}) {
@@ -90,7 +88,7 @@ function cleanTransmission(b = {}) {
   const list = Array.isArray(b.gearRatios) ? b.gearRatios.map(num) : [];
   const ok = list.length >= 1 && list.length <= 10 && list.every((r) => r >= 0.3 && r <= 8);
   const gearRatios = ok ? list.map(r3) : [];
-  const fd = num(b.finalDrive), fd2 = num(b.finalDrive2), split = Math.round(num(b.finalDriveSplit)), rev = num(b.reverseRatio);
+  const fd = num(b.finalDrive), fd2 = num(b.finalDrive2), split = Math.round(num(b.finalDriveSplit));
   const finalDrive = fd >= 1.5 && fd <= 8 ? r3(fd) : 0;
   const finalDrive2 = finalDrive && fd2 >= 1.5 && fd2 <= 8 ? r3(fd2) : 0;
   const n = gearRatios.length;
@@ -100,8 +98,7 @@ function cleanTransmission(b = {}) {
     gearRatios,
     finalDrive,
     finalDrive2,
-    finalDriveSplit: finalDrive2 ? (splitOk ? split : Math.max(1, Math.min(4, (n || 5) - 1))) : 0,
-    reverseRatio: rev >= 0.3 && rev <= 8 ? r3(rev) : 0
+    finalDriveSplit: finalDrive2 ? (splitOk ? split : Math.max(1, Math.min(4, (n || 5) - 1))) : 0
   };
 }
 

@@ -19,7 +19,16 @@ const MIN_RPM = 1000;         // tr/min : en dessous, ralenti possible (point mo
 const STABLE = 0.03;          // deux lectures de suite à moins de 3 % : embrayage relâché
 const SAME_GEAR = 0.04;       // même rapport si à moins de 4 %
 const MATCH = 0.06;           // lecture reconnue comme un rapport si à moins de 6 %
+// Rapport pas encore appris : sa valeur est placée d'après l'étagement habituel, à ±8 % près
+// (1re ÷ 2e : 1,6 à 1,95 selon les boîtes). Lecture reconnue à moins de 12 %, et seulement si
+// ce rapport est le plus proche.
+const MATCH_ESTIMATED = 0.12;
 const CONFIRM_N = 3;          // lectures stables pour retenir un rapport
+// Écart minimal entre deux rapports voisins d'une vraie boîte (rapport ÷ rapport suivant) :
+// 12 % jusqu'à 6 rapports, 10 % pour 7 et 8 ou nombre inconnu (Mercedes 7G : 1,12), 6 % pour 9
+// et 10 (Ford 10R : 1,08). Plus proches, c'est le même rapport appris deux fois (vitesse lue au
+// km/h près à basse vitesse, vitesse en retard en accélération, embrayage qui patine).
+const minStep = (total) => (total >= 9 ? 1.06 : total >= 7 || !total ? 1.10 : 1.12);
 const MAX_CLUSTERS = 14;
 const MAX_PROFILES = 60;
 const SAMPLE_GAP_MS = 6000;   // deux lectures plus espacées ne se comparent pas
@@ -334,6 +343,22 @@ function gearTable(profile, gearsSetting = 0) {
   const n0 = Number(gearsSetting) >= 4 && Number(gearsSetting) <= 10 ? Number(gearsSetting) : 0;
   let pool = (profile?.clusters || []).filter((c) => c.n >= CONFIRM_N);
   if (!pool.length) return { gears: [], total: n0, learned: 0, confidence: 'none', gearsKnown: Boolean(n0) };
+  // Deux groupes trop proches pour être deux rapports : un seul rapport (moyenne pondérée).
+  // Les groupes appris restent tels quels dans le profil.
+  pool = [...pool].sort((a, b) => b.k - a.k);
+  const step = minStep(n0);
+  const merged = [];
+  for (const c of pool) {
+    const last = merged[merged.length - 1];
+    if (last && last.k / c.k < step) {
+      const n = last.n + c.n;
+      last.k = Math.round(((last.k * last.n + c.k * c.n) / n) * 1000) / 1000;
+      last.n = n;
+    } else {
+      merged.push({ k: c.k, n: c.n });
+    }
+  }
+  pool = merged;
   if (n0 && pool.length > n0) pool = [...pool].sort((a, b) => b.n - a.n).slice(0, n0);
   pool = [...pool].sort((a, b) => b.k - a.k);   // 1re = régime ÷ vitesse le plus grand
   // Nombre de rapports inconnu : 5 ou 6 (boîtes manuelles courantes), celui qui colle le mieux
@@ -355,14 +380,23 @@ function gearTable(profile, gearsSetting = 0) {
   }
   let second = Infinity;
   for (const [key, score] of byNumbering) if (key !== best.slots.join(',')) second = Math.min(second, score);
-  const total = best.total;
+  // Nombre de rapports inconnu : aucun rapport inventé au-dessus du plus haut appris (une boîte 5
+  // ne doit pas montrer une « 6 ≈ »). Les rapports du haut s'apprennent vite, à allure stable : un
+  // rapport de plus s'ajoutera dès qu'il sera vu. La numérotation reste celle du meilleur placement.
+  let total = best.total, scale = best.scale;
+  const top = best.slots[best.slots.length - 1] + 1;
+  if (!n0 && top < total) {
+    total = Math.max(4, top);
+    const tt = template(total);
+    scale = best.slots.reduce((a, s, j) => a + Math.log(pool[j].k) - Math.log(tt[s]), 0) / pool.length;
+  }
   const t = template(total);
 
   const gears = t.map((ti, g) => {
     const j = best.slots.indexOf(g);
     return j >= 0
       ? { gear: g + 1, k: pool[j].k, learned: true, n: pool[j].n }
-      : { gear: g + 1, k: Math.round(Math.exp(best.scale) * ti * 1000) / 1000, learned: false, n: 0 };
+      : { gear: g + 1, k: Math.round(Math.exp(scale) * ti * 1000) / 1000, learned: false, n: 0 };
   });
   let confidence;
   if (pool.length === total && n0) confidence = 'exact';
@@ -377,13 +411,14 @@ function gearFromRatio(table, rpm, speed) {
   if (speed < 5) return { state: 'stopped' };
   if (!table.gears.length) return { state: 'learning' };
   const k = rpm / speed;
-  const tol = Math.log(1 + Math.max(MATCH, 1 / speed));
+  // Rapport le plus proche, reconnu s'il est dans sa tolérance (plus large s'il n'est pas appris)
   let best = null;
   for (const g of table.gears) {
     const d = Math.abs(Math.log(k / g.k));
-    if (d <= tol && (!best || d < best.d)) best = { g, d };
+    if (!best || d < best.d) best = { g, d };
   }
-  if (best) return { state: 'gear', gear: best.g.gear, estimated: !best.g.learned };
+  const tol = Math.log(1 + Math.max(best.g.learned ? MATCH : MATCH_ESTIMATED, 1 / speed));
+  if (best.d <= tol) return { state: 'gear', gear: best.g.gear, estimated: !best.g.learned };
   if (rpm < 1100) return { state: 'neutral' };   // ralenti en roulant : point mort ou débrayé
   return { state: 'slipping' };                   // changement de rapport, embrayage
 }

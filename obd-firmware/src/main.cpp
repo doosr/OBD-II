@@ -126,6 +126,21 @@ static void releaseNetworkForBluetooth() {
   cloud.release();
 }
 
+#if ENABLE_BACKEND_PUSH
+// ─── Envoi backend Node ──────────────────────────────────────
+// État complet vers le backend (envoyé par sa tâche, ne bloque pas la boucle).
+// fresh : juste après une lecture rapide, envoi tout de suite (une fois par seconde, moteur
+// tournant) pour que le site montre le rapport engagé sans attendre. Sinon toutes les
+// BACKEND_PUSH_MS (contact mis, moteur arrêté) ou BACKEND_IDLE_PUSH_MS (voiture absente).
+static void pushToBackend(bool fresh) {
+  const unsigned long interval = state.obdReady ? BACKEND_PUSH_MS : BACKEND_IDLE_PUSH_MS;
+  if (backend.due(dtcChanged || fresh, interval)) {
+    backend.submitState(webServer.stateJson());
+    dtcChanged = false;
+  }
+}
+#endif
+
 // ─── Envoi Warsha ────────────────────────────────────────────
 // Dépose le corps pour la tâche réseau et rend la main aussitôt.
 // Renvoie l'écart (ms) avec l'envoi précédent, 0 pour le premier du trajet.
@@ -632,6 +647,9 @@ static void runFastCycle() {
   const unsigned long gap = pushToWarsha(true);
   reader.readGear(state.live);   // après l’envoi Warsha : ne le retarde pas
   readLever();
+#if ENABLE_BACKEND_PUSH
+  pushToBackend(true);           // régime et vitesse frais vers le site, avant le groupe lent
+#endif
 
   // Groupe lent : un tour toutes les 10 s (le suivant ne commence qu'une fois le précédent
   // fini), lu dans le temps qui reste avant le cycle suivant. Au moins un élément par cycle
@@ -728,13 +746,8 @@ void loop() {
 #endif
 
 #if ENABLE_BACKEND_PUSH
-
-  // État complet vers le backend Node (envoyé par sa tâche, ne bloque pas la boucle)
-  const unsigned long interval = state.obdReady ? BACKEND_PUSH_MS : BACKEND_IDLE_PUSH_MS;
-  if (backend.due(dtcChanged, interval)) {
-    backend.submitState(webServer.stateJson());
-    dtcChanged = false;
-  }
+  // Moteur tournant, l'envoi suit chaque lecture rapide (runFastCycle) ; ici les autres cas
+  pushToBackend(false);
 #endif
 
   // Reconnexion (contact mis après le démarrage de l'ESP32, prise rebranchée…).

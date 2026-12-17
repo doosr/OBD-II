@@ -38,7 +38,7 @@ static_assert(sizeof(WEB_ADMIN_PASSWORD) - 1 >= 8, "secrets.h : WEB_ADMIN_PASSWO
 //   "https://<votre-service>.onrender.com"   ou   "http://192.168.1.20:3001"
 // Laisser "" pour désactiver l'envoi direct (le pont PC esp32_bridge.js reste utilisable).
 #define BACKEND_URL           "https://obd-pro-backend.onrender.com"
-#define BACKEND_PUSH_MS       2000UL    // voiture connectée, moteur arrêté (moteur tournant : après chaque lecture, 1 s)
+#define BACKEND_PUSH_MS       2000UL    // cadence d'envoi quand la voiture est connectée
 #define BACKEND_IDLE_PUSH_MS  10000UL   // cadence quand la voiture n'est pas connectée
 
 // ── VIN (numéro de châssis, mode 09 02) ───────────────────────

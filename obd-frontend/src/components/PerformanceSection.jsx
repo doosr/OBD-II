@@ -4,7 +4,7 @@ import { apiFetch } from '../api';
 import { hasNum } from '../lib/pids';
 import DriveCard, { gearName } from './DriveCard';
 import XYChart, { CHART_COLORS } from './XYChart';
-import { DEFAULT_GEARS, GEAR_SPEEDS } from './EcoDriveCard';
+import { GEAR_SPEEDS, gearsOf } from './EcoDriveCard';
 import PowerMapCard from './PowerMapCard';
 import TireSpeedCard from './TireSpeedCard';
 import { ECO_BAND_FILL, fmt, interp, nearest, niceMax, niceStep, ticks } from '../lib/scale';
@@ -44,15 +44,6 @@ export default function PerformanceSection({ liveData, streamData, notify }) {
 }
 
 // ─── Quel rapport mettre ? ─────────────────────────────────────────────────────
-// Vitesses générales par nombre de rapports : celles du boîtier (4 à 7), prolongées de 15 en
-// 15 km/h pour les boîtes de 8 à 10 rapports (le boîtier s'arrête à 7)
-const GENERIC_SPEEDS = {
-  ...GEAR_SPEEDS,
-  8: [...GEAR_SPEEDS[7], 105],
-  9: [...GEAR_SPEEDS[7], 105, 120],
-  10: [...GEAR_SPEEDS[7], 105, 120, 135]
-};
-
 function ShiftAdviceCard({ liveData, profile }) {
   const d = liveData?.drive || null;
   const speed = Number(liveData?.speed);
@@ -66,11 +57,8 @@ function ShiftAdviceCard({ liveData, profile }) {
   const noGears = profile?.noGears;
 
   // Rapport conseillé maintenant : celui du serveur (appris), sinon le tableau général du boîtier
-  // Nombre de rapports : onglet Véhicule (même boîtier débranché), sinon celui du boîtier
-  const setGears = Number(profile?.gears) >= 4 ? Number(profile.gears) : Number(liveData?.gears);
-  const gearsKnown = setGears >= 4;
-  const fallbackGears = gearsKnown ? Math.min(setGears, 10) : DEFAULT_GEARS;
-  const generic = GENERIC_SPEEDS[fallbackGears];
+  const fallbackGears = gearsOf(liveData?.gears);
+  const generic = GEAR_SPEEDS[fallbackGears];
   const genericGear = moving ? 1 + generic.filter((v) => speed >= v).length : 1;
   const fromShifts = moving ? shifts.find((r) => speed >= r.from && (r.to === null || speed < r.to)) : null;
   const optimal = d?.optimal_gear || (learnedTable ? fromShifts?.gear || null : genericGear);
@@ -147,7 +135,7 @@ function ShiftAdviceCard({ liveData, profile }) {
             </tbody>
           </table>
           <div className="drive-dim" style={{ marginTop: 6 }}>
-            Valeurs générales ({fallbackGears} rapports{gearsKnown ? '' : ', par défaut : renseignez le nombre de rapports dans l’onglet Véhicule'}). Les vitesses
+            Valeurs générales du boîtier ({fallbackGears} rapports{Number(liveData?.gears) >= 4 ? '' : ', par défaut'}). Les vitesses
             exactes de cette voiture s’affichent dès que sa boîte est apprise : roulez quelques secondes à allure stable dans chaque
             rapport.
           </div>

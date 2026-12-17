@@ -175,16 +175,9 @@ performances » de la vue d'ensemble :
   à vérifier sur une voiture qui l'annonce. Sinon le rapport est **calculé** : régime ÷ vitesse
   est fixe pour chaque rapport quand l'embrayage est relâché. Le serveur apprend ces valeurs
   pour chaque voiture en roulant (deux lectures stables de suite, au-dessus de 15 km/h et de
-  1 000 tr/min). Deux valeurs apprises trop proches pour être deux rapports (moins de 12 %
-  d'écart jusqu'à 6 rapports, 10 % pour 7 et 8 ou nombre inconnu, 6 % pour 9 et 10) comptent
-  pour un seul rapport : c'est le même lu deux fois (vitesse au km/h près, vitesse en retard en
-  accélération). Le rapport est **exact** quand tous les rapports ont été vus et que le nombre de
+  1 000 tr/min). Le rapport est **exact** quand tous les rapports ont été vus et que le nombre de
   rapports est renseigné. Il est « probable » quand certains rapports n'ont pas encore été vus :
-  ils sont alors placés d'après l'étagement habituel des boîtes, et reconnus à 12 % près (6 % pour
-  un rapport appris). C'est souvent le cas de la 1re, rarement tenue au-dessus de 15 km/h assez
-  longtemps pour être apprise : elle s'affiche « 1 ≈ » dès le démarrage. Nombre de rapports non
-  renseigné : aucun rapport n'est ajouté au-dessus du plus haut vu (pas de « 6 ≈ » sur une boîte 5) ;
-  un rapport de plus apparaît dès qu'il est appris. Avec trop peu de rapports
+  ils sont alors placés d'après l'étagement habituel des boîtes. Avec trop peu de rapports
   vus, l'application affiche « apprentissage » plutôt qu'un numéro faux. Point mort ou
   embrayage enfoncé : « N ». Électrique : sans rapports.
 - **Boîte CVT** (onglet Véhicule, « Variation continue ») : rien n'est appris en roulant, le rapport
@@ -268,8 +261,7 @@ Onglet **Moteur & Boîte** (`/moteur`) :
 
 ### Envois
 - **Warsha** : un envoi par seconde, seulement moteur tournant (voir le contrat plus bas).
-- **Serveur Render** : l'état complet juste après chaque lecture, une fois par seconde moteur
-  tournant (rapport engagé sans attendre) ; toutes les 2 s contact mis moteur arrêté, et toutes les
+- **Serveur Render** : l'état complet toutes les 2 s, contact mis ou moteur tournant, et toutes les
   10 s quand aucune voiture n'est branchée. Le serveur répond avec les commandes de l'application
   (effacer, rescanner, redémarrer, véhicule).
 - Ces deux envois sont indépendants : un serveur Render lent ou endormi ne retarde pas Warsha.

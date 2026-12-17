@@ -66,7 +66,7 @@ app.use('/api/vin', generalLimiter);
 app.use('/api/dtc', generalLimiter);
 
 // ─── État Temps Réel (In-Memory Stream) ────────────────────────────────────────
-const MAX_STREAM_POINTS = 240;   // 4 min de courbes à l’ouverture de la page (une trame par seconde)
+const MAX_STREAM_POINTS = 120;
 const telemetryStream = [];
 let latestTelemetry = null;
 let lastIngestTimestamp = 0;

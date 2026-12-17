@@ -28,6 +28,22 @@ const SIGNAL_TEXT = {
   short: 'Réponse plus courte que l’octet choisi : choisissez un autre octet.'
 };
 
+// Signaux déjà relevés sur d'autres voitures de la marque : à confirmer sur la vôtre (deux
+// captures, levier ailleurs puis en marche arrière). Lecture seule.
+//  vag-dsg : boîte DSG des VW / Audi / Škoda / Seat sur plateforme MQB. Boîte (7E1), 22 38 15,
+//            1er octet après l'écho = position du levier. Relevé sur une Golf 7 2016 2.0 TDI à
+//            boîte DSG DQ250 (github.com/mrfixpl/MQB-sniffer) ; pas encore vérifié sur une DQ200.
+const KNOWN_SIGNALS = [
+  {
+    id: 'vag-dsg',
+    makes: /volkswagen|\bvw\b|audi|skoda|škoda|seat|cupra/i,
+    label: 'VW / Audi / Škoda / Seat à boîte DSG (plateforme MQB : Golf 7, A3 8V, Octavia 3, Leon 3…)',
+    tx: '7E1', req: '223815', byte: 0, mask: 0xff, value: 0x01,
+    positions: { 0: 'P', 1: 'R', 2: 'N', 3: 'D', 4: 'S', 5: 'M' },
+    source: 'relevé sur une Golf 7 2016 à boîte DSG DQ250 ; pas encore vérifié sur les autres boîtes DSG (DQ200 7 rapports…)'
+  }
+];
+
 const RATIO_TEXT = {
   missing: 'Il manque le rapport de marche arrière, le pont ou le pneu (carte « Pneu, roue et vitesse optimale »).',
   no_first: 'Il manque la 1re : saisissez les rapports de boîte, ou roulez quelques secondes en 1re pour qu’elle soit apprise.',
@@ -123,9 +139,29 @@ export default function ReverseCard({ liveData, profile, notify, onSaved }) {
     setEdited(true);
   }
 
+  // ─── Signal déjà relevé sur une voiture de cette marque (marque inconnue : tous) ───
+  const make = String(liveData?.make || '');
+  const known = KNOWN_SIGNALS.filter((s) => !make || /^inconnu/i.test(make) || s.makes.test(make));
+  function fillKnown(s) {
+    setTxText(s.tx);
+    setReqText(spaced(s.req));
+    setByteText(String(s.byte));
+    setMaskText(hex2(s.mask));
+    setValueText(hex2(s.value));
+    setEdited(true);
+  }
+  // Signal enregistré = signal connu : position du levier lue (P, R, N, D…)
+  const savedKnown = saved ? KNOWN_SIGNALS.find((s) => s.tx === saved.tx && s.req === saved.req) : null;
+  const leverByte = savedKnown ? rawBytes[savedKnown.byte] : undefined;
+  const lever = leverByte === undefined ? '' : savedKnown.positions[leverByte] || `valeur ${hex2(leverByte)} inconnue`;
+
   const check = profile?.reverseCheck;
+  // Au ralenti, embrayage fermé en marche arrière seulement au-dessus de cette vitesse : plus
+  // lentement il patine (régime ÷ vitesse plus grand, proche de la 1re) et le calcul ne la voit pas
+  const idle = profile?.idleRpm || 800;
+  const vClosed = check?.kR ? idle / check.kR : 0;
   const ratioLine = !check ? '' : check.status === 'ok'
-    ? `Prête : en marche arrière ${fmt(check.kR, 1)} tr/min par km/h, en 1re ${fmt(check.k1, 1)} (${check.k1Source === 'appris' ? 'apprise en roulant' : 'saisie'}), écart ${check.gapPct} %. Reconnue à partir de 5 km/h environ, embrayage relâché, après 2 à 4 lectures.`
+    ? `Prête : en marche arrière ${fmt(check.kR, 1)} tr/min par km/h, en 1re ${fmt(check.k1, 1)} (${check.k1Source === 'appris' ? 'apprise en roulant' : 'saisie'}), écart ${check.gapPct} %. Reconnue seulement embrayage fermé, après 2 à 4 lectures (une toutes les 2 s) : au ralenti (${fmt(idle)} tr/min), à partir de ${fmt(Math.max(5, vClosed), 1)} km/h environ. En reculant plus lentement, l’embrayage patine (boîte DSG ou automatique surtout) et le calcul ne voit pas la marche arrière : seul le signal du calculateur (B) la voit à coup sûr.`
     : check.status === 'too_close'
       ? `Marche arrière et 1re trop proches (${check.gapPct} % d’écart) : le calcul ne peut pas les distinguer. Utilisez le signal du calculateur.`
       : RATIO_TEXT[check.status] || '';
@@ -149,6 +185,16 @@ export default function ReverseCard({ liveData, profile, notify, onSaved }) {
 
       <div className="rev-block">
         <div className="drive-specs-title">B. Signal lu dans un calculateur (exact)</div>
+        {known.map((s) => (
+          <div key={s.id} className="rev-known">
+            <strong>Signal connu :</strong> {s.label}. Boîte ({s.tx}), requête {spaced(s.req)}, octet {LETTERS[s.byte]} :{' '}
+            {Object.entries(s.positions).map(([v, p]) => `${hex2(v)} = ${p}`).join(', ')}.
+            <div className="drive-dim">
+              {s.source}. Après « Enregistrer », contact mis, mettez le levier en P puis en R et vérifiez que la lecture suit.
+            </div>
+            <button className="link-btn" onClick={() => fillKnown(s)}>remplir le formulaire avec ce signal</button>
+          </div>
+        ))}
         <div className="rev-form">
           <div>
             <label className="field-label">En-tête du calculateur</label>
@@ -193,6 +239,7 @@ export default function ReverseCard({ liveData, profile, notify, onSaved }) {
             <div>
               <strong>Lecture :</strong>{' '}
               {sig.st === 'ok' ? (sig.on ? 'marche arrière ✓' : 'pas en marche arrière') : SIGNAL_TEXT[sig.st] || '—'}
+              {lever && <> · <strong>levier : {lever}</strong></>}
             </div>
             {raw && (
               <div className="rev-bytes">

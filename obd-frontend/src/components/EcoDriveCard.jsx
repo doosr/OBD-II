@@ -47,7 +47,7 @@ export default function EcoDriveCard({ liveData }) {
   }
 
   const d = liveData || {};
-  const automatic = d.gearbox === 'auto';
+  const automatic = d.gearbox === 'auto' || d.gearbox === 'cvt';   // CVT : la boîte choisit aussi
   const gears = gearsOf(d.gears);
   const gearsKnown = Number(d.gears) >= 4;
   const advice = d.eco_shift === 'ok' && automatic

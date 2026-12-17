@@ -412,12 +412,12 @@ const brief = (c) => ({ k: c.k, n: c.n, v: c.v || null });
 //            habituel (TEMPLATES) ;
 //  abs     : tr/min par km/h de chaque rapport, avec le pont et le pneu (null s'il en manque un) ;
 //  minStep : plus petit écart entre deux rapports voisins de cette boîte.
-// null si moins de 4 rapports saisis, pas autant que le nombre de rapports renseigné, ou rapports
-// totaux pas décroissants (2e pont d'une boîte à double embrayage oublié, par exemple).
-function entryGears(tr, n0) {
+// null si moins de 4 rapports saisis, ou rapports totaux pas décroissants (2e pont d'une boîte à
+// double embrayage oublié, par exemple).
+function entryGears(tr) {
   const ratios = tr?.gearRatios || [];
   const n = ratios.length;
-  if (n < 4 || n > 10 || (n0 && n !== n0)) return null;
+  if (n < 4 || n > 10) return null;
   const fdOf = (i) => (tr.finalDrive2 && i + 1 > tr.finalDriveSplit ? tr.finalDrive2 : tr.finalDrive || 1);
   const totals = ratios.map((r, i) => r * fdOf(i));
   let step = Infinity;
@@ -487,10 +487,16 @@ function entryTable(entry, pool, dropped) {
 // tr : pneu et rapports saisis (cleanTransmission). Rapports, pont et pneu saisis : numéros
 // d'après eux (entryTable) ; sinon d'après l'étagement de la boîte saisie, sinon l'habituel.
 // basis : entry (rapports, pont et pneu saisis) | entry_shape (étagement saisi) | template.
+// Rapports saisis un par un : leur nombre l'emporte sur le nombre de rapports de l'onglet
+// Véhicule (gearsConflict : les deux diffèrent, la page le signale ; gearsSetting : ce dernier).
 function gearTable(profile, gearsSetting = 0, tr = null) {
-  let n0 = Number(gearsSetting) >= 4 && Number(gearsSetting) <= 10 ? Number(gearsSetting) : 0;
-  const entry = entryGears(tr, n0);
-  if (entry && !n0) n0 = entry.total;   // rapports saisis : leur nombre est celui de la boîte
+  const set = Number(gearsSetting) >= 4 && Number(gearsSetting) <= 10 ? Number(gearsSetting) : 0;
+  const entry = entryGears(tr);
+  const table = gearTableOf(profile, entry ? entry.total : set, entry);
+  return Object.assign(table, { gearsSetting: set, gearsConflict: Boolean(entry && set && set !== entry.total) });
+}
+
+function gearTableOf(profile, n0, entry) {
   const shapeOf = (n) => (entry && n === entry.total ? entry.shape : template(n));
   // Valeur vue 2 fois seulement, mais qui tombe sur un rapport calculé : retenue
   const nearEntry = (c) => Boolean(entry?.abs) && entry.abs.some((a) => Math.abs(Math.log(c.k / a)) <= Math.log(1 + MATCH));
@@ -623,11 +629,51 @@ function optimalGear(table, speed, band) {
   return { gear: opt.gear, rpm: opt.rpm, rows };
 }
 
-// Voiture sans rapports : électrique (un seul rapport de réduction), boîte à variation continue
+// Voiture sans rapports fixes : électrique (un seul rapport de réduction), boîte à variation
+// continue (CVT : choisie dans l'onglet Véhicule, ou reconnue dans le moteur / modèle)
 function noGearsOf(vehicle = {}) {
   if (vehicle.fuel === 'electric') return 'single';
-  if (/(?<![a-z])(?:e-?cvt|cvt|multitronic|xtronic|lineartronic)(?![a-z])/i.test(`${vehicle.engine || ''} ${vehicle.model || ''}`)) return 'cvt';
+  if (vehicle.gearbox === 'cvt') return 'cvt';
+  if (/(?<![a-z])(?:e-?cvt|cvt|ivt|multitronic|xtronic|lineartronic)(?![a-z])/i.test(`${vehicle.engine || ''} ${vehicle.model || ''}`)) return 'cvt';
   return '';
+}
+
+// ─── Boîte CVT ─────────────────────────────────────────────────────────────────
+// Le rapport varie sans cesse : rien n'est appris en roulant (en D, n'importe quelle valeur peut
+// se maintenir). Rapport du moment = régime ÷ vitesse, et rapport de la boîte avec le pont et le
+// pneu. Rapports simulés (mode manuel, ou CVT qui imite des passages : « CVT 9 vitesses ») :
+// reconnus seulement si leurs rapports, le pont et le pneu sont saisis, lecture stable au-dessus de
+// 15 km/h, à moins de 5 % d'un rapport simulé (et de 40 % de l'écart avec ses voisins).
+const CVT_STEP_MATCH = 0.05;
+
+// tr/min par km/h de chaque rapport simulé saisi ; null s'il manque les rapports, le pont ou le pneu
+function cvtSteps(tr) {
+  return entryGears(tr)?.abs || null;
+}
+
+function cvtState(steps, tr, mem, rpm, speed, now) {
+  if (!(speed >= 5) || !(rpm > 0)) {
+    mem.cvtK = null;
+    return { k: null, ratio: null, step: null };
+  }
+  const k = rpm / speed;
+  const circ = tireCircumferenceMm(tr.tire);
+  const ratio = circ && tr.finalDrive ? r3((k * (circ / 1e6) * 60) / tr.finalDrive) : null;
+  const prev = mem.cvtK, prevAt = mem.cvtAt;
+  mem.cvtK = k;
+  mem.cvtAt = now;
+  const stable = prev != null && now - prevAt <= SAMPLE_GAP_MS
+    && Math.abs(Math.log(k / prev)) <= Math.log(1 + Math.max(STABLE, 0.6 / speed));
+  let step = null;
+  if (steps && stable && speed >= LEARN_MIN_SPEED) {
+    steps.forEach((a, i) => {
+      const gaps = [steps[i - 1], steps[i + 1]].filter(Boolean).map((b) => Math.abs(Math.log(a / b)));
+      const tol = Math.min(Math.log(1 + CVT_STEP_MATCH), 0.4 * Math.min(...gaps));
+      const d = Math.abs(Math.log(k / a));
+      if (d <= tol && (!step || d < step.d)) step = { gear: i + 1, d };
+    });
+  }
+  return { k: Math.round(k * 10) / 10, ratio, step: step ? step.gear : null };
 }
 
 // ─── Marche arrière ────────────────────────────────────────────────────────────
@@ -780,7 +826,16 @@ function onFrame(frame, store, { learn = true } = {}) {
   const table = noGears ? gearTable(null) : gearTable(profile, vehicle.gears, tr);
   const band = rpmBand(vehicle.fuel, specs);
   let gear = null, gearState, gearSource = '', estimated = false, fromEntry = false, confidence = table.confidence;
-  if (noGears) {
+  // CVT : rapport du moment, et rapport simulé reconnu (rapports simulés saisis)
+  const steps = noGears === 'cvt' ? cvtSteps(tr) : null;
+  const cvt = noGears === 'cvt' ? cvtState(steps, tr, mem, rpm, speed, now) : null;
+  if (cvt?.step) {
+    gear = cvt.step;
+    gearState = 'gear';
+    gearSource = 'cvt_step';
+    estimated = true;
+    confidence = 'probable';
+  } else if (noGears) {
     gearState = noGears;
   } else if (a4 && a4.gear !== null && speed >= 0) {
     gear = a4.gear || null;
@@ -822,13 +877,16 @@ function onFrame(frame, store, { learn = true } = {}) {
   frame.drive = {
     gear,
     gear_state: gearState,                 // gear | reverse | neutral | slipping | stopped | learning | unknown
-    gear_source: gearSource,               // obd (PID A4) | ratio (régime ÷ vitesse) | signal (marche arrière lue)
+    gear_source: gearSource,               // obd (PID A4) | ratio (régime ÷ vitesse) | signal (marche arrière lue) | cvt_step (rapport simulé de CVT)
     reverse_signal: sig,                   // lecture du signal de marche arrière (reverseFromSignal)
     reverse_ratio: revRef.status,          // estimation de la marche arrière possible : ok | missing | no_first | too_close | no_gears
     gear_confidence: confidence,           // exact | probable | incertain | none
     gear_estimated: estimated,             // rapport pas encore vu, placé d'après l'étagement habituel
     gear_from_entry: fromEntry,            // … ou calculé d'après les rapports de boîte saisis
     gear_ratio: a4?.ratio ?? null,         // rapport de boîte lu (PID A4)
+    cvt_k: cvt?.k ?? null,                 // CVT : régime ÷ vitesse du moment (tr/min par km/h)
+    cvt_ratio: cvt?.ratio ?? null,         // CVT : rapport de la boîte du moment (pont et pneu saisis)
+    cvt_steps: steps ? steps.length : 0,   // CVT : nombre de rapports simulés saisis
     gears_basis: table.basis || 'template', // numéros : entry (rapports, pont et pneu saisis) | entry_shape | template
     gears_learned: table.learned,
     gears_total: table.total,
@@ -864,7 +922,10 @@ function profileView(store, vehicle = store.activeVehicle || {}) {
     key: slot?.key || '',
     noGears,
     fuel: vehicle.fuel || 'gasoline',
-    gearbox: vehicle.gearbox === 'auto' ? 'auto' : 'manual',
+    gearbox: ['auto', 'cvt'].includes(vehicle.gearbox) ? vehicle.gearbox : 'manual',
+    // CVT : tr/min par km/h de chaque rapport simulé saisi (null : pas saisis, ou pas une CVT)
+    cvtSteps: noGears === 'cvt' ? cvtSteps(tr) : null,
+    gears: Number(vehicle.gears) >= 4 && Number(vehicle.gears) <= 10 ? Number(vehicle.gears) : 0,   // onglet Véhicule
     idleRpm: IDLE_RPM,
     redline,
     specCurve: curveSpec,

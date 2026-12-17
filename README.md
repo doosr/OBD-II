@@ -194,7 +194,13 @@ performances » de la vue d'ensemble :
   deux lectures suffisent alors pour la retenir, et les rapports pas encore vus sont calculés,
   corrigés de l'écart des rapports vus (pneu usé, vitesse OBD un peu fausse). Si les valeurs vues
   ne collent pas au calcul, la page demande de vérifier la saisie. Point mort ou
-  embrayage enfoncé : « N ». Électrique et CVT : sans rapports.
+  embrayage enfoncé : « N ». Électrique : sans rapports.
+- **Boîte CVT** (onglet Véhicule, « Variation continue ») : rien n'est appris en roulant, le rapport
+  varie sans cesse. La page affiche le rapport de la boîte du moment (régime ÷ vitesse, avec le pont
+  et le pneu). Une CVT qui simule des rapports (« CVT 9 vitesses ») : on choisit leur nombre, puis on
+  saisit leurs rapports et le pont dans la carte « Pneu, roue et vitesse optimale ». Le rapport
+  simulé tenu est alors reconnu (lecture stable au-dessus de 15 km/h, à moins de 5 %). Le boîtier
+  reçoit « auto » (il ne connaît que auto et manuelle) : conseil éco sur l'accélérateur.
 - **Rapport optimal.** C'est le plus haut rapport qui garde le moteur dans sa plage économique :
   diesel 1 300-2 000 tr/min, essence 1 500-2 500 tr/min. Si le couple maxi est connu, le bas de la
   plage suit son régime. L'application affiche aussi le régime de chaque rapport à la vitesse
@@ -230,9 +236,15 @@ Onglet **Moteur & Boîte** (`/moteur`) :
     la réponse brute au serveur (`rs`, jamais à Warsha).
   - Le serveur prend l'octet, le masque et la valeur choisis. Deux réponses mémorisées (levier
     ailleurs, puis en marche arrière) montrent l'octet qui change.
+  - Signal connu proposé par la carte (VW / Audi / Škoda / Seat à boîte DSG, plateforme MQB) :
+    boîte 7E1, requête 22 38 15, 1er octet = levier (00 P, 01 R, 02 N, 03 D, 04 S, 05 M). Relevé
+    sur une Golf 7 2016 à boîte DQ250 (github.com/mrfixpl/MQB-sniffer), à vérifier sur les autres
+    boîtes DSG : la carte affiche la position du levier lue.
   - A, estimée quand B n'est pas lu : régime ÷ vitesse comparé à la marche arrière et à la 1re
     (rapports, pont et pneu saisis, ou 1re apprise). Elle marche à partir de 5 km/h environ, embrayage
-    relâché, si la marche arrière et la 1re ont au moins 6 % d'écart.
+    fermé, si la marche arrière et la 1re ont au moins 6 % d'écart. Au ralenti, l'embrayage n'est
+    fermé en marche arrière qu'au-dessus de ralenti ÷ (régime ÷ vitesse en marche arrière), environ
+    7 km/h sur une Golf 7 DSG : en reculant plus lentement, il patine et le calcul ne la voit pas.
 - **Diagramme des vitesses** : le régime selon la vitesse dans chaque rapport, avec la plage
   économique et, en vert, le moment où passer le rapport suivant. Le survol (ou les flèches du
   clavier) donne le régime de chaque rapport à une vitesse.

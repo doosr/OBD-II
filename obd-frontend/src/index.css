@@ -624,6 +624,7 @@ code, .mono {
 .rev-byte.sel { border-color: var(--orange); color: var(--orange); }
 .rev-capture { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
 .rev-found { color: var(--green); }
+.rev-known { margin-bottom: 10px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 6px; background: var(--bg3); }
 @media (max-width: 760px) { .rev-form { grid-template-columns: 1fr 1fr; } }
 /* Tous les PID : tableau, graphiques, alertes de seuil */
 .pids-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }

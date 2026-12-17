@@ -13,7 +13,7 @@ const DEFAULT_STORE = {
     fuel: 'gasoline',
     cyl: 4,
     // Conseil éco du boîtier. '' / 0 = non renseigné : déduit du moteur / modèle au démarrage
-    gearbox: '',   // 'manual' | 'auto'
+    gearbox: '',   // 'manual' | 'auto' | 'cvt' (le boîtier reçoit 'auto' pour une CVT)
     gears: 0,      // boîte manuelle : nombre de rapports (4 à 7)
     // Puissance / couple maxi (fiche constructeur) : kW, N·m, régimes « 4000 » ou « 1750-2500 »
     powerKw: 0,

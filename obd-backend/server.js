@@ -265,8 +265,11 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     engine: vehicleEngine,
     fuel: payload.fuel || store.activeVehicle.fuel || 'gasoline',
     cyl: Number(payload.cyl || store.activeVehicle.cyl || 4),
-    // Boîte utilisée par le boîtier pour son conseil éco ; sinon celle du véhicule actif
-    gearbox: ['auto', 'manual'].includes(payload.gearbox) ? payload.gearbox : (store.activeVehicle.gearbox || 'manual'),
+    // Boîte utilisée par le boîtier pour son conseil éco ; sinon celle du véhicule actif. Le
+    // boîtier ne connaît que auto / manual : « auto » d'une voiture CVT reste « cvt » ici
+    gearbox: payload.gearbox === 'auto' && store.activeVehicle.gearbox === 'cvt'
+      ? 'cvt'
+      : (['auto', 'manual'].includes(payload.gearbox) ? payload.gearbox : (validGearbox(store.activeVehicle.gearbox) || 'manual')),
     gears: payload.gears !== undefined ? validGears(payload.gears) : validGears(store.activeVehicle.gears),
     dtc: enrichedDtcs
   };
@@ -356,11 +359,22 @@ function knownValue(x) {
   return Boolean(x) && x !== 'Inconnu' && x !== '—';
 }
 
+// Type de boîte : 'manual', 'auto' ou 'cvt' (variation continue, avec ou sans rapports simulés).
+// '' si inconnu. Le boîtier ne connaît que auto / manual : une CVT lui est envoyée en « auto ».
+// (fonctions déclarées : appelées par initStore au démarrage, avant cette ligne)
+function validGearbox(g) {
+  return ['manual', 'auto', 'cvt'].includes(g) ? g : '';
+}
+function boxGearbox(g) {
+  return g === 'cvt' ? 'auto' : g;
+}
+
 // Type de boîte d'après un texte (transmission NHTSA, moteur « 1.5T 7DCT », « BVM5 »…) :
-// 'auto', 'manual' ou '' (inconnu). AMT / robotisée = automatique pour le conducteur (pas de pédale).
+// 'cvt', 'auto', 'manual' ou '' (inconnu). AMT / robotisée = automatique pour le conducteur.
 function gearboxFrom(text) {
   const t = String(text || '');
-  if (/automati|tiptronic|steptronic|(?<![a-z])(?:e-?cvt|cvt|dct|dsg|bva|eat|edc|amt|at)(?![a-z])/i.test(t)) return 'auto';
+  if (/(?<![a-z])(?:e-?cvt|cvt|ivt|xtronic|multitronic|lineartronic)(?![a-z])/i.test(t)) return 'cvt';
+  if (/automati|tiptronic|steptronic|(?<![a-z])(?:dct|dsg|bva|eat|edc|amt|at)(?![a-z])/i.test(t)) return 'auto';
   if (/manual|manuelle|(?<![a-z])(?:bvm|mt)(?![a-z])/i.test(t)) return 'manual';
   return '';
 }
@@ -383,7 +397,7 @@ function gearsFrom(text) {
 // Store d'avant le choix de la boîte (ou véhicule sans boîte connue) : déduite du moteur / modèle
 function fillGearbox(v) {
   const text = `${v.engine || ''} ${v.model || ''}`;
-  if (!['auto', 'manual'].includes(v.gearbox)) v.gearbox = gearboxFrom(text) || 'manual';
+  if (!validGearbox(v.gearbox)) v.gearbox = gearboxFrom(text) || 'manual';
   v.gears = validGears(v.gears) || gearsFrom(text);
   return v;
 }
@@ -405,6 +419,7 @@ function vehicleForBox() {
   const rest = { ...store.activeVehicle };
   Object.keys(driveProfile.cleanTransmission()).forEach((k) => delete rest[k]);
   rest.rsig = driveProfile.boxReverseSignal(store.activeVehicle);
+  rest.gearbox = boxGearbox(rest.gearbox);   // CVT : « auto » pour le boîtier (conseil sur l'accélérateur)
   return rest;
 }
 
@@ -529,7 +544,7 @@ async function syncVehicleWithBox(rawBody, frame) {
   const boxMake = String(p.make || '');
   const sameCar = vinMode() === 'manual' || (vin && vin === activeVin);
   // Boîte ou nombre de rapports différents (boîtier redémarré, ancien firmware) : conseil éco faux
-  const gearboxDiffers = (['auto', 'manual'].includes(p.gearbox) && p.gearbox !== store.activeVehicle.gearbox)
+  const gearboxDiffers = (['auto', 'manual'].includes(p.gearbox) && p.gearbox !== boxGearbox(store.activeVehicle.gearbox))
     || (p.gears !== undefined && validGears(p.gears) !== Math.min(validGears(store.activeVehicle.gears), 7))   // boîtier : 7 au plus
     // Signal de marche arrière oublié au redémarrage du boîtier (ancien firmware : rsig absent)
     || (typeof p.rsig === 'string' && p.rsig.toUpperCase() !== driveProfile.boxReverseSignal(store.activeVehicle));
@@ -1275,8 +1290,9 @@ app.post('/api/obd/vehicle', requireAdmin, async (req, res) => {
     engine: b.engine || store.activeVehicle.engine,
     fuel: b.fuel || store.activeVehicle.fuel || 'gasoline',
     cyl: Number(b.cyl || store.activeVehicle.cyl || 4),
-    gearbox: ['auto', 'manual'].includes(b.gearbox) ? b.gearbox : (store.activeVehicle.gearbox || 'manual'),
-    // '' ou 0 = non renseigné (le boîtier suppose alors 5 rapports)
+    gearbox: validGearbox(b.gearbox) || validGearbox(store.activeVehicle.gearbox) || 'manual',
+    // '' ou 0 = non renseigné (le boîtier suppose alors 5 rapports). CVT : rapports simulés
+    // (mode manuel), 0 = aucun
     gears: b.gears !== undefined ? validGears(b.gears) : validGears(store.activeVehicle.gears),
     vin: b.vin !== undefined ? String(b.vin).toUpperCase() : store.activeVehicle.vin
   };

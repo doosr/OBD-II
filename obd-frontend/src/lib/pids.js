@@ -15,7 +15,9 @@ export const PIDS = [
   { key: 'frp', label: 'Pression rail', unit: 'bar', decimals: 0, color: '#ff6e40' },
   { key: 'ign', label: 'Avance allumage', unit: '°', decimals: 0, color: '#ea80fc' },
   { key: 'fuel_level', label: 'Niveau carburant', unit: '%', decimals: 0, color: '#18ffff' },
-  { key: 'amb_temp', label: 'Temp. ambiante', unit: '°C', decimals: 0, color: '#90a4ae' }
+  { key: 'amb_temp', label: 'Temp. ambiante', unit: '°C', decimals: 0, color: '#90a4ae' },
+  // Calculé par le boîtier d'après la vitesse (> 0 = ralentit) ; freinage brusque dès 3,5 m/s²
+  { key: 'decel', label: 'Ralentissement', unit: 'm/s²', decimals: 1, color: '#ff5252', warn: 3.5 }
 ];
 
 export const PID_KEYS = PIDS.map((p) => p.key);

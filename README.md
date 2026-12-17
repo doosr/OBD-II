@@ -197,6 +197,27 @@ performances » de la vue d'ensemble :
   `lsig`, `lv_st` (1 lu, 2 refusé, 3 pas de réponse, 4 impossible) et `lv` (réponse brute) au
   serveur seulement, jamais à Warsha. La carte « Rapport engagé » affiche « Levier : D ·
   automatique », « M · manuel »… ; en M, le rapport optimal est conseillé comme en boîte manuelle.
+- **Freinages du trajet (boîtier).** Aucun PID OBD standard ne donne la pédale de frein. Le boîtier
+  compte les freinages à chaque cycle moteur tournant (environ 1 s), de deux façons :
+  - **Ralentissement d'après la vitesse**, sur toutes les voitures : freinage à partir de 1,5 m/s²
+    pied levé (charge < 25 %, plus que le frein moteur seul), brusque à partir de 3,5 m/s²
+    (12,6 km/h perdus en une seconde). Seuils `BRAKE_*` dans config.h.
+  - **Contacteur de frein**, quand la voiture le donne : lecture propre à la marque, réglée sur la
+    page locale du boîtier (`/setup`, carte « Contacteur de frein », mot de passe atelier) ou par
+    `bsig` dans SET_VEHICLE : `calculateur:requête[:octet:masque[:valeur]]`, par exemple
+    « 7E0:22XXXX » (réponse brute seule, pour trouver l'octet qui suit la pédale), puis
+    « 7E0:22XXXX:0:01 ». Aucun DID de contacteur n'est connu pour l'instant. Gardé en mémoire
+    permanente avec le VIN de la voiture : une autre voiture l'efface. Relu à chaque cycle (toutes
+    les 2 s contact mis), toutes les 30 s s'il est refusé ou sans réponse ; CAN seulement.
+  Avec le contacteur, un freinage dure de l'appui au relâchement (ou à l'arrêt de la voiture) ; un
+  appui court passé entre deux lectures n'est rattrapé par la vitesse que s'il est brusque. Le
+  boîtier envoie `bsig`, `bk_st`, `bk` (réponse brute), `bk_on` (pédale), `decel` (m/s²), `bk_n`
+  (freinages), `bk_hard` (dont brusques), `bk_max` (m/s²) et `bk_ms` (durée du dernier) à la page
+  locale et au serveur, jamais à Warsha (port série : lignes `[FREIN]`). Sur le site, la carte
+  « Freinages du trajet » du tableau de bord affiche les compteurs, le dernier freinage, ce qui se
+  passe maintenant et l'état du contacteur (avec un lien vers la page `/setup` du boîtier, même
+  réseau Wi-Fi) ; la courbe « Ralentissement » (m/s², ligne à 3,5) est dans les graphiques et
+  l'export CSV. Le site ne règle pas `bsig` : seulement la page du boîtier.
 - **Rapport optimal.** C'est le plus haut rapport qui garde le moteur dans sa plage économique :
   diesel 1 300-2 000 tr/min, essence 1 500-2 500 tr/min. Si le couple maxi est connu, le bas de la
   plage suit son régime. L'application affiche aussi le régime de chaque rapport à la vitesse

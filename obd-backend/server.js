@@ -201,6 +201,19 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     lsig: typeof payload.lsig === 'string' ? payload.lsig.toUpperCase().slice(0, 30) : null,
     lv_st: [1, 2, 3, 4].includes(Number(payload.lv_st)) ? Number(payload.lv_st) : 0,
     lv_raw: /^[0-9A-F]{2,32}$/i.test(String(payload.lv || '')) ? String(payload.lv).toUpperCase() : '',
+    // Freinages du trajet, comptés par le boîtier depuis le démarrage du moteur (brake.cpp) :
+    // ralentissement d'après la vitesse, et contacteur de frein si réglé sur la page /setup du
+    // boîtier (« bsig », lecture constructeur : état, réponse brute, pédale 1 / 0 / null).
+    // bk_n null = firmware sans comptage. Jamais envoyés à Warsha.
+    bsig: typeof payload.bsig === 'string' ? payload.bsig.toUpperCase().replace(/[^0-9A-F:]/g, '').slice(0, 40) : null,
+    bk_st: [1, 2, 3, 4].includes(Number(payload.bk_st)) ? Number(payload.bk_st) : 0,
+    bk_raw: /^[0-9A-F]{2,32}$/i.test(String(payload.bk || '')) ? String(payload.bk).toUpperCase() : '',
+    bk_on: payload.bk_on === 1 || payload.bk_on === 0 ? payload.bk_on : null,
+    decel: numOrNull(payload.decel),
+    bk_n: Number.isInteger(payload.bk_n) && payload.bk_n >= 0 ? payload.bk_n : null,
+    bk_hard: Number.isInteger(payload.bk_hard) && payload.bk_hard >= 0 ? payload.bk_hard : 0,
+    bk_max: numOrNull(payload.bk_max),
+    bk_ms: Number.isInteger(payload.bk_ms) && payload.bk_ms >= 0 ? payload.bk_ms : 0,
     ff_rpm: numOrNull(payload.ff_rpm),
     ff_spd: numOrNull(payload.ff_spd),
     ff_tmp: numOrNull(payload.ff_tmp),
@@ -787,6 +800,7 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     oil_temp: frame.oil_temp,
     fuel_level: frame.fuel_level,
     amb_temp: frame.amb_temp,
+    decel: frame.decel,   // ralentissement (m/s²) calculé par le boîtier : courbe « Ralentissement »
     // Couple calculé par le moteur (PID 62 × 63) : nuage couple × régime de la page Moteur & Boîte
     tq_nm: frame.drive?.torque_nm ?? null
   });

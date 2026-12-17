@@ -99,6 +99,38 @@ setTimeout(loadMode,3000); setTimeout(loadMode,15000); setTimeout(loadMode,40000
 loadMode();
 </script>
 
+<h2>Contacteur de frein</h2>
+<div class="card">
+<label>Lecture constructeur : calculateur:requête[:octet:masque[:valeur]]</label>
+<input id="bsig" type="text" autocomplete="off" placeholder="ex. 7E0:22XXXX, puis 7E0:22XXXX:0:01" oninput="bkEdit=1">
+<button class="btn btn-primary" style="width:100%;margin-top:10px" onclick="setBrake()">Enregistrer</button>
+<div class="tip" id="bk-msg">Chargement…</div>
+<div class="tip">1. Entrez le calculateur et la requête seuls (ex. <strong>7E0:22XXXX</strong>), contact mis.<br>
+2. Appuyez puis relâchez la pédale : notez l'octet qui change (0 = premier après le DID) et le bit (masque, ex. 01).<br>
+3. Ajoutez-les : <strong>7E0:22XXXX:0:01</strong>. Valeur facultative si le bit s'éteint pédale appuyée : <strong>…:0:01:00</strong>.<br>
+Vide = pas de lecture. Sans contacteur, les freinages sont comptés d'après la vitesse seule. Gardé pour cette voiture (VIN).</div>
+</div>
+<script>
+const BK_ST={2:'refusé par le calculateur (DID inconnu, ou session de diagnostic nécessaire)',3:'pas de réponse (autre calculateur ?)',4:'impossible : K-Line, ou adaptateur sans filtre ATCRA'};
+let bkEdit=0,bkHold=0;
+async function loadBrake(){
+if(Date.now()<bkHold)return;   // message de l'enregistrement encore affiché
+try{
+const d=await (await fetch('/data')).json();
+const i=document.getElementById('bsig');
+if(!bkEdit)i.value=d.bsig||'';
+let t=!d.bsig?'Aucune lecture réglée':!d.bk_st?'Pas encore lu (voiture connectée, contact mis ?)':d.bk_st==1?'Réponse : '+((d.bk||'').match(/../g)||['vide']).map((h,k)=>'['+k+'] '+h).join('  '):'✗ '+BK_ST[d.bk_st];
+if(d.bk_on!=null)t+=d.bk_on?' · 🟥 pédale appuyée':' · pédale relâchée';
+document.getElementById('bk-msg').textContent=t;
+}catch(e){}
+}
+async function setBrake(){
+const i=document.getElementById('bsig'),m=document.getElementById('bk-msg');
+try{const r=await fetch('/set_brake?sig='+encodeURIComponent(i.value.trim()));m.textContent=await r.text();bkHold=Date.now()+(r.ok?2500:8000);if(r.ok)bkEdit=0;}catch(e){m.textContent='Erreur réseau';}
+}
+loadBrake();setInterval(loadBrake,1500);
+</script>
+
 <h2>Sélection du véhicule</h2>
 <p class="sub">Choisissez votre véhicule pour accéder aux codes P1 spécifiques au constructeur.</p>
 <div class="card">
@@ -557,6 +589,7 @@ body{font-family:system-ui,sans-serif;background:#f5f5f0;color:#1a1a1a;padding:1
 </div>
 </div>
 <div class="card" id="eco" style="display:none;text-align:center;font-size:22px;font-weight:700"></div>
+<div class="card" id="brk" style="display:none;text-align:center;font-size:15px"></div>
 
 <div class="g3b">
 <div class="card">
@@ -886,6 +919,9 @@ arc('a-rpm',(d.rpm||0)/8000); arc('a-spd',(d.speed||0)/260); arc('a-tmp',(d.temp
 const E={up:['🍃 ▲ Passez la vitesse supérieure','#1D9E75'],down:['🍃 ▼ Rétrogradez','#EF9F27'],softer:['🍃 Accélérez plus doucement','#EF9F27'],ok:['🍃 ✓ '+(d.gearbox==='auto'?'Conduite':'Régime')+' économique','#3B8BD4']}[d.eco_shift];
 const eb=document.getElementById('eco');
 if(eb){eb.style.display=E?'':'none';if(E){eb.textContent=E[0]+(d.eco_gear?' — '+(d.eco_gear==1?'1re':d.eco_gear+'e')+' ou plus à '+N(d.speed,0,' km/h'):'');eb.style.color=E[1];}}
+// Freinages du trajet comptés par le boîtier (ralentissement d'après la vitesse, contacteur si réglé)
+const bk=document.getElementById('brk');
+if(bk){const on=d.decel!=null||d.bk_n>0||d.bk_on!=null;bk.style.display=on?'':'none';if(on)bk.textContent='🛑 Freinages du trajet : '+(d.bk_n||0)+(d.bk_hard?' dont '+d.bk_hard+' brusque'+(d.bk_hard>1?'s':''):'')+(d.bk_max!=null?' · dernier : '+N(d.bk_max,1,' m/s²')+(d.bk_ms?' en '+N(d.bk_ms/1000,1,' s'):''):'')+(d.bk_on==1?' · pédale appuyée':'')+(d.decel>0?' · ralentit de '+N(d.decel,1,' m/s²'):'');}
 set('v-load',N(d.load,0,' %')); set('v-map',N(d.map,0,' kPa')); set('v-ign',N(d.ign,1,' °'));
 set('v-maf',N(d.maf,1,' g/s')); set('v-o2',N(d.o2,3,' V'));
 set('v-frp',N(d.frp,1,' bar')); set('v-stft',SG(d.stft,1,' %'));
@@ -1021,6 +1057,7 @@ void OBDWebServer::begin() {
   _server.on("/clear_history",    [this]{ _handleClearHistory(); });
   _server.on("/reboot",           [this]{ _handleReboot(); });
   _server.on("/set_mode",         [this]{ _handleSetMode(); });
+  _server.on("/set_brake",        [this]{ _handleSetBrake(); });
   _server.begin();
 
   // Démarrage serveur WebSocket sur port 81 (Télémétrie live haute fréquence)
@@ -1033,7 +1070,7 @@ void OBDWebServer::begin() {
     }
   });
 
-  Serial.println("[HTTP] Serveur démarré (11 routes) + WebSocket :81 actif");
+  Serial.println("[HTTP] Serveur démarré (12 routes) + WebSocket :81 actif");
 }
 
 void OBDWebServer::handle() {
@@ -1143,6 +1180,7 @@ void OBDWebServer::_handleSetVehicle() {
   if (doc["gears"].is<int>())           _state.vehicle.gears = constrain(doc["gears"].as<int>(), 0, 7);
   if (doc["vin"].is<String>())     _state.vehicle.vin     = doc["vin"].as<String>();
   if (doc["lsig"].is<const char*>()) setLeverSignal(_state, doc["lsig"].as<String>());   // levier de boîte (backend)
+  if (doc["bsig"].is<const char*>() && _brakeHandler) _brakeHandler(doc["bsig"].as<String>());   // contacteur de frein
   if (doc["country"].is<String>()) _state.vehicle.country = doc["country"].as<String>();
   if (doc["plant"].is<String>())   _state.vehicle.plant   = doc["plant"].as<String>();
   Serial.printf("[VEH] %s %s %s (VIN: %s) — %s — %d cyl\n",
@@ -1176,6 +1214,21 @@ void OBDWebServer::_handleSetMode() {
   }
   if (_modeHandler) _modeHandler(mode);   // appliqué dans loop() : la réponse part tout de suite
   _server.send(200, "text/plain", String("Mode ") + ELM327::modeKey(mode) + " : reconnexion en cours");
+}
+
+// Contacteur de frein : /set_brake?sig=7E0:22XXXX:0:01 (vide = plus de lecture), voir setBrakeSignal
+void OBDWebServer::_handleSetBrake() {
+  _sendCorsHeaders();
+  if (!_requireAdmin()) return;
+  if (!_brakeHandler || !_brakeHandler(_server.arg("sig"))) {
+    _server.send(400, "text/plain", "✗ Format invalide : calculateur:requête[:octet:masque[:valeur]], "
+                                    "ex. 7E0:22XXXX ou 7E0:22XXXX:0:01 (lecture seule : services 21 et 22)");
+    return;
+  }
+  broadcastState(_state);
+  String msg = "✓ Lecture du contacteur arrêtée";
+  if (_state.brakeSig.length()) msg = "✓ Enregistré : " + _state.brakeSig;
+  _server.send(200, "text/plain", msg);
 }
 
 void OBDWebServer::_handleClearHistory() {
@@ -1283,6 +1336,12 @@ String OBDWebServer::_buildJson() {
   // Levier de boîte : lecture réglée par le backend, état et réponse brute (backend seulement)
   j += "\"lsig\":\"" + _state.leverSig + "\",";
   if (l.leverSt) j += "\"lv_st\":" + String(l.leverSt) + ",\"lv\":\"" + l.leverData + "\",";
+  // Freinage : contacteur (réglage, état, réponse brute, pédale) et freinages du trajet
+  j += "\"bsig\":\"" + _state.brakeSig + "\",";
+  if (l.brakeSt) j += "\"bk_st\":" + String(l.brakeSt) + ",\"bk\":\"" + l.brakeData + "\",";
+  if (l.brakeOn >= 0) j += "\"bk_on\":" + String(l.brakeOn) + ",";
+  j += "\"decel\":" + jsonNum(l.decel, 1) + ",\"bk_n\":" + String(l.brakeCount) + ",\"bk_hard\":" +
+       String(l.brakeHard) + ",\"bk_max\":" + jsonNum(l.brakeMax, 1) + ",\"bk_ms\":" + String(l.brakeMs) + ",";
   j += "\"ff_rpm\":"    + jsonNum(f.rpm)             + ",";
   j += "\"ff_spd\":"    + jsonNum(f.speed)           + ",";
   j += "\"ff_tmp\":"    + jsonNum(f.temp)            + ",";

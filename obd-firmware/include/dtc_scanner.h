@@ -15,6 +15,13 @@
 //       OBD (adresses 7E0…7E7 / 18 DA xx F1) quand ils le supportent.
 // ═══════════════════════════════════════════════════════════════
 
+// Calculateur à lire : nom court, adresse de requête et de réponse (CAN 11 bits)
+struct ModuleTarget {
+  String   id;
+  uint16_t tx = 0;
+  uint16_t rx = 0;
+};
+
 class DtcScanner {
 public:
   explicit DtcScanner(ELM327& elm);
@@ -29,10 +36,11 @@ public:
   // Effacement (mode 04) sur tous les calculateurs OBD. message = résultat lisible.
   bool clear(String& message);
 
-  // Lecture des calculateurs du véhicule (table Ford : ECM, ABS, SRS, BCM, IPC…, CAN 11 bits) :
-  // présence, défauts (UDS 19 02), référence (22 F113 / F111). Lecture seule, ~10 s.
+  // Lecture des calculateurs du véhicule (CAN 11 bits) : présence, défauts (UDS 19 02),
+  // référence (22 F113 / F111). list = adresses de la marque, envoyées par le site d'après
+  // le VIN ; vide = table Ford. Lecture seule, environ 0,7 s par adresse sans réponse.
   // Renvoie false avec error si la lecture est impossible ou si aucun module ne répond.
-  bool scanModules(std::vector<ModuleResult>& out, String& error);
+  bool scanModules(const std::vector<ModuleTarget>& list, std::vector<ModuleResult>& out, String& error);
 
   // Effacement ciblé (UDS 14, CAN) : un code précis ou tous les codes d'un calculateur.
   // Résultat dans chaque cible (res, nrc). Beaucoup de calculateurs refusent un code seul (NRC 31).
@@ -42,6 +50,8 @@ public:
   bool refreshModules(std::vector<ModuleResult>& mods, const std::vector<ClearTarget>& touched);
 
   int  ecuCount() const { return (int)_ecus.size(); }
+  String ecuList() const;                 // calculateurs OBD qui répondent : « 7E8,7E9 »
+  uint32_t lastModulesMs() const { return _modMs; }   // durée de la dernière lecture des calculateurs
   void setUdsEnabled(bool on) { _udsEnabled = on; }
 
   // Codes uniques ["P0133","P0300"] (un code lu sur deux calculateurs n'apparaît qu'une fois)
@@ -52,12 +62,13 @@ private:
   std::vector<uint32_t> _ecus;
   bool                  _udsEnabled = true;
   bool                  _adapterSupportsFilter = true;
+  uint32_t              _modMs = 0;
 
   void _readObdMode(const char* cmd, uint8_t respService, const char* status,
                     std::vector<DtcDetail>& out, bool& anyAnswer);
   void _readUds(std::vector<DtcDetail>& out);
   void _restoreFunctionalHeader();
-  bool _target(uint32_t tx);              // en-tête + filtre de réception vers un calculateur
+  bool _target(uint32_t tx, uint32_t rx = 0);   // en-tête + filtre de réception (rx 0 = tx + 8)
   bool _readModule(ModuleResult& r);      // défauts + référence d'un module (r.tx)
 
   static String _ecuHex(uint32_t ecu, obd::Bus bus);

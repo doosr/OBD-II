@@ -75,6 +75,9 @@ public:
   // Envoyer une requête avec en-têtes ON et découper la réponse par calculateur
   std::vector<obd::EcuMessage> query(const String& cmd, int timeout_ms = 1500);
 
+  // Réponse brute du dernier query() (lignes séparées par '\n') : détail d'une lecture
+  const String& lastRaw() const { return _lastRaw; }
+
   // Activer / désactiver l'affichage des en-têtes (ATH1 / ATH0), sans commande inutile
   void setHeaders(bool on);
 
@@ -99,6 +102,7 @@ private:
   bool _tryBaud(int baud);
   bool _tryProtocol(const char* proto, const char* name);
   String _lastProtoResponse;   // dernière réponse au 0100 (diagnostic)
+  String _lastRaw;             // réponse brute du dernier query()
   void _flush();
   void _configChip();
   void _releaseBus();

@@ -20,6 +20,7 @@ const ai = require('./ai_diagnosis');
 const ecuModules = require('./ecu_modules');
 const dtcClear = require('./dtc_clear');
 const driveProfile = require('./drive_profile');
+const moduleTables = require('./module_tables');
 
 const PORT = process.env.PORT || 3001;
 const app = express();
@@ -69,6 +70,7 @@ const MAX_STREAM_POINTS = 120;
 const telemetryStream = [];
 let latestTelemetry = null;
 let lastIngestTimestamp = 0;
+let lastBoxTimestamp = 0;      // dernière trame d'un vrai boîtier (pas du simulateur)
 let totalFramesIngested = 0;
 let lastDtcSignature = '';
 
@@ -219,9 +221,12 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     // +1 à chaque diagnostic complet du boîtier (connexion, rescan) : déclenche l'analyse IA
     diag_seq: Number.isInteger(payload.diag_seq) ? payload.diag_seq : null,
     // Calculateurs lus par le boîtier (ECM, ABS, SRS, BCM… adresses Ford) : présence, défauts, référence
-    modules: ecuModules.decodeModules(payload.mods, vehicleMake, catalog.resolveDtc),
+    modules: ecuModules.decodeModules(payload.mods, vehicleMake, catalog.resolveDtc,
+      moduleTables.lookup(moduleTables.tableFor(store.activeVehicle, store))),
     mod_seq: Number.isInteger(payload.mod_seq) ? payload.mod_seq : null,
     mod_err: String(payload.mod_err || '').slice(0, 200),
+    mod_ecus: String(payload.mod_ecus || '').replace(/[^0-9A-F,]/gi, '').slice(0, 100),
+    mod_ms: Number.isInteger(payload.mod_ms) && payload.mod_ms >= 0 ? payload.mod_ms : null,
     // Dernier effacement fait par le boîtier dans la voiture : résultat par code / calculateur
     clr_seq: Number.isInteger(payload.clr_seq) ? payload.clr_seq : null,
     clr_msg: String(payload.clr_msg || '').slice(0, 200),
@@ -474,6 +479,12 @@ async function syncVehicleWithBox(rawBody, frame) {
       setActiveVehicle(result.vehicle);
       const a = store.activeVehicle;
       console.log(`[VIN] Véhicule détecté : ${vin} → ${a.make} ${a.model} ${a.year} (${result.source})`);
+      // Nouvelle voiture : ses calculateurs sont lus avec les adresses de sa marque. Pas moteur
+      // tournant : la lecture bloque le boîtier (environ 0,7 s par adresse, sans envoi Warsha).
+      if (frame.engine_running !== true) {
+        queueModuleScan(true);
+        console.log(`[MODULES] Lecture demandée au boîtier : adresses ${moduleTables.tableFor(a, store).label}`);
+      }
     } catch (err) {
       fail();
       console.warn('[VIN] Décodage automatique impossible :', err.message);
@@ -501,6 +512,27 @@ async function syncVehicleWithBox(rawBody, frame) {
 // Une lecture = un nouveau "mod_seq". Gardée par véhicule (store.moduleScans, la plus
 // récente en premier) pour la page Moniteurs et le rapport atelier.
 let lastModSeq = null;
+// Demande « Lire les calculateurs » du site : demandée → remise au boîtier → lecture reçue
+let modScanRequest = null;   // { requestedAt, deliveredAt, doneAt }
+
+// Lecture des calculateurs pour le boîtier, avec les adresses de la voiture active (marque
+// d'après le VIN, ou liste corrigée à l'atelier). auto : lancée à la découverte d'un nouveau VIN.
+function queueModuleScan(auto = false) {
+  const table = moduleTables.tableFor(store.activeVehicle, store);
+  const cmd = { id: Date.now(), action: 'SCAN_MODULES', payload: moduleTables.boxPayload(table), createdAt: new Date().toISOString() };
+  store.pendingCommands = store.pendingCommands.filter(c => c.action !== 'SCAN_MODULES');
+  store.pendingCommands.push(cmd);
+  modScanRequest = { requestedAt: cmd.createdAt, deliveredAt: null, doneAt: null, auto, table: table.label, count: table.modules.length };
+  saveStore(store);
+  return cmd;
+}
+
+function modScanRequestView() {
+  if (!modScanRequest) return null;
+  const age = Date.now() - Date.parse(modScanRequest.requestedAt);
+  return { ...modScanRequest, expired: !modScanRequest.deliveredAt && age > COMMAND_TTL_MS };
+}
+
 function recordModuleScan(frame) {
   const seq = frame.mod_seq;
   if (!Number.isInteger(seq) || seq <= 0) { lastModSeq = seq; return; }
@@ -516,12 +548,24 @@ function recordModuleScan(frame) {
     model: frame.model,
     year: frame.year,
     error: frame.mod_err,
-    modules: frame.modules
+    modules: frame.modules,
+    // Adresses utilisées : celles de la marque, ou corrigées à l'atelier pour cette voiture
+    table: (() => { const t = moduleTables.tableFor(store.activeVehicle, store); return { brand: t.brand, label: t.label, custom: t.custom }; })(),
+    // Détail de la lecture : liaison avec la voiture au moment de la lecture
+    detail: {
+      proto: frame.proto || '',
+      elm: frame.elm || '',
+      conn: frame.conn_mode || '',
+      volt: frame.volt ?? null,
+      ecus: frame.mod_ecus || '',
+      ms: frame.mod_ms
+    }
   };
   // Backend redémarré : la lecture déjà enregistrée n'est pas dupliquée
   const prev = store.moduleScans[0];
   if (firstSinceStart && prev && prev.seq === seq && prev.vin === scan.vin &&
       prev.error === scan.error && JSON.stringify(prev.modules) === JSON.stringify(scan.modules)) return;
+  if (modScanRequest && !modScanRequest.doneAt && modScanRequest.deliveredAt) modScanRequest.doneAt = scan.scannedAt;
   store.moduleScans.unshift(scan);
   if (store.moduleScans.length > 50) store.moduleScans.length = 50;
   saveStore(store);
@@ -698,6 +742,7 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     testFrameCount += 1;
   }
   lastIngestTimestamp = Date.now();
+  if (source !== 'simulator') lastBoxTimestamp = lastIngestTimestamp;
   totalFramesIngested += 1;
 
   telemetryStream.push({
@@ -1033,6 +1078,9 @@ app.post('/api/obd/ingest', (req, res) => {
   // redémarrage demandé il y a longtemps ne doit pas s'exécuter au prochain branchement.
   const pending = store.pendingCommands.splice(0, store.pendingCommands.length);
   const commandsToDeliver = pending.filter(isCommandFresh);
+  if (modScanRequest && !modScanRequest.deliveredAt && commandsToDeliver.some(c => c.action === 'SCAN_MODULES')) {
+    modScanRequest.deliveredAt = new Date().toISOString();
+  }
   if (store.clearPending && commandsToDeliver.some(c => c.action === 'CLEAR_DTC')) {
     store.clearPending.deliveredAt = new Date().toISOString();
     broadcastWs({ type: 'clear_state', clear: clearView() });
@@ -1240,9 +1288,13 @@ app.post('/api/obd/vehicle/vin', requireAdmin, async (req, res) => {
 });
 
 // 4 ter. Effacement dans la voiture : un ou plusieurs codes, ou tous les codes d'un calculateur
-// body.items : [{ ecu: "7E8" | addr: "760", code: "P0133", ftb: "1C" | 28, all: false, name }]
+// body.items : [{ ecu: "7E8" | addr: "760", rx: "768", code: "P0133", ftb: "1C" | 28, all: false, name }]
+// Adresse de réponse absente : prise dans la liste des calculateurs de la voiture (VW 713 → 77D…)
 app.post('/api/obd/dtc/clear', requireAdmin, async (req, res) => {
-  const { targets, rejected } = dtcClear.buildTargets(req.body?.items);
+  const table = moduleTables.tableFor(store.activeVehicle, store);
+  const items = (Array.isArray(req.body?.items) ? req.body.items : [])
+    .map(it => (it && it.addr && !it.rx ? { ...it, rx: moduleTables.rxFor(table, it.addr) } : it));
+  const { targets, rejected } = dtcClear.buildTargets(items);
   if (!targets.length) {
     return res.status(400).json({ success: false, error: rejected[0]?.reason || 'Aucun code à effacer.', rejected });
   }
@@ -1274,17 +1326,44 @@ app.post('/api/obd/test/auto', requireAdmin, (req, res) => {
 });
 
 // 4 bis. Calculateurs (modules) : liste connue + dernière lecture du boîtier
-app.get('/api/obd/modules', (req, res) => {
+function modulesView() {
   const a = store.activeVehicle || {};
   const scan = latestModuleScan(String(a.vin || '').toUpperCase(), String(a.make || '').toLowerCase(), String(a.model || '').toLowerCase());
-  res.json({
+  const table = moduleTables.tableFor(a, store);
+  const { modules, ...tableInfo } = table;
+  return {
     success: true,
-    catalog: ecuModules.MODULES,
+    // Adresses lues pour cette voiture : marque (d'après le VIN) ou liste corrigée à l'atelier
+    catalog: modules,
+    table: tableInfo,
+    brandTables: moduleTables.brandTables(),
     scan,
     summary: scan ? ecuModules.summarize(scan.modules) : null,
     // Lecture demandée, pas encore partie vers le boîtier
-    pending: store.pendingCommands.some(c => c.action === 'SCAN_MODULES')
-  });
+    pending: store.pendingCommands.some(c => c.action === 'SCAN_MODULES' && isCommandFresh(c)),
+    // Suivi de la dernière demande du site, et boîtier joignable ou non
+    request: modScanRequestView(),
+    box: {
+      online: lastBoxTimestamp > 0 && Date.now() - lastBoxTimestamp < 10000,
+      simulator: simState.active,
+      lastSeenAt: lastBoxTimestamp ? new Date(lastBoxTimestamp).toISOString() : null,
+      obdReady: latestTelemetry && latestTelemetry.source !== 'simulator' ? Boolean(latestTelemetry.obd_ready) : null
+    }
+  };
+}
+
+app.get('/api/obd/modules', (req, res) => {
+  res.json(modulesView());
+});
+
+// Adresses des calculateurs corrigées pour la voiture active : { modules: [{ id, name, addr, rx }] },
+// ou { reset: true } pour revenir à la liste de sa marque
+app.post('/api/obd/modules/table', requireAdmin, (req, res) => {
+  const b = req.body || {};
+  const result = moduleTables.setCustom(store, store.activeVehicle, b.reset ? null : b.modules);
+  if (result.error) return res.status(400).json({ success: false, error: result.error });
+  saveStore(store);
+  res.json(modulesView());
 });
 
 // 4 quater. Conduite : rapports appris, rapport optimal, puissance et couple de la voiture active
@@ -1353,6 +1432,11 @@ app.post('/api/obd/commands', requireAdmin, async (req, res) => {
     } catch (e) {}
   }
 
+  // Lecture des calculateurs : adresses de la voiture active, jamais celles envoyées par la page
+  if (action === 'SCAN_MODULES') {
+    return res.json({ success: true, relayedToBridge: false, command: queueModuleScan(false) });
+  }
+
   const cmd = { id: Date.now(), action, payload: req.body?.payload || null, createdAt: new Date().toISOString() };
   if (!relayedToBridge) {
     store.pendingCommands.push(cmd);
@@ -1364,6 +1448,9 @@ app.post('/api/obd/commands', requireAdmin, async (req, res) => {
 app.get('/api/obd/commands/pending', (req, res) => {
   const cmds = store.pendingCommands.splice(0, store.pendingCommands.length);
   if (cmds.length) saveStore(store);
+  if (modScanRequest && !modScanRequest.deliveredAt && cmds.some(c => c.action === 'SCAN_MODULES' && isCommandFresh(c))) {
+    modScanRequest.deliveredAt = new Date().toISOString();
+  }
   res.json({ success: true, commands: cmds.filter(isCommandFresh) });
 });
 
@@ -2121,7 +2208,7 @@ app.get('/api/reports/vehicle', async (req, res) => {
       modules: moduleScan.modules,
       summary: ecuModules.summarize(moduleScan.modules)
     } : null,
-    moduleCatalog: ecuModules.MODULES,
+    moduleCatalog: moduleTables.tableFor({ vin: targetVin, make: baseMake, model: baseModel }, store).modules,
     sessions: sessions.slice(0, 25),
     sessionsTotal: sessions.length,
     maintenancePlan: vinDecoded?.maintenancePlan || buildMaintenancePlan({ fuelType: baseFuel, year: baseYear })

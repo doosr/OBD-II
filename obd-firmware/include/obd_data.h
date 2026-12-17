@@ -121,17 +121,21 @@ struct ModuleDtc {
 };
 
 struct ModuleResult {
-  const char* id = "";   // "ABS" (table kModules de dtc_scanner.cpp)
-  uint16_t    tx = 0;    // adresse de requête (0x760) ; le module répond à tx + 8
+  String      id;        // "ABS" : table de la marque envoyée par le site, sinon table Ford (kModules)
+  uint16_t    tx = 0;    // adresse de requête (0x760)
+  uint16_t    rx = 0;    // adresse de réponse (Ford 0x768 = tx + 8, VW 0x77D = 0x713 + 0x6A…)
   uint8_t     st = 0;    // 0 pas de réponse | 1 défauts lus | 2 répond mais refuse la lecture des défauts
   String      part;      // référence du module (DID F113, sinon F111), vide si non lue
   std::vector<ModuleDtc> dtcs;
+  String      raw;       // réponse brute de l'adaptateur au 19 02 (« NO DATA », « 7E8 03 7F 19 11 »…)
+  uint16_t    ms = 0;    // durée de la lecture du module
 };
 
 // Effacement ciblé demandé par le site (UDS 14) : un code, ou tous les codes d'un calculateur
 struct ClearTarget {
   uint32_t tx  = 0;          // adresse de requête (0x760, 0x7E0, 0x18DA10F1) ; 0 = tout (mode 04)
   uint32_t dtc = 0xFFFFFF;   // code UDS sur 3 octets (code + sous-code) ; 0xFFFFFF = tous ses codes
+  uint32_t rx  = 0;          // adresse de réponse du calculateur (CAN 11 bits) ; 0 = tx + 8
   int8_t   res = -1;         // 1 effacé | 0 refusé (nrc) | -1 pas de réponse | -2 impossible (bus, adaptateur)
   uint8_t  nrc = 0;          // motif du refus (0x31 : code seul non effaçable, 0x22 : conditions…)
 };
@@ -151,6 +155,8 @@ struct OBDState {
   std::vector<ModuleResult> modules; // dernière lecture des calculateurs (vide = pas encore lue)
   uint16_t      modSeq = 0;          // +1 à chaque lecture des calculateurs : le backend l'enregistre
   String        modError;            // lecture impossible (bus, adaptateur, pas de réponse), vide sinon
+  String        modEcus;             // calculateurs OBD qui répondent au 0100 (« 7E8,7E9 ») lors de la lecture
+  uint32_t      modMs = 0;           // durée de la lecture des calculateurs
   std::vector<ClearTarget> clearRes; // résultat du dernier effacement demandé par le site
   uint16_t      clearSeq = 0;        // +1 à chaque effacement : le site affiche le résultat
   String        clearMsg;            // message de l'effacement complet (mode 04), vide sinon

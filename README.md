@@ -80,7 +80,7 @@ Projet PlatformIO (Arduino, ESP32).
 | 01 PID A6 | **kilométrage** (compteur), surtout sur les voitures de 2019 et après | au branchement, puis toutes les 10 s |
 | 01 PID 62 · 63 | **couple** réel (% du couple de référence) et couple de référence (N·m), si la voiture les annonce | chaque seconde (62), toutes les 10 s (63) |
 | 01 PID A4 | **rapport engagé**, si la voiture l'annonce (voitures récentes, surtout boîtes automatiques) | chaque seconde moteur tournant |
-| UDS `19 02` · `22 F113` | **calculateurs du véhicule** (ECM, ABS, SRS, BCM, IPC… 26 modules Ford) : répond ou non, défauts, référence | au branchement d'une Ford (VIN), bouton « Lire les calculateurs » |
+| UDS `19 02` · `22 F113` | **calculateurs du véhicule** (ECM, ABS, SRS, BCM, IPC…, adresses de la marque d'après le VIN) : répond ou non, défauts, référence, réponse brute | quand le serveur découvre un nouveau VIN (moteur arrêté), bouton « Lire les calculateurs » |
 | 04 | **effacement** de tous les codes moteur | **seulement** sur demande (« Tout effacer ») |
 | UDS `14` | **effacement** d'un ou plusieurs codes choisis, ou de tous les codes d'un calculateur | **seulement** sur demande (« Effacer la sélection », « Effacer ses codes ») |
 
@@ -123,19 +123,42 @@ voiture branchée est reconnue toute seule grâce à son VIN.
 
 ### Calculateurs du véhicule (modules)
 Comme l'outil de diagnostic de l'atelier, le boîtier interroge un par un les calculateurs de la
-voiture : ECM, TCCM, ABS, SRS, BCM, ACM, APIM, BECM-B, DCDC, DDM, DSM, DSP, FCIM, GPSM, GWM, IPC,
-OCSM, PAM, PDM, PSCM, RTM, SCCM, TRM, IPM-A, IPM-B, C-CM. Pour chacun, il lit :
+voiture. Pour chacun, il lit :
 
 - s'il **répond** ;
 - ses **codes défaut** (UDS `19 02`), notés comme chez Ford : `B1317-1C` ;
-- sa **référence** (`22 F113`, sinon `F111`).
+- sa **référence** (`22 F113`, sinon `F111`) ;
+- la **réponse brute** de l'adaptateur et le temps de lecture (« Détail de la lecture » sur le site).
 
-Les adresses sont celles de **Ford** (manuel atelier Ranger 2019 et table FORScan ; GPSM `701` et
-IPM-B `7B1` ne sont pas confirmés). La table est dans `obd-firmware/src/dtc_scanner.cpp`
-(`kModules`) et `obd-backend/ecu_modules.js`. La lecture dure environ 10 s, en **lecture seule**,
-sur CAN 11 bits uniquement. Un module branché sur un autre réseau de la voiture (MS-CAN) n'est pas
-joignable par la prise OBD avec cet adaptateur : il apparaît « pas de réponse ». Le résultat
-s'affiche dans l'onglet « Moniteurs OBD » et dans le rapport ; il n'est jamais envoyé à Warsha.
+**Les adresses dépendent de la marque**, connue par le VIN lu dans la voiture
+(`obd-backend/module_tables.js`). Le serveur les envoie au boîtier avec chaque demande de lecture :
+adresse de requête et adresse de réponse, car chaque marque a sa règle (Ford, Mazda, Toyota,
+Hyundai / Kia : requête + 8 ; VW / Audi / Skoda / Seat : + 6A ; Renault / Dacia / Nissan : + 20 ;
+PSA : − 20 ou − 100).
+
+| Marque | Modules lus | Origine des adresses |
+|---|---|---|
+| Ford | 26 : ECM, TCCM, ABS, SRS, BCM, IPC, PSCM… | manuel atelier Ranger 2019 et FORScan (GPSM `701`, IPM-B `7B1` non confirmés) |
+| Mazda | ECM, TCM, ABS, SRS, IPC, BCM, PSCM | adresses Ford, à confirmer |
+| VW / Audi / Skoda / Seat | ECM, TCM, ABS, SRS, IPC, BCM, passerelle, direction, colonne, clim, info | UDS courantes (vers 2012 et après), à confirmer |
+| Renault / Dacia / Nissan | ECM, TCM, ABS, SRS, UCH, IPC, direction, clim | CanZE, DDT4All, à confirmer |
+| Hyundai / Kia | ECM, TCM, ABS, SRS, direction, BCM, IPC, clim, clé | outils libres, à confirmer |
+| Toyota / Lexus | ECM, TCM, hybride, ABS, SRS, IPC, clim, direction | courantes, à confirmer |
+| Peugeot / Citroën / DS | ECM, boîte, ABS, SRS, BSI | Diagbox, à confirmer |
+| Opel / Chevrolet (GM) | ECM, boîte auto | les autres modules GM parlent GMLAN, souvent sur des réseaux que l'ELM327 ne lit pas |
+| Haval / GWM | ECM, boîte, calculateurs OBD 7E2 à 7E7 (hybride) | adresses OBD standard ; GWM ne publie pas celles des autres modules |
+| Autres marques | calculateurs OBD 7E0 à 7E7 | adresses standard |
+
+Sur la page « Moniteurs OBD », **« Modifier les adresses »** corrige, ajoute ou retire des modules
+pour la voiture branchée (clé : VIN, sinon marque et modèle). On peut partir de la table d'une autre
+marque (Opel récente sur base PSA, par exemple). Sans adresses du serveur (ancien serveur), le boîtier
+garde la table Ford (`kModules` dans `obd-firmware/src/dtc_scanner.cpp`).
+
+Quand le serveur découvre un nouveau VIN, il demande tout de suite une lecture avec les adresses de la
+marque, sauf moteur tournant : la lecture bloque le boîtier environ 0,7 s par adresse sans réponse,
+sans envoi à Warsha. Lecture seule, CAN 11 bits uniquement. « Pas de réponse » : module absent, à une
+autre adresse, ou sur un autre réseau de la voiture que la prise OBD ne relie pas à l'adaptateur. Le
+résultat s'affiche dans l'onglet « Moniteurs OBD » et dans le rapport ; il n'est jamais envoyé à Warsha.
 
 ### Éco-conduite
 Moteur tournant, le boîtier conseille de **monter** ou de **descendre** un rapport, ou
@@ -490,8 +513,8 @@ render.yaml       déploiement Render
     tient pas.
 - Le rapport engagé, le couple et la puissance n'ont pas encore été essayés sur une voiture. Le
   numéro de rapport du PID A4 reste à vérifier : le brut est gardé dans la trame (`a4_raw`).
-- La lecture des calculateurs utilise les adresses Ford ; elle n'a pas encore été essayée sur une
-  voiture, pas plus que l'effacement ciblé (UDS 14).
+- La lecture des calculateurs utilise les adresses de la marque (à confirmer, sauf Ford) ; elle n'a
+  pas encore été essayée sur une voiture, pas plus que l'effacement ciblé (UDS 14).
 - Le mode 06 ne marche qu'en CAN, en général sur les voitures de 2008 et après. Certains tests
   constructeur s'affichent en valeur brute.
 - Sur l'offre gratuite, Render met le service en veille après 15 minutes sans trafic : le premier

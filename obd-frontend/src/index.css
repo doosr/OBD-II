@@ -629,6 +629,30 @@ code, .mono {
 .mod-item.fault { border-left-color: var(--red); }
 .mod-item.no_dtc { border-left-color: var(--orange); }
 .mod-item.absent, .mod-item.unread { opacity: 0.55; }
+.mod-table-info { font-size: 0.78rem; color: var(--text2); margin-bottom: 10px; }
+.mod-edit-table td { padding: 3px 4px; }
+.mod-edit-table .field-control { padding: 4px 6px; font-size: 0.78rem; min-width: 0; }
+.mod-edit-table td:nth-child(1) .field-control, .mod-edit-table td:nth-child(3) .field-control, .mod-edit-table td:nth-child(4) .field-control { width: 6.5em; }
+@media (max-width: 640px) { .mod-edit-table th:nth-child(2), .mod-edit-table td:nth-child(2) { display: none; } }
+.mod-status { font-size: 0.8rem; background: var(--bg3); border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: var(--radius2); padding: 8px 12px; }
+.mod-detail { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius2); padding: 10px 12px; margin-top: 6px; }
+.mod-detail-ctx { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 0.8rem; color: var(--text2); }
+.mod-detail-ctx strong { color: var(--text); }
+.mod-detail-table td { vertical-align: top; }
+.mod-detail-table td.mod-detail-name { white-space: nowrap; }
+.mod-detail-table td.mono { font-size: 0.74rem; }
+.mod-detail-table tr.absent td { color: var(--text3); }
+.mod-detail-table tr.no_dtc td:first-child { box-shadow: inset 3px 0 0 var(--orange); }
+.mod-detail-table tr.ok td:first-child { box-shadow: inset 3px 0 0 var(--green); }
+.mod-detail-table tr.fault td:first-child { box-shadow: inset 3px 0 0 var(--red); }
+@media (max-width: 640px) {
+  .mod-detail-table thead { display: none; }
+  .mod-detail-table, .mod-detail-table tbody, .mod-detail-table tr, .mod-detail-table td { display: block; width: 100%; }
+  .mod-detail-table tr { padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .mod-detail-table td { border: none; padding: 1px 8px; }
+  .mod-detail-table td.mod-detail-name { font-weight: 700; padding-top: 2px; }
+  .mod-detail-table td[data-l]::before { content: attr(data-l) ' : '; color: var(--text3); font-family: 'Inter', sans-serif; }
+}
 
 .chart-container { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius2); padding: 14px; height: 220px; }
 .chart-canvas { width: 100%; height: 100%; display: block; }

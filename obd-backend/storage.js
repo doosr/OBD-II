@@ -37,6 +37,7 @@ const DEFAULT_STORE = {
   diagnostics: [],
   // Lectures des calculateurs envoyées par le boîtier (ecu_modules.js), la plus récente en premier
   moduleScans: [],
+  moduleTables: {},     // adresses des calculateurs corrigées à l'atelier, par voiture (module_tables.js)
   // Test en cours (voiture diagnostiquée) ; nouveau test automatique quand la voiture change
   currentTest: null,
   autoNewTest: true,

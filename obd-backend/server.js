@@ -195,6 +195,12 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     tq_ref: numOrNull(payload.tq_ref),
     // Rapport engagé lu dans la voiture (PID A4), brut : décodé par drive_profile.js
     a4_raw: /^[0-9A-F]{8}$/i.test(String(payload.a4 || '')) ? String(payload.a4).toUpperCase() : '',
+    // Levier de boîte (lecture constructeur réglée par le site) : réglage annoncé par le boîtier
+    // (null = firmware sans cette lecture), état (1 lu, 2 refusé, 3 pas de réponse, 4 impossible)
+    // et réponse brute, décodés par drive_profile.js. Jamais envoyés à Warsha.
+    lsig: typeof payload.lsig === 'string' ? payload.lsig.toUpperCase().slice(0, 30) : null,
+    lv_st: [1, 2, 3, 4].includes(Number(payload.lv_st)) ? Number(payload.lv_st) : 0,
+    lv_raw: /^[0-9A-F]{2,32}$/i.test(String(payload.lv || '')) ? String(payload.lv).toUpperCase() : '',
     ff_rpm: numOrNull(payload.ff_rpm),
     ff_spd: numOrNull(payload.ff_spd),
     ff_tmp: numOrNull(payload.ff_tmp),
@@ -390,6 +396,7 @@ function vehicleForBox() {
   const rest = { ...store.activeVehicle };
   Object.keys(driveProfile.cleanTransmission()).forEach((k) => delete rest[k]);
   rest.gearbox = boxGearbox(rest.gearbox);   // CVT : « auto » pour le boîtier (conseil sur l'accélérateur)
+  rest.lsig = driveProfile.leverSignalFor(store.activeVehicle);   // levier de boîte à lire, '' = aucun
   return rest;
 }
 
@@ -515,7 +522,9 @@ async function syncVehicleWithBox(rawBody, frame) {
   const sameCar = vinMode() === 'manual' || (vin && vin === activeVin);
   // Boîte ou nombre de rapports différents (boîtier redémarré, ancien firmware) : conseil éco faux
   const gearboxDiffers = (['auto', 'manual'].includes(p.gearbox) && p.gearbox !== boxGearbox(store.activeVehicle.gearbox))
-    || (p.gears !== undefined && validGears(p.gears) !== Math.min(validGears(store.activeVehicle.gears), 7));   // boîtier : 7 au plus
+    || (p.gears !== undefined && validGears(p.gears) !== Math.min(validGears(store.activeVehicle.gears), 7))   // boîtier : 7 au plus
+    // Lecture du levier différente (boîtier redémarré) ; absente = ancien firmware, rien à renvoyer
+    || (typeof p.lsig === 'string' && p.lsig.toUpperCase() !== driveProfile.leverSignalFor(store.activeVehicle));
   if (sameCar && (!knownValue(boxMake) || gearboxDiffers) && knownValue(store.activeVehicle.make) && now - autoVehicle.syncedAt > 60000) {
     autoVehicle.syncedAt = now;
     queueVehicleForBox();

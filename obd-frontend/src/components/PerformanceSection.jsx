@@ -48,7 +48,8 @@ function ShiftAdviceCard({ liveData, profile }) {
   const d = liveData?.drive || null;
   const speed = Number(liveData?.speed);
   const moving = hasNum(liveData?.speed) && speed >= 5;
-  const automatic = ['auto', 'cvt'].includes(profile?.gearbox || liveData?.gearbox);
+  // Levier en M (lu dans une DSG) : le conducteur choisit le rapport, conseil comme en manuelle
+  const automatic = ['auto', 'cvt'].includes(profile?.gearbox || liveData?.gearbox) && liveData?.drive?.lever?.pos !== 'M';
   const shifts = profile?.shifts || [];
   const learnedTable = shifts.length > 0;
   const exact = profile?.table?.confidence === 'exact';

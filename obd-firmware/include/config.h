@@ -164,6 +164,10 @@ static const char* const OBD_PROTO_NAMES[OBD_PROTO_COUNT] = {
 // Contact mis, moteur arrêté : lecture des valeurs pour la page locale et le backend
 // (rien pour Warsha), régime compris pour repartir dès le démarrage
 #define ENGINE_POLL_MS  2000UL
+// Levier de boîte automatique (lecture constructeur réglée par le backend) : relu toutes les
+// LEVER_PERIOD_MS ; refusé ou sans réponse, nouvel essai toutes les LEVER_RETRY_MS seulement
+#define LEVER_PERIOD_MS 2000UL
+#define LEVER_RETRY_MS  30000UL
 // 1 = une ligne par cycle sur le port série (durée de lecture, écart entre envois)
 #define LOG_CYCLES      1
 // 1 = toutes les valeurs lues dans la voiture sur le port série : chaque seconde moteur

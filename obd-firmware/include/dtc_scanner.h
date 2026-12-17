@@ -49,6 +49,12 @@ public:
   // Relit les modules touchés par un effacement (vérification)
   bool refreshModules(std::vector<ModuleResult>& mods, const std::vector<ClearTarget>& touched);
 
+  // Lecture d'un identifiant constructeur (levier de boîte…), CAN seulement. req : requête de
+  // lecture seule (services 21, 22). data = octets après l'écho de la requête.
+  // Renvoie 1 lu, 2 refusé (7F), 3 pas de réponse, 4 impossible (K-Line, adaptateur sans ATCRA,
+  // en-tête 11 bits sur un bus 29 bits ou l'inverse).
+  uint8_t readDid(uint32_t tx, const std::vector<uint8_t>& req, std::vector<uint8_t>& data);
+
   int  ecuCount() const { return (int)_ecus.size(); }
   String ecuList() const;                 // calculateurs OBD qui répondent : « 7E8,7E9 »
   uint32_t lastModulesMs() const { return _modMs; }   // durée de la dernière lecture des calculateurs

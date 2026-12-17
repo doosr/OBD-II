@@ -1142,6 +1142,7 @@ void OBDWebServer::_handleSetVehicle() {
   if (doc["gearbox"].is<const char*>()) _state.vehicle.automatic = doc["gearbox"] == "auto";
   if (doc["gears"].is<int>())           _state.vehicle.gears = constrain(doc["gears"].as<int>(), 0, 7);
   if (doc["vin"].is<String>())     _state.vehicle.vin     = doc["vin"].as<String>();
+  if (doc["lsig"].is<const char*>()) setLeverSignal(_state, doc["lsig"].as<String>());   // levier de boîte (backend)
   if (doc["country"].is<String>()) _state.vehicle.country = doc["country"].as<String>();
   if (doc["plant"].is<String>())   _state.vehicle.plant   = doc["plant"].as<String>();
   Serial.printf("[VEH] %s %s %s (VIN: %s) — %s — %d cyl\n",
@@ -1279,6 +1280,9 @@ String OBDWebServer::_buildJson() {
   j += "\"tq\":"        + jsonNum(l.torquePct)       + ",";   // couple réel, % (01 62)
   j += "\"tq_ref\":"    + jsonNum(l.refTorque)       + ",";   // couple de référence, N·m (01 63)
   if (l.gearA4) { char a4[9]; snprintf(a4, sizeof(a4), "%08lX", (unsigned long)l.gearA4); j += "\"a4\":\"" + String(a4) + "\","; }   // km lus dans la voiture (01 A6), null sinon
+  // Levier de boîte : lecture réglée par le backend, état et réponse brute (backend seulement)
+  j += "\"lsig\":\"" + _state.leverSig + "\",";
+  if (l.leverSt) j += "\"lv_st\":" + String(l.leverSt) + ",\"lv\":\"" + l.leverData + "\",";
   j += "\"ff_rpm\":"    + jsonNum(f.rpm)             + ",";
   j += "\"ff_spd\":"    + jsonNum(f.speed)           + ",";
   j += "\"ff_tmp\":"    + jsonNum(f.temp)            + ",";

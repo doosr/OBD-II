@@ -36,6 +36,11 @@ struct LiveData {
   float  fuelRailPres = NAN;  // kPa      (0123, sinon 0122)
   float  odometerKm   = NAN;  // km       (01A6 : compteur kilométrique, voitures récentes)
   float  evapPurge    = NAN;  // %
+  // Levier de boîte automatique (lecture constructeur réglée par le backend, « lsig ») : réponse
+  // brute en hexadécimal, décodée par le backend. leverSt : 0 non lu, 1 lu, 2 refusé, 3 pas de
+  // réponse, 4 impossible (K-Line, adaptateur sans ATCRA, en-tête d'un autre bus CAN)
+  uint8_t leverSt     = 0;
+  String  leverData;
 };
 
 struct FreezeFrame {
@@ -177,4 +182,38 @@ struct OBDState {
   String        elmVersion = "—";
   String        connMode   = "Bluetooth";
   int           connSetting = 2;               // mode choisi : 0 câble, 1 Bluetooth, 2 auto
+  // Levier de boîte à lire (SET_VEHICLE « lsig » : « 7E1:223815 », vide = aucun). Pas gardé au
+  // redémarrage : le backend le renvoie quand le boîtier annonce un lsig différent.
+  String        leverSig;
+  uint32_t      leverTx = 0;                   // en-tête CAN du calculateur de boîte
+  std::vector<uint8_t> leverReq;               // requête de lecture (services 21, 22 seulement)
 };
+
+// Règle la lecture du levier : « 7E1:223815 » = en-tête (3 ou 8 chiffres hexadécimaux) et requête
+// de 2 à 8 octets, lecture seule (services 21 et 22). Vide ou invalide = plus de lecture.
+// Renvoie true si le réglage a changé.
+inline bool setLeverSignal(OBDState& st, const String& s) {
+  String sig = s;
+  sig.trim();
+  sig.toUpperCase();
+  if (sig == st.leverSig) return false;   // inchangé : la dernière lecture reste valable
+  st.leverSig = "";
+  st.leverTx = 0;
+  st.leverReq.clear();
+  st.live.leverSt = 0;
+  st.live.leverData = "";
+  const int colon = sig.indexOf(':');
+  if (colon < 3) return true;
+  const String tx = sig.substring(0, colon), req = sig.substring(colon + 1);
+  if ((tx.length() != 3 && tx.length() != 8) || req.length() < 4 || req.length() > 16 || req.length() % 2) return true;
+  for (unsigned i = 0; i < sig.length(); i++) {
+    if ((int)i != colon && !isHexadecimalDigit(sig[i])) return true;
+  }
+  std::vector<uint8_t> bytes;
+  for (unsigned i = 0; i < req.length(); i += 2) bytes.push_back((uint8_t)strtoul(req.substring(i, i + 2).c_str(), nullptr, 16));
+  if (bytes[0] != 0x21 && bytes[0] != 0x22) return true;   // lecture seule
+  st.leverTx = strtoul(tx.c_str(), nullptr, 16);
+  st.leverReq = bytes;
+  st.leverSig = sig;
+  return true;
+}

@@ -186,6 +186,17 @@ performances » de la vue d'ensemble :
   saisit leurs rapports et le pont dans la carte « Pneu, roue et vitesse optimale ». Le rapport
   simulé tenu est alors reconnu (lecture stable au-dessus de 15 km/h, à moins de 5 %). Le boîtier
   reçoit « auto » (il ne connaît que auto et manuelle) : conseil éco sur l'accélérateur.
+- **Levier de boîte automatique (D ou M).** Aucun PID OBD standard ne donne la position du levier :
+  il faut une lecture propre à la marque, dans le calculateur de boîte. Seule connue :
+  VW / Audi / Škoda / Seat / Cupra à boîte DSG (onglet Véhicule : boîte automatique), calculateur
+  7E1 (réponse 7E9), lecture 22 38 15, premier octet 00 P, 01 R, 02 N, 03 D, 04 S, 05 M (relevé sur
+  une Golf 7 2016 à boîte DQ250, github.com/mrfixpl/MQB-sniffer ; à vérifier sur les autres boîtes).
+  Le serveur envoie la lecture au boîtier (`lsig` de SET_VEHICLE, « 7E1:223815 », vide = aucune) et
+  la renvoie si le boîtier redémarre. Le boîtier la lit toutes les 2 s, contact mis ou moteur
+  tournant (après l'envoi Warsha), toutes les 30 s si elle est refusée ou sans réponse ; il renvoie
+  `lsig`, `lv_st` (1 lu, 2 refusé, 3 pas de réponse, 4 impossible) et `lv` (réponse brute) au
+  serveur seulement, jamais à Warsha. La carte « Rapport engagé » affiche « Levier : D ·
+  automatique », « M · manuel »… ; en M, le rapport optimal est conseillé comme en boîte manuelle.
 - **Rapport optimal.** C'est le plus haut rapport qui garde le moteur dans sa plage économique :
   diesel 1 300-2 000 tr/min, essence 1 500-2 500 tr/min. Si le couple maxi est connu, le bas de la
   plage suit son régime. L'application affiche aussi le régime de chaque rapport à la vitesse

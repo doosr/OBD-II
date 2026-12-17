@@ -28,10 +28,27 @@ const STATE_TEXT = {
   unknown: ['—', 'Régime ou vitesse non lus']
 };
 
+// Levier de boîte automatique lu dans la voiture (lecture constructeur, obd-backend/drive_profile.js)
+function leverText(lever) {
+  const tx = String(lever.sig || '').split(':')[0];
+  switch (lever.state) {
+    case 'read': return `${lever.pos} · ${lever.mode}`;
+    case 'unknown': return `valeur inconnue (réponse ${lever.raw})`;
+    case 'waiting': return 'en attente de la première lecture';
+    case 'pending': return 'réglage en cours d’envoi au boîtier';
+    case 'firmware': return 'firmware du boîtier à mettre à jour pour lire le levier';
+    case 'refused': return `lecture refusée par le calculateur de boîte (${tx})`;
+    case 'no_answer': return `pas de réponse du calculateur de boîte (${tx}) : lecture à vérifier sur cette boîte`;
+    default: return 'lecture impossible (voiture non CAN ou adaptateur sans filtre ATCRA)';
+  }
+}
+
 export default function DriveCard({ liveData, notify, onOpenPerformance }) {
   const [profile, setProfile] = useState(null);
   const d = liveData?.drive || null;
-  const automatic = liveData?.gearbox === 'auto' || liveData?.gearbox === 'cvt';
+  const lever = d?.lever || null;   // levier lu dans la boîte (DSG VW / Audi / Škoda / Seat), null sinon
+  const manualMode = lever?.pos === 'M';   // mode manuel (M, palettes) : le conducteur choisit le rapport
+  const automatic = (liveData?.gearbox === 'auto' || liveData?.gearbox === 'cvt') && !manualMode;
   const carKey = [liveData?.make, liveData?.model, liveData?.year, liveData?.vin].join('|');
   const learned = d?.gears_learned || 0;
 
@@ -117,6 +134,12 @@ export default function DriveCard({ liveData, notify, onOpenPerformance }) {
           <div className="drive-gear-value" style={{ color: inGear ? 'var(--cyan)' : 'var(--text3)' }}>{bigText}</div>
           <div className="drive-gear-label">{inGear ? 'Rapport engagé' : stateText}</div>
           {source && <div className="drive-gear-src">{source}</div>}
+          {lever && (
+            <div className="drive-gear-src" title={`Lecture constructeur ${lever.label} : ${lever.sig}`}
+              style={manualMode ? { color: 'var(--orange)', fontWeight: 600 } : undefined}>
+              Levier : {leverText(lever)}
+            </div>
+          )}
         </div>
 
         <div className="stat-card">

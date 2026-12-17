@@ -471,6 +471,49 @@ function cvtState(steps, tr, mem, rpm, speed, now) {
   return { k: Math.round(k * 10) / 10, ratio, step: step ? step.gear : null };
 }
 
+// ─── Levier de boîte automatique ──────────────────────────────────────────────
+// Aucun PID OBD standard ne donne la position du levier : lecture constructeur envoyée au
+// boîtier (« lsig » de SET_VEHICLE) d'après la marque, réponse brute décodée ici.
+// VW / Audi / Škoda / Seat / Cupra à boîte DSG : calculateur de boîte 7E1 (réponse 7E9),
+// lecture 22 38 15, premier octet = levier (github.com/mrfixpl/MQB-sniffer : Golf 7 2016,
+// DQ250 ; à vérifier sur les autres boîtes, DQ200, DQ381…).
+const LEVER_SIGNALS = [{
+  id: 'vag-dsg',
+  label: 'VW / Audi / Škoda / Seat DSG',
+  makes: /^(?:vw|volkswagen|audi|skoda|seat|cupra)(?![a-z])/i,
+  sig: '7E1:223815',
+  positions: { 0: 'P', 1: 'R', 2: 'N', 3: 'D', 4: 'S', 5: 'M' }
+}];
+const LEVER_MODE = { P: 'parking', R: 'marche arrière', N: 'point mort', D: 'automatique', S: 'sport (automatique)', M: 'manuel' };
+
+function leverDefFor(vehicle = {}) {
+  if (vehicle.gearbox !== 'auto') return null;
+  const make = String(vehicle.make || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  return LEVER_SIGNALS.find((s) => s.makes.test(make)) || null;
+}
+
+// Lecture à envoyer au boîtier pour cette voiture : « 7E1:223815 », '' = aucune
+function leverSignalFor(vehicle) {
+  return leverDefFor(vehicle)?.sig || '';
+}
+
+// État du levier pour la page. state : read (pos lue) | unknown (octet inconnu) | waiting (pas
+// encore lu) | pending (réglage pas encore reçu par le boîtier) | firmware (boîtier sans cette
+// lecture) | refused | no_answer | impossible. null = pas de lecture connue pour cette voiture.
+function leverState(vehicle, frame) {
+  const def = leverDefFor(vehicle);
+  if (!def) return null;
+  const base = { sig: def.sig, label: def.label };
+  if (frame.lsig == null) return { ...base, state: 'firmware' };
+  if (frame.lsig !== def.sig) return { ...base, state: 'pending' };
+  const st = frame.lv_st;
+  if (!st) return { ...base, state: 'waiting' };
+  if (st !== 1) return { ...base, state: st === 2 ? 'refused' : st === 3 ? 'no_answer' : 'impossible' };
+  const raw = frame.lv_raw || '';
+  const pos = raw.length >= 2 ? def.positions[parseInt(raw.slice(0, 2), 16)] || null : null;
+  return { ...base, state: pos ? 'read' : 'unknown', pos, mode: pos ? LEVER_MODE[pos] : null, raw };
+}
+
 // ─── Trame reçue ───────────────────────────────────────────────────────────────
 
 const memory = new Map();   // clé voiture → { prevK, prevAt } (lectures précédentes)
@@ -584,7 +627,8 @@ function onFrame(frame, store, { learn = true } = {}) {
     torque_nm: torqueNm,
     torque_pct: tqPct >= -125 && tqPct <= 130 ? tqPct : null,
     power_kw: powerKw,
-    ref_torque_nm: refNm || null
+    ref_torque_nm: refNm || null,
+    lever: learn ? leverState(vehicle, frame) : null   // levier de boîte lu (P R N D S M) ; simulateur : null
   };
   return changed;
 }
@@ -657,6 +701,8 @@ module.exports = {
   shiftTable,
   redlineOf,
   decodeA4,
+  leverSignalFor,
+  leverState,
   gearTable,
   gearFromRatio,
   learnRatio,

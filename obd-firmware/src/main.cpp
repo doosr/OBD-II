@@ -367,6 +367,9 @@ static void applyVehicle(const String& json) {
   if (doc["gears"].is<int>())           state.vehicle.gears = constrain(doc["gears"].as<int>(), 0, 7);
   // Le VIN lu dans la voiture reste prioritaire sur celui saisi dans l'application
   if (state.vehicle.vin.length() != 17 && doc["vin"].is<const char*>()) state.vehicle.vin = doc["vin"].as<String>();
+  if (doc["lsig"].is<const char*>() && setLeverSignal(state, doc["lsig"].as<String>())) {
+    Serial.printf("[LEV] Levier de boîte : %s\n", state.leverSig.length() ? state.leverSig.c_str() : "pas de lecture");
+  }
   Serial.printf("[VEH] %s %s %s\n", state.vehicle.make.c_str(), state.vehicle.model.c_str(), state.vehicle.year.c_str());
 }
 #endif
@@ -506,6 +509,34 @@ static void logAllValues(const char* when) {
                 v2s(l.odometerKm, 1, " km").c_str());
 }
 
+// ─── Levier de boîte automatique (lecture réglée par le backend) ───
+// Toutes les LEVER_PERIOD_MS, contact mis ou moteur tournant (après l'envoi Warsha) ; refusé ou
+// sans réponse : nouvel essai toutes les LEVER_RETRY_MS. Réponse brute pour le backend seulement,
+// jamais envoyée à Warsha.
+static void readLever() {
+  static unsigned long lastRead = 0;
+  LiveData& l = state.live;
+  if (!state.leverTx || state.leverReq.empty()) return;
+  const unsigned long wait = (l.leverSt <= 1) ? LEVER_PERIOD_MS : LEVER_RETRY_MS;
+  if (lastRead && millis() - lastRead < wait) return;
+  lastRead = millis();
+  std::vector<uint8_t> data;
+  l.leverSt = scanner.readDid(state.leverTx, state.leverReq, data);
+  l.leverData = "";
+  char h[3];
+  for (size_t i = 0; i < data.size() && i < 16; i++) {
+    snprintf(h, sizeof(h), "%02X", data[i]);
+    l.leverData += h;
+  }
+  static String last;
+  const String now = String(l.leverSt) + ":" + l.leverData;
+  if (now != last) {
+    last = now;
+    Serial.printf("[LEV] %s → %s\n", state.leverSig.c_str(),
+                  l.leverSt == 1 ? l.leverData.c_str() : l.leverSt == 2 ? "refusé" : l.leverSt == 3 ? "pas de réponse" : "impossible");
+  }
+}
+
 // ─── Contact mis, moteur arrêté : lecture sans envoi Warsha ──
 // Mêmes valeurs que moteur tournant (groupe rapide, groupe lent toutes les 10 s),
 // pour la page locale et le backend. Régime > 0 = démarrage ; deux lectures sans
@@ -545,6 +576,7 @@ static void runIdleRead() {
       Serial.printf("[VIN] Nouvel essai %u/%u\n", (unsigned)vinTries, (unsigned)VIN_TRIES);
       if (reader.readVIN(state.ecuVin)) applyEcuVin();
     }
+    readLever();   // contact mis, pied sur le frein : levier P, R, N, D, S, M
     logAllValues("contact");
   }
   webServer.broadcastState(state);
@@ -599,6 +631,7 @@ static void runFastCycle() {
 #endif
   const unsigned long gap = pushToWarsha(true);
   reader.readGear(state.live);   // après l’envoi Warsha : ne le retarde pas
+  readLever();
 
   // Groupe lent : un tour toutes les 10 s (le suivant ne commence qu'une fois le précédent
   // fini), lu dans le temps qui reste avant le cycle suivant. Au moins un élément par cycle

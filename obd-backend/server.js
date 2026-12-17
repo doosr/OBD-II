@@ -11,7 +11,7 @@ const morgan = require('morgan');
 const rateLimit = require('express-rate-limit');
 const { WebSocketServer } = require('ws');
 
-const { loadStore, saveStore, loadRemote, flushAll, remoteStatus } = require('./storage');
+const { loadStore, saveStore } = require('./storage');
 const catalog = require('./catalog_service');
 const supabaseService = require('./supabase_service');
 const warshaSim = require('./warsha_simulator');
@@ -20,9 +20,6 @@ const ai = require('./ai_diagnosis');
 const ecuModules = require('./ecu_modules');
 const dtcClear = require('./dtc_clear');
 const driveProfile = require('./drive_profile');
-const allPids = require('./all_pids');
-const moduleTables = require('./module_tables');
-const driveSim = require('./drive_sim');
 
 const PORT = process.env.PORT || 3001;
 const app = express();
@@ -31,12 +28,8 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
 const store = loadStore();
-// Aussi après la lecture de la copie Supabase (storage.loadRemote), qui remplace le contenu du store
-function initStore() {
-  fillGearbox(store.activeVehicle);   // store sans type de boîte : déduit du moteur (« 7DCT »…)
-  if (!store.currentTest) store.currentTest = newTestFor(store.activeVehicle);   // test (voiture diagnostiquée) en cours
-}
-initStore();
+fillGearbox(store.activeVehicle);   // store sans type de boîte : déduit du moteur (« 7DCT »…)
+if (!store.currentTest) store.currentTest = newTestFor(store.activeVehicle);   // test (voiture diagnostiquée) en cours
 
 // Analyse IA du diagnostic (Groq) : lancée quand le boîtier a fini son diagnostic complet
 ai.init({
@@ -76,7 +69,6 @@ const MAX_STREAM_POINTS = 120;
 const telemetryStream = [];
 let latestTelemetry = null;
 let lastIngestTimestamp = 0;
-let lastBoxTimestamp = 0;      // dernière trame d'un vrai boîtier (pas du simulateur)
 let totalFramesIngested = 0;
 let lastDtcSignature = '';
 
@@ -93,20 +85,8 @@ const simState = {
   active: false,
   scenario: 'normal',
   phase: 0,
-  timer: null,
-  // Scénario « drive » : voiture simulée à boîte connue (drive_sim.js), apprise à part
-  drive: driveSim.create()
+  timer: null
 };
-
-// Store dont la page Moteur & Boîte lit les rapports : celui de la voiture simulée pendant le
-// simulateur de conduite, sinon le vrai (les vraies voitures n'apprennent jamais du simulateur)
-function driveStore() {
-  return simState.active && simState.scenario === 'drive' ? simState.drive.store : store;
-}
-
-function driveSimView() {
-  return driveSim.view(simState.drive, simState.active && simState.scenario === 'drive');
-}
 
 // Valeur capteur : le premier champ présent l'emporte ; null (non lu par le boîtier),
 // absent ou invalide = null. Jamais de valeur inventée (12,6 V, 65 % de carburant…).
@@ -213,16 +193,6 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     tq_ref: numOrNull(payload.tq_ref),
     // Rapport engagé lu dans la voiture (PID A4), brut : décodé par drive_profile.js
     a4_raw: /^[0-9A-F]{8}$/i.test(String(payload.a4 || '')) ? String(payload.a4).toUpperCase() : '',
-    // Signal de marche arrière (identifiant saisi sur la page Moteur & Boîte) : ce que le boîtier
-    // lit (« 7E0:221E12 », absent = ancien firmware), état de la lecture (1 lu, 2 refusé, 3 pas de
-    // réponse, 4 impossible) et réponse brute. Décodé par drive_profile.js ; jamais envoyé à Warsha.
-    rsig: typeof payload.rsig === 'string' ? payload.rsig.slice(0, 30).toUpperCase() : null,
-    rs_st: [1, 2, 3, 4].includes(payload.rs_st) ? payload.rs_st : 0,
-    rs_raw: /^(?:[0-9A-F]{2}){0,24}$/i.test(String(payload.rs || '')) ? String(payload.rs || '').toUpperCase() : '',
-    // Tous les PID annoncés, bruts (« PID:octets:n° », boucle du boîtier) et leur bitmap :
-    // décodés par all_pids.js pour la page « Tous les PID ». Jamais envoyés à Warsha.
-    pids_raw: String(payload.pids || '').slice(0, 4000),
-    pids_sup: String(payload.pids_sup || '').slice(0, 64),
     ff_rpm: numOrNull(payload.ff_rpm),
     ff_spd: numOrNull(payload.ff_spd),
     ff_tmp: numOrNull(payload.ff_tmp),
@@ -249,12 +219,9 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     // +1 à chaque diagnostic complet du boîtier (connexion, rescan) : déclenche l'analyse IA
     diag_seq: Number.isInteger(payload.diag_seq) ? payload.diag_seq : null,
     // Calculateurs lus par le boîtier (ECM, ABS, SRS, BCM… adresses Ford) : présence, défauts, référence
-    modules: ecuModules.decodeModules(payload.mods, vehicleMake, catalog.resolveDtc,
-      moduleTables.lookup(moduleTables.tableFor(store.activeVehicle, store))),
+    modules: ecuModules.decodeModules(payload.mods, vehicleMake, catalog.resolveDtc),
     mod_seq: Number.isInteger(payload.mod_seq) ? payload.mod_seq : null,
     mod_err: String(payload.mod_err || '').slice(0, 200),
-    mod_ecus: String(payload.mod_ecus || '').replace(/[^0-9A-F,]/gi, '').slice(0, 100),
-    mod_ms: Number.isInteger(payload.mod_ms) && payload.mod_ms >= 0 ? payload.mod_ms : null,
     // Dernier effacement fait par le boîtier dans la voiture : résultat par code / calculateur
     clr_seq: Number.isInteger(payload.clr_seq) ? payload.clr_seq : null,
     clr_msg: String(payload.clr_msg || '').slice(0, 200),
@@ -265,11 +232,8 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     engine: vehicleEngine,
     fuel: payload.fuel || store.activeVehicle.fuel || 'gasoline',
     cyl: Number(payload.cyl || store.activeVehicle.cyl || 4),
-    // Boîte utilisée par le boîtier pour son conseil éco ; sinon celle du véhicule actif. Le
-    // boîtier ne connaît que auto / manual : « auto » d'une voiture CVT reste « cvt » ici
-    gearbox: payload.gearbox === 'auto' && store.activeVehicle.gearbox === 'cvt'
-      ? 'cvt'
-      : (['auto', 'manual'].includes(payload.gearbox) ? payload.gearbox : (validGearbox(store.activeVehicle.gearbox) || 'manual')),
+    // Boîte utilisée par le boîtier pour son conseil éco ; sinon celle du véhicule actif
+    gearbox: ['auto', 'manual'].includes(payload.gearbox) ? payload.gearbox : (store.activeVehicle.gearbox || 'manual'),
     gears: payload.gears !== undefined ? validGears(payload.gears) : validGears(store.activeVehicle.gears),
     dtc: enrichedDtcs
   };
@@ -359,22 +323,11 @@ function knownValue(x) {
   return Boolean(x) && x !== 'Inconnu' && x !== '—';
 }
 
-// Type de boîte : 'manual', 'auto' ou 'cvt' (variation continue, avec ou sans rapports simulés).
-// '' si inconnu. Le boîtier ne connaît que auto / manual : une CVT lui est envoyée en « auto ».
-// (fonctions déclarées : appelées par initStore au démarrage, avant cette ligne)
-function validGearbox(g) {
-  return ['manual', 'auto', 'cvt'].includes(g) ? g : '';
-}
-function boxGearbox(g) {
-  return g === 'cvt' ? 'auto' : g;
-}
-
 // Type de boîte d'après un texte (transmission NHTSA, moteur « 1.5T 7DCT », « BVM5 »…) :
-// 'cvt', 'auto', 'manual' ou '' (inconnu). AMT / robotisée = automatique pour le conducteur.
+// 'auto', 'manual' ou '' (inconnu). AMT / robotisée = automatique pour le conducteur (pas de pédale).
 function gearboxFrom(text) {
   const t = String(text || '');
-  if (/(?<![a-z])(?:e-?cvt|cvt|ivt|xtronic|multitronic|lineartronic)(?![a-z])/i.test(t)) return 'cvt';
-  if (/automati|tiptronic|steptronic|(?<![a-z])(?:dct|dsg|bva|eat|edc|amt|at)(?![a-z])/i.test(t)) return 'auto';
+  if (/automati|tiptronic|steptronic|(?<![a-z])(?:e-?cvt|cvt|dct|dsg|bva|eat|edc|amt|at)(?![a-z])/i.test(t)) return 'auto';
   if (/manual|manuelle|(?<![a-z])(?:bvm|mt)(?![a-z])/i.test(t)) return 'manual';
   return '';
 }
@@ -397,7 +350,7 @@ function gearsFrom(text) {
 // Store d'avant le choix de la boîte (ou véhicule sans boîte connue) : déduite du moteur / modèle
 function fillGearbox(v) {
   const text = `${v.engine || ''} ${v.model || ''}`;
-  if (!validGearbox(v.gearbox)) v.gearbox = gearboxFrom(text) || 'manual';
+  if (!['auto', 'manual'].includes(v.gearbox)) v.gearbox = gearboxFrom(text) || 'manual';
   v.gears = validGears(v.gears) || gearsFrom(text);
   return v;
 }
@@ -413,13 +366,10 @@ function fuelKey(decodedFuel, dieselFromCar) {
 }
 
 // Véhicule envoyé au boîtier : sans le pneu ni les rapports de boîte (inutiles au boîtier,
-// trame plus courte). Signal de marche arrière : seulement l'en-tête et la requête à lire
-// (rsig, '' = aucun) ; le décodage (octet, masque, valeur) reste sur le serveur.
+// trame plus courte)
 function vehicleForBox() {
   const rest = { ...store.activeVehicle };
   Object.keys(driveProfile.cleanTransmission()).forEach((k) => delete rest[k]);
-  rest.rsig = driveProfile.boxReverseSignal(store.activeVehicle);
-  rest.gearbox = boxGearbox(rest.gearbox);   // CVT : « auto » pour le boîtier (conseil sur l'accélérateur)
   return rest;
 }
 
@@ -524,12 +474,6 @@ async function syncVehicleWithBox(rawBody, frame) {
       setActiveVehicle(result.vehicle);
       const a = store.activeVehicle;
       console.log(`[VIN] Véhicule détecté : ${vin} → ${a.make} ${a.model} ${a.year} (${result.source})`);
-      // Nouvelle voiture : ses calculateurs sont lus avec les adresses de sa marque. Pas moteur
-      // tournant : la lecture bloque le boîtier (environ 0,7 s par adresse, sans envoi Warsha).
-      if (frame.engine_running !== true) {
-        queueModuleScan(true);
-        console.log(`[MODULES] Lecture demandée au boîtier : adresses ${moduleTables.tableFor(a, store).label}`);
-      }
     } catch (err) {
       fail();
       console.warn('[VIN] Décodage automatique impossible :', err.message);
@@ -544,10 +488,8 @@ async function syncVehicleWithBox(rawBody, frame) {
   const boxMake = String(p.make || '');
   const sameCar = vinMode() === 'manual' || (vin && vin === activeVin);
   // Boîte ou nombre de rapports différents (boîtier redémarré, ancien firmware) : conseil éco faux
-  const gearboxDiffers = (['auto', 'manual'].includes(p.gearbox) && p.gearbox !== boxGearbox(store.activeVehicle.gearbox))
-    || (p.gears !== undefined && validGears(p.gears) !== Math.min(validGears(store.activeVehicle.gears), 7))   // boîtier : 7 au plus
-    // Signal de marche arrière oublié au redémarrage du boîtier (ancien firmware : rsig absent)
-    || (typeof p.rsig === 'string' && p.rsig.toUpperCase() !== driveProfile.boxReverseSignal(store.activeVehicle));
+  const gearboxDiffers = (['auto', 'manual'].includes(p.gearbox) && p.gearbox !== store.activeVehicle.gearbox)
+    || (p.gears !== undefined && validGears(p.gears) !== Math.min(validGears(store.activeVehicle.gears), 7));   // boîtier : 7 au plus
   if (sameCar && (!knownValue(boxMake) || gearboxDiffers) && knownValue(store.activeVehicle.make) && now - autoVehicle.syncedAt > 60000) {
     autoVehicle.syncedAt = now;
     queueVehicleForBox();
@@ -559,27 +501,6 @@ async function syncVehicleWithBox(rawBody, frame) {
 // Une lecture = un nouveau "mod_seq". Gardée par véhicule (store.moduleScans, la plus
 // récente en premier) pour la page Moniteurs et le rapport atelier.
 let lastModSeq = null;
-// Demande « Lire les calculateurs » du site : demandée → remise au boîtier → lecture reçue
-let modScanRequest = null;   // { requestedAt, deliveredAt, doneAt }
-
-// Lecture des calculateurs pour le boîtier, avec les adresses de la voiture active (marque
-// d'après le VIN, ou liste corrigée à l'atelier). auto : lancée à la découverte d'un nouveau VIN.
-function queueModuleScan(auto = false) {
-  const table = moduleTables.tableFor(store.activeVehicle, store);
-  const cmd = { id: Date.now(), action: 'SCAN_MODULES', payload: moduleTables.boxPayload(table), createdAt: new Date().toISOString() };
-  store.pendingCommands = store.pendingCommands.filter(c => c.action !== 'SCAN_MODULES');
-  store.pendingCommands.push(cmd);
-  modScanRequest = { requestedAt: cmd.createdAt, deliveredAt: null, doneAt: null, auto, table: table.label, count: table.modules.length };
-  saveStore(store);
-  return cmd;
-}
-
-function modScanRequestView() {
-  if (!modScanRequest) return null;
-  const age = Date.now() - Date.parse(modScanRequest.requestedAt);
-  return { ...modScanRequest, expired: !modScanRequest.deliveredAt && age > COMMAND_TTL_MS };
-}
-
 function recordModuleScan(frame) {
   const seq = frame.mod_seq;
   if (!Number.isInteger(seq) || seq <= 0) { lastModSeq = seq; return; }
@@ -595,24 +516,12 @@ function recordModuleScan(frame) {
     model: frame.model,
     year: frame.year,
     error: frame.mod_err,
-    modules: frame.modules,
-    // Adresses utilisées : celles de la marque, ou corrigées à l'atelier pour cette voiture
-    table: (() => { const t = moduleTables.tableFor(store.activeVehicle, store); return { brand: t.brand, label: t.label, custom: t.custom }; })(),
-    // Détail de la lecture : liaison avec la voiture au moment de la lecture
-    detail: {
-      proto: frame.proto || '',
-      elm: frame.elm || '',
-      conn: frame.conn_mode || '',
-      volt: frame.volt ?? null,
-      ecus: frame.mod_ecus || '',
-      ms: frame.mod_ms
-    }
+    modules: frame.modules
   };
   // Backend redémarré : la lecture déjà enregistrée n'est pas dupliquée
   const prev = store.moduleScans[0];
   if (firstSinceStart && prev && prev.seq === seq && prev.vin === scan.vin &&
       prev.error === scan.error && JSON.stringify(prev.modules) === JSON.stringify(scan.modules)) return;
-  if (modScanRequest && !modScanRequest.doneAt && modScanRequest.deliveredAt) modScanRequest.doneAt = scan.scannedAt;
   store.moduleScans.unshift(scan);
   if (store.moduleScans.length > 50) store.moduleScans.length = 50;
   saveStore(store);
@@ -778,18 +687,10 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     stopSimulator();
   }
   const frame = normalizeObdFrame(rawBody, source);
-  // Rapport engagé / optimal, couple, puissance (frame.drive). Le simulateur n'apprend rien,
-  // sauf le simulateur de conduite, dans le store de sa voiture simulée (en mémoire)
-  const ds = source === 'simulator' ? driveStore() : store;
-  if (driveProfile.onFrame(frame, ds, { learn: source !== 'simulator' || ds !== store })
-      && ds === store && Date.now() - lastDriveSave > 30000) {
+  // Rapport engagé / optimal, couple, puissance (frame.drive) ; le simulateur n'apprend rien
+  if (driveProfile.onFrame(frame, store, { learn: source !== 'simulator' }) && Date.now() - lastDriveSave > 30000) {
     lastDriveSave = Date.now();
     saveStore(store);
-  }
-  // Tous les PID : valeurs, historique de 15 min, alertes de seuil (frame.pid_alerts)
-  if (allPids.onFrame(frame, store, source)) {
-    saveStore(store);
-    broadcastWs({ type: 'pid_alerts', active: frame.pid_alerts });
   }
   latestTelemetry = frame;
   if (frameBelongsToTest(frame)) {
@@ -797,7 +698,6 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     testFrameCount += 1;
   }
   lastIngestTimestamp = Date.now();
-  if (source !== 'simulator') lastBoxTimestamp = lastIngestTimestamp;
   totalFramesIngested += 1;
 
   telemetryStream.push({
@@ -828,9 +728,8 @@ function processIncomingFrame(rawBody, source = 'esp32') {
   // Copie vers Supabase (throttled 5s) : seulement pour le simulateur de ce backend.
   // Le boîtier ESP32 envoie lui-même à Warsha (rpc/push_obd_data, avec son propre secret) :
   // renvoyer ses trames ici les doublerait, dans l'ancien format et sous un autre appareil.
-  // Le simulateur de conduite n'envoie rien (aucune nouvelle donnée vers Warsha).
   if (source === 'simulator') {
-    if (simState.scenario !== 'drive') supabaseService.pushLiveTelemetry(frame).catch(() => {});
+    supabaseService.pushLiveTelemetry(frame).catch(() => {});
   } else {
     syncVehicleWithBox(rawBody, frame).catch(() => {});
     ai.onFrame(frame);
@@ -961,21 +860,7 @@ function generateSimTick() {
   // Freeze frame (mode 02) : état moteur figé au déclenchement du défaut
   let ff = { ff_rpm: 0, ff_spd: 0, ff_tmp: 0, ff_load: 0 };
 
-  let gearsFrame;
-  let carV = v;
-  let tag = simState.scenario;
   switch (simState.scenario) {
-    case 'drive': {
-      // Simulateur de conduite : régime et vitesse d'une vraie boîte (ou réglés à la main)
-      const t = driveSim.tick(simState.drive);
-      rpm = t.rpm; speed = t.speed; load = t.load; tps = t.tps;
-      map = Math.round(30 + load * 0.7);
-      maf = Number((rpm > 0 ? 2 + (rpm / 1000) * (load / 12) : 0).toFixed(1));
-      carV = simState.drive.store.activeVehicle;
-      gearsFrame = simState.drive.gears;
-      tag = simState.drive.mode === 'manual' ? 'conduite, manuel' : 'conduite';
-      break;
-    }
     case 'overheat':
       temp = Math.round(109 + Math.sin(p) * 3);
       dtc = ['P0128'];
@@ -1018,17 +903,16 @@ function generateSimTick() {
     ecus: 1,
     readiness_known: true,
     obd_ready: true,
-    conn_mode: `Simulateur (${tag})`,
+    conn_mode: `Simulateur (${simState.scenario})`,
     proto: 'ISO 15765-4 CAN 11b/500k',
     baud: 500000,
     elm: 'ELM327 v1.5 (Sim)',
-    make: carV.make,
-    model: carV.model,
-    year: carV.year,
-    engine: carV.engine,
-    fuel: carV.fuel,
-    vin: carV.vin,
-    ...(gearsFrame ? { gears: gearsFrame, gearbox: 'manual' } : {}),
+    make: v.make,
+    model: v.model,
+    year: v.year,
+    engine: v.engine,
+    fuel: v.fuel,
+    vin: v.vin,
     dtc
   }, 'simulator');
 }
@@ -1039,7 +923,7 @@ function startSimulator(scenario = 'normal') {
   simState.active = true;
   if (simState.timer) clearInterval(simState.timer);
   generateSimTick();
-  simState.timer = setInterval(generateSimTick, simState.scenario === 'drive' ? driveSim.intervalMs(simState.drive) : 1200);
+  simState.timer = setInterval(generateSimTick, 1200);
   broadcastWs({ type: 'simulator_status', simulator: { active: true, scenario: simState.scenario } });
 }
 
@@ -1149,9 +1033,6 @@ app.post('/api/obd/ingest', (req, res) => {
   // redémarrage demandé il y a longtemps ne doit pas s'exécuter au prochain branchement.
   const pending = store.pendingCommands.splice(0, store.pendingCommands.length);
   const commandsToDeliver = pending.filter(isCommandFresh);
-  if (modScanRequest && !modScanRequest.deliveredAt && commandsToDeliver.some(c => c.action === 'SCAN_MODULES')) {
-    modScanRequest.deliveredAt = new Date().toISOString();
-  }
   if (store.clearPending && commandsToDeliver.some(c => c.action === 'CLEAR_DTC')) {
     store.clearPending.deliveredAt = new Date().toISOString();
     broadcastWs({ type: 'clear_state', clear: clearView() });
@@ -1232,12 +1113,7 @@ app.delete('/api/obd/diagnostics/:id', requireAdmin, (req, res) => {
 // ─── Endpoints Supabase Cloud ──────────────────────────────────────────────────
 app.get('/api/supabase/status', async (req, res) => {
   const status = await supabaseService.checkStatus();
-  res.json({ success: true, supabase: status, store: remoteStatus() });
-});
-
-// Copie permanente des données du site (storage.js) : jamais le secret, seulement l'état
-app.get('/api/storage/status', (req, res) => {
-  res.json({ success: true, data: remoteStatus() });
+  res.json({ success: true, supabase: status });
 });
 
 app.get('/api/supabase/diagnostics', async (req, res) => {
@@ -1290,9 +1166,8 @@ app.post('/api/obd/vehicle', requireAdmin, async (req, res) => {
     engine: b.engine || store.activeVehicle.engine,
     fuel: b.fuel || store.activeVehicle.fuel || 'gasoline',
     cyl: Number(b.cyl || store.activeVehicle.cyl || 4),
-    gearbox: validGearbox(b.gearbox) || validGearbox(store.activeVehicle.gearbox) || 'manual',
-    // '' ou 0 = non renseigné (le boîtier suppose alors 5 rapports). CVT : rapports simulés
-    // (mode manuel), 0 = aucun
+    gearbox: ['auto', 'manual'].includes(b.gearbox) ? b.gearbox : (store.activeVehicle.gearbox || 'manual'),
+    // '' ou 0 = non renseigné (le boîtier suppose alors 5 rapports)
     gears: b.gears !== undefined ? validGears(b.gears) : validGears(store.activeVehicle.gears),
     vin: b.vin !== undefined ? String(b.vin).toUpperCase() : store.activeVehicle.vin
   };
@@ -1365,13 +1240,9 @@ app.post('/api/obd/vehicle/vin', requireAdmin, async (req, res) => {
 });
 
 // 4 ter. Effacement dans la voiture : un ou plusieurs codes, ou tous les codes d'un calculateur
-// body.items : [{ ecu: "7E8" | addr: "760", rx: "768", code: "P0133", ftb: "1C" | 28, all: false, name }]
-// Adresse de réponse absente : prise dans la liste des calculateurs de la voiture (VW 713 → 77D…)
+// body.items : [{ ecu: "7E8" | addr: "760", code: "P0133", ftb: "1C" | 28, all: false, name }]
 app.post('/api/obd/dtc/clear', requireAdmin, async (req, res) => {
-  const table = moduleTables.tableFor(store.activeVehicle, store);
-  const items = (Array.isArray(req.body?.items) ? req.body.items : [])
-    .map(it => (it && it.addr && !it.rx ? { ...it, rx: moduleTables.rxFor(table, it.addr) } : it));
-  const { targets, rejected } = dtcClear.buildTargets(items);
+  const { targets, rejected } = dtcClear.buildTargets(req.body?.items);
   if (!targets.length) {
     return res.status(400).json({ success: false, error: rejected[0]?.reason || 'Aucun code à effacer.', rejected });
   }
@@ -1403,110 +1274,26 @@ app.post('/api/obd/test/auto', requireAdmin, (req, res) => {
 });
 
 // 4 bis. Calculateurs (modules) : liste connue + dernière lecture du boîtier
-function modulesView() {
+app.get('/api/obd/modules', (req, res) => {
   const a = store.activeVehicle || {};
   const scan = latestModuleScan(String(a.vin || '').toUpperCase(), String(a.make || '').toLowerCase(), String(a.model || '').toLowerCase());
-  const table = moduleTables.tableFor(a, store);
-  const { modules, ...tableInfo } = table;
-  return {
+  res.json({
     success: true,
-    // Adresses lues pour cette voiture : marque (d'après le VIN) ou liste corrigée à l'atelier
-    catalog: modules,
-    table: tableInfo,
-    brandTables: moduleTables.brandTables(),
+    catalog: ecuModules.MODULES,
     scan,
     summary: scan ? ecuModules.summarize(scan.modules) : null,
     // Lecture demandée, pas encore partie vers le boîtier
-    pending: store.pendingCommands.some(c => c.action === 'SCAN_MODULES' && isCommandFresh(c)),
-    // Suivi de la dernière demande du site, et boîtier joignable ou non
-    request: modScanRequestView(),
-    box: {
-      online: lastBoxTimestamp > 0 && Date.now() - lastBoxTimestamp < 10000,
-      simulator: simState.active,
-      lastSeenAt: lastBoxTimestamp ? new Date(lastBoxTimestamp).toISOString() : null,
-      obdReady: latestTelemetry && latestTelemetry.source !== 'simulator' ? Boolean(latestTelemetry.obd_ready) : null
-    }
-  };
-}
-
-app.get('/api/obd/modules', (req, res) => {
-  res.json(modulesView());
-});
-
-// Adresses des calculateurs corrigées pour la voiture active : { modules: [{ id, name, addr, rx }] },
-// ou { reset: true } pour revenir à la liste de sa marque
-app.post('/api/obd/modules/table', requireAdmin, (req, res) => {
-  const b = req.body || {};
-  const result = moduleTables.setCustom(store, store.activeVehicle, b.reset ? null : b.modules);
-  if (result.error) return res.status(400).json({ success: false, error: result.error });
-  saveStore(store);
-  res.json(modulesView());
+    pending: store.pendingCommands.some(c => c.action === 'SCAN_MODULES')
+  });
 });
 
 // 4 quater. Conduite : rapports appris, rapport optimal, puissance et couple de la voiture active
-// 4 quinquies. Tous les PID annoncés par la voiture : valeurs décodées, historique, alertes de seuil
-app.get('/api/obd/pids', (req, res) => {
-  if (allPids.expireStale(store)) saveStore(store);
-  res.json({ success: true, data: allPids.view(store) });
-});
-
-// Alerte dont la valeur n'est plus lue depuis 2 min (voiture coupée) : fermée dans le journal
-setInterval(() => {
-  if (allPids.expireStale(store)) saveStore(store);
-}, 30 * 1000).unref();
-
-// Historique (15 min au plus) de quelques valeurs : ?keys=0C,05,ATRV&minutes=15
-app.get('/api/obd/pids/history', (req, res) => {
-  const keys = String(req.query.keys || '').split(',').map(k => k.trim()).filter(Boolean);
-  res.json({ success: true, data: allPids.history(keys, req.query.minutes) });
-});
-
-// Seuil d'alerte d'une valeur : { key, min, max } ; min et max vides = alerte supprimée
-app.post('/api/obd/pids/alerts', requireAdmin, (req, res) => {
-  const b = req.body || {};
-  const result = allPids.setAlert(store, b.key, b.min, b.max);
-  if (result.error) return res.status(400).json({ success: false, error: result.error });
-  saveStore(store);
-  res.json({ success: true, data: allPids.view(store) });
-});
-
-// Vider le journal des alertes
-app.post('/api/obd/pids/alerts/clear-log', requireAdmin, (req, res) => {
-  allPids.clearLog(store);
-  saveStore(store);
-  res.json({ success: true, data: allPids.view(store) });
-});
-
 app.get('/api/obd/drive', (req, res) => {
-  const sim = driveSimView();
-  res.json({ success: true, data: { ...driveProfile.profileView(driveStore()), sim: sim.active ? sim : null } });
-});
-
-// Simulateur de conduite (page Moteur & Boîte) : réglages, régime et vitesse à la main
-app.get('/api/obd/simulator/drive', (req, res) => {
-  res.json({ success: true, data: driveSimView() });
-});
-
-app.post('/api/obd/simulator/drive', requireAdmin, (req, res) => {
-  const b = req.body || {};
-  if (b.enabled === false) {
-    if (simState.scenario === 'drive') stopSimulator();
-    return res.json({ success: true, data: driveSimView() });
-  }
-  const d = simState.drive;
-  const before = { mode: d.mode, rate: d.rate };
-  driveSim.update(d, b);
-  if (b.reset === true) driveProfile.resetProfile(d.store, d.store.activeVehicle, true);
-  const running = simState.active && simState.scenario === 'drive';
-  // Démarrage, ou cadence changée (manuel : une lecture par seconde ; auto : ×1 ou ×4)
-  if (b.enabled === true && !running) startSimulator('drive');
-  else if (running && (before.mode !== d.mode || before.rate !== d.rate)) startSimulator('drive');
-  res.json({ success: true, data: driveSimView() });
+  res.json({ success: true, data: driveProfile.profileView(store) });
 });
 
 // Pneu et rapports de boîte / pont de la voiture active (page Moteur & Boîte). Gardés sur le
-// serveur seulement, pas de nouveau test. Seule exception : la requête du signal de marche
-// arrière, envoyée au boîtier (SET_VEHICLE, champ rsig) quand elle change.
+// serveur seulement : pas de commande au boîtier, pas de nouveau test.
 app.post('/api/obd/vehicle/transmission', requireAdmin, (req, res) => {
   const b = req.body || {};
   const cur = driveProfile.cleanTransmission(store.activeVehicle);
@@ -1525,19 +1312,7 @@ app.post('/api/obd/vehicle/transmission', requireAdmin, (req, res) => {
   if (b.reverseRatio && !next.reverseRatio) {
     return res.status(400).json({ success: false, error: 'Rapport de marche arrière invalide : entre 0,3 et 8.' });
   }
-  if (b.reverseSignal && !next.reverseSignal) {
-    return res.status(400).json({
-      success: false,
-      error: 'Signal de marche arrière invalide : en-tête CAN (7E0, 726… ou 18DAxxF1) et requête de 2 à 8 octets commençant par 01, 1A, 21 ou 22.'
-    });
-  }
-  // Autre requête de marche arrière : le boîtier doit la connaître (seul changement qui le concerne)
-  const rsigChanged = driveProfile.boxReverseSignal(store.activeVehicle) !== driveProfile.boxReverseSignal(next);
   Object.assign(store.activeVehicle, next);
-  if (rsigChanged) {
-    autoVehicle.syncedAt = Date.now();
-    queueVehicleForBox();
-  }
   saveStore(store);
   broadcastWs({ type: 'vehicle_updated', vehicle: vehicleView() });
   res.json({ success: true, data: vehicleView(), drive: driveProfile.profileView(store) });
@@ -1545,10 +1320,9 @@ app.post('/api/obd/vehicle/transmission', requireAdmin, (req, res) => {
 
 // Réapprendre la boîte (rapports) ; all = true : aussi les pics de couple / puissance mesurés
 app.post('/api/obd/drive/reset', requireAdmin, (req, res) => {
-  const ds = driveStore();   // simulateur de conduite en marche : sa voiture simulée
-  const done = driveProfile.resetProfile(ds, ds.activeVehicle, req.body?.all === true);
-  if (done && ds === store) saveStore(store);
-  res.json({ success: true, reset: done, data: driveProfile.profileView(ds) });
+  const done = driveProfile.resetProfile(store, store.activeVehicle, req.body?.all === true);
+  if (done) saveStore(store);
+  res.json({ success: true, reset: done, data: driveProfile.profileView(store) });
 });
 
 // 5. Commandes ESP32 (CLEAR_DTC, RESCAN_DTC, SCAN_MODULES, REBOOT)
@@ -1582,11 +1356,6 @@ app.post('/api/obd/commands', requireAdmin, async (req, res) => {
     } catch (e) {}
   }
 
-  // Lecture des calculateurs : adresses de la voiture active, jamais celles envoyées par la page
-  if (action === 'SCAN_MODULES') {
-    return res.json({ success: true, relayedToBridge: false, command: queueModuleScan(false) });
-  }
-
   const cmd = { id: Date.now(), action, payload: req.body?.payload || null, createdAt: new Date().toISOString() };
   if (!relayedToBridge) {
     store.pendingCommands.push(cmd);
@@ -1598,9 +1367,6 @@ app.post('/api/obd/commands', requireAdmin, async (req, res) => {
 app.get('/api/obd/commands/pending', (req, res) => {
   const cmds = store.pendingCommands.splice(0, store.pendingCommands.length);
   if (cmds.length) saveStore(store);
-  if (modScanRequest && !modScanRequest.deliveredAt && cmds.some(c => c.action === 'SCAN_MODULES' && isCommandFresh(c))) {
-    modScanRequest.deliveredAt = new Date().toISOString();
-  }
   res.json({ success: true, commands: cmds.filter(isCommandFresh) });
 });
 
@@ -2358,7 +2124,7 @@ app.get('/api/reports/vehicle', async (req, res) => {
       modules: moduleScan.modules,
       summary: ecuModules.summarize(moduleScan.modules)
     } : null,
-    moduleCatalog: moduleTables.tableFor({ vin: targetVin, make: baseMake, model: baseModel }, store).modules,
+    moduleCatalog: ecuModules.MODULES,
     sessions: sessions.slice(0, 25),
     sessionsTotal: sessions.length,
     maintenancePlan: vinDecoded?.maintenancePlan || buildMaintenancePlan({ fuelType: baseFuel, year: baseYear })
@@ -2399,34 +2165,6 @@ app.get('*', (req, res) => {
 
 // ─── Démarrage Serveur ─────────────────────────────────────────────────────────
 if (require.main === module) {
-  // Copie Supabase lue avant d'ouvrir le port (10 s au plus) ; si elle arrive plus tard, elle remplace
-  // les données du démarrage (le disque de Render est effacé à chaque redémarrage)
-  let listening = false;
-  loadRemote(store, (found) => {
-    if (!found) return;
-    initStore();
-    if (listening) {
-      console.log('[STORAGE] Copie Supabase arrivée après le démarrage : données du site remplacées.');
-      broadcastWs({ type: 'vehicle_updated', vehicle: vehicleView() });
-    }
-  }).finally(() => { listening = true; startServer(); });
-
-  // Render envoie SIGTERM avant une mise en ligne, un redémarrage ou la mise en veille :
-  // dernière copie du store (fichier et Supabase) avant de quitter
-  let stopping = false;
-  const stop = (sig) => {
-    if (stopping) return;
-    stopping = true;
-    console.log(`[STORAGE] ${sig} : dernière copie des données…`);
-    Promise.race([flushAll(store), new Promise((r) => setTimeout(r, 15000))])
-      .catch(() => {})
-      .finally(() => process.exit(0));
-  };
-  process.on('SIGTERM', () => stop('SIGTERM'));
-  process.on('SIGINT', () => stop('SIGINT'));
-}
-
-function startServer() {
   server.listen(PORT, () => {
     console.log(`\n🚗  Inovaria OBD II Backend & WebSocket Hub démarré`);
     console.log(`🌐  Frontend Studio : http://localhost:${PORT}`);

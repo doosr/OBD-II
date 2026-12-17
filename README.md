@@ -80,9 +80,7 @@ Projet PlatformIO (Arduino, ESP32).
 | 01 PID A6 | **kilométrage** (compteur), surtout sur les voitures de 2019 et après | au branchement, puis toutes les 10 s |
 | 01 PID 62 · 63 | **couple** réel (% du couple de référence) et couple de référence (N·m), si la voiture les annonce | chaque seconde (62), toutes les 10 s (63) |
 | 01 PID A4 | **rapport engagé**, si la voiture l'annonce (voitures récentes, surtout boîtes automatiques) | chaque seconde moteur tournant |
-| 01, tous les autres PID annoncés | **toutes les valeurs** que la voiture annonce, envoyées brutes au serveur (page « Tous les PID ») | en boucle, jusqu'à 3 PID par seconde moteur tournant, 6 toutes les 2 s contact mis |
-| 22 · 21 · 1A · 01 (requête saisie, CAN) | **marche arrière** lue dans un calculateur, si l'atelier a saisi la requête (carte « Marche arrière ») | à chaque cycle sous 40 km/h |
-| UDS `19 02` · `22 F113` | **calculateurs du véhicule** (ECM, ABS, SRS, BCM, IPC…, adresses de la marque d'après le VIN) : répond ou non, défauts, référence, réponse brute | quand le serveur découvre un nouveau VIN (moteur arrêté), bouton « Lire les calculateurs » |
+| UDS `19 02` · `22 F113` | **calculateurs du véhicule** (ECM, ABS, SRS, BCM, IPC… 26 modules Ford) : répond ou non, défauts, référence | au branchement d'une Ford (VIN), bouton « Lire les calculateurs » |
 | 04 | **effacement** de tous les codes moteur | **seulement** sur demande (« Tout effacer ») |
 | UDS `14` | **effacement** d'un ou plusieurs codes choisis, ou de tous les codes d'un calculateur | **seulement** sur demande (« Effacer la sélection », « Effacer ses codes ») |
 
@@ -125,42 +123,19 @@ voiture branchée est reconnue toute seule grâce à son VIN.
 
 ### Calculateurs du véhicule (modules)
 Comme l'outil de diagnostic de l'atelier, le boîtier interroge un par un les calculateurs de la
-voiture. Pour chacun, il lit :
+voiture : ECM, TCCM, ABS, SRS, BCM, ACM, APIM, BECM-B, DCDC, DDM, DSM, DSP, FCIM, GPSM, GWM, IPC,
+OCSM, PAM, PDM, PSCM, RTM, SCCM, TRM, IPM-A, IPM-B, C-CM. Pour chacun, il lit :
 
 - s'il **répond** ;
 - ses **codes défaut** (UDS `19 02`), notés comme chez Ford : `B1317-1C` ;
-- sa **référence** (`22 F113`, sinon `F111`) ;
-- la **réponse brute** de l'adaptateur et le temps de lecture (« Détail de la lecture » sur le site).
+- sa **référence** (`22 F113`, sinon `F111`).
 
-**Les adresses dépendent de la marque**, connue par le VIN lu dans la voiture
-(`obd-backend/module_tables.js`). Le serveur les envoie au boîtier avec chaque demande de lecture :
-adresse de requête et adresse de réponse, car chaque marque a sa règle (Ford, Mazda, Toyota,
-Hyundai / Kia : requête + 8 ; VW / Audi / Skoda / Seat : + 6A ; Renault / Dacia / Nissan : + 20 ;
-PSA : − 20 ou − 100).
-
-| Marque | Modules lus | Origine des adresses |
-|---|---|---|
-| Ford | 26 : ECM, TCCM, ABS, SRS, BCM, IPC, PSCM… | manuel atelier Ranger 2019 et FORScan (GPSM `701`, IPM-B `7B1` non confirmés) |
-| Mazda | ECM, TCM, ABS, SRS, IPC, BCM, PSCM | adresses Ford, à confirmer |
-| VW / Audi / Skoda / Seat | ECM, TCM, ABS, SRS, IPC, BCM, passerelle, direction, colonne, clim, info | UDS courantes (vers 2012 et après), à confirmer |
-| Renault / Dacia / Nissan | ECM, TCM, ABS, SRS, UCH, IPC, direction, clim | CanZE, DDT4All, à confirmer |
-| Hyundai / Kia | ECM, TCM, ABS, SRS, direction, BCM, IPC, clim, clé | outils libres, à confirmer |
-| Toyota / Lexus | ECM, TCM, hybride, ABS, SRS, IPC, clim, direction | courantes, à confirmer |
-| Peugeot / Citroën / DS | ECM, boîte, ABS, SRS, BSI | Diagbox, à confirmer |
-| Opel / Chevrolet (GM) | ECM, boîte auto | les autres modules GM parlent GMLAN, souvent sur des réseaux que l'ELM327 ne lit pas |
-| Haval / GWM | ECM, boîte, calculateurs OBD 7E2 à 7E7 (hybride) | adresses OBD standard ; GWM ne publie pas celles des autres modules |
-| Autres marques | calculateurs OBD 7E0 à 7E7 | adresses standard |
-
-Sur la page « Moniteurs OBD », **« Modifier les adresses »** corrige, ajoute ou retire des modules
-pour la voiture branchée (clé : VIN, sinon marque et modèle). On peut partir de la table d'une autre
-marque (Opel récente sur base PSA, par exemple). Sans adresses du serveur (ancien serveur), le boîtier
-garde la table Ford (`kModules` dans `obd-firmware/src/dtc_scanner.cpp`).
-
-Quand le serveur découvre un nouveau VIN, il demande tout de suite une lecture avec les adresses de la
-marque, sauf moteur tournant : la lecture bloque le boîtier environ 0,7 s par adresse sans réponse,
-sans envoi à Warsha. Lecture seule, CAN 11 bits uniquement. « Pas de réponse » : module absent, à une
-autre adresse, ou sur un autre réseau de la voiture que la prise OBD ne relie pas à l'adaptateur. Le
-résultat s'affiche dans l'onglet « Moniteurs OBD » et dans le rapport ; il n'est jamais envoyé à Warsha.
+Les adresses sont celles de **Ford** (manuel atelier Ranger 2019 et table FORScan ; GPSM `701` et
+IPM-B `7B1` ne sont pas confirmés). La table est dans `obd-firmware/src/dtc_scanner.cpp`
+(`kModules`) et `obd-backend/ecu_modules.js`. La lecture dure environ 10 s, en **lecture seule**,
+sur CAN 11 bits uniquement. Un module branché sur un autre réseau de la voiture (MS-CAN) n'est pas
+joignable par la prise OBD avec cet adaptateur : il apparaît « pas de réponse ». Le résultat
+s'affiche dans l'onglet « Moniteurs OBD » et dans le rapport ; il n'est jamais envoyé à Warsha.
 
 ### Éco-conduite
 Moteur tournant, le boîtier conseille de **monter** ou de **descendre** un rapport, ou
@@ -179,28 +154,9 @@ performances » de la vue d'ensemble :
   pour chaque voiture en roulant (deux lectures stables de suite, au-dessus de 15 km/h et de
   1 000 tr/min). Le rapport est **exact** quand tous les rapports ont été vus et que le nombre de
   rapports est renseigné. Il est « probable » quand certains rapports n'ont pas encore été vus :
-  ils sont alors placés d'après l'étagement habituel des boîtes. Deux valeurs à moins de 12 %
-  l'une de l'autre (6 % pour 9 rapports et plus) ne peuvent pas être deux vrais rapports : c'est
-  un embrayage qui patine au démarrage, ou une vitesse trop basse pour être précise. Le serveur
-  garde celle vue à la vitesse la plus haute et écarte l'autre (une note le signale). S'il reste
-  plus de valeurs que de rapports, il garde celles dont l'étagement ressemble le plus à une vraie
-  boîte. Si les autres ont été vues presque aussi souvent que les rapports retenus (plus d'un
-  quart des lectures du moins vu), le rapport reste « probable » : la page dit pourquoi, et
-  « Réapprendre la boîte » repart de zéro. Avec trop peu de rapports
-  vus, l'application affiche « apprentissage » plutôt qu'un numéro faux.
-  Si le pneu, les rapports de boîte et le pont (les deux ponts d'une boîte à double embrayage) sont
-  saisis dans la carte « Pneu, roue et vitesse optimale », chaque rapport est reconnu dès le départ :
-  une valeur vue en roulant prend le numéro du rapport calculé le plus proche (à moins de 10 %),
-  deux lectures suffisent alors pour la retenir, et les rapports pas encore vus sont calculés,
-  corrigés de l'écart des rapports vus (pneu usé, vitesse OBD un peu fausse). Si les valeurs vues
-  ne collent pas au calcul, la page demande de vérifier la saisie. Point mort ou
-  embrayage enfoncé : « N ». Électrique : sans rapports.
-- **Boîte CVT** (onglet Véhicule, « Variation continue ») : rien n'est appris en roulant, le rapport
-  varie sans cesse. La page affiche le rapport de la boîte du moment (régime ÷ vitesse, avec le pont
-  et le pneu). Une CVT qui simule des rapports (« CVT 9 vitesses ») : on choisit leur nombre, puis on
-  saisit leurs rapports et le pont dans la carte « Pneu, roue et vitesse optimale ». Le rapport
-  simulé tenu est alors reconnu (lecture stable au-dessus de 15 km/h, à moins de 5 %). Le boîtier
-  reçoit « auto » (il ne connaît que auto et manuelle) : conseil éco sur l'accélérateur.
+  ils sont alors placés d'après l'étagement habituel des boîtes. Avec trop peu de rapports
+  vus, l'application affiche « apprentissage » plutôt qu'un numéro faux. Point mort ou
+  embrayage enfoncé : « N ». Électrique et CVT : sans rapports.
 - **Rapport optimal.** C'est le plus haut rapport qui garde le moteur dans sa plage économique :
   diesel 1 300-2 000 tr/min, essence 1 500-2 500 tr/min. Si le couple maxi est connu, le bas de la
   plage suit son régime. L'application affiche aussi le régime de chaque rapport à la vitesse
@@ -221,30 +177,7 @@ Onglet **Moteur & Boîte** (`/moteur`) :
   ✓ bon rapport). Le tableau donne, pour chaque rapport, sa plage de vitesse conseillée, le régime en
   entrant et au passage du suivant, et la vitesse au régime maxi. Ces valeurs sont calculées avec
   les rapports appris de la voiture : « exact » quand toute la boîte a été apprise. Avant
-  l'apprentissage, le tableau affiche les valeurs générales du boîtier. La dernière ligne est la
-  marche arrière : à engager à l'arrêt complet seulement. Sa vitesse à 1 000 tr/min et au régime
-  maxi est calculée avec le rapport de marche arrière, son pont (le pont 2 s'il y en a deux) et le
-  pneu, saisis dans la carte « Pneu, roue et vitesse optimale ». Elle ne peut pas être apprise en
-  roulant, car la vitesse OBD ne dit pas si la voiture recule. Elle est surlignée quand la marche
-  arrière est reconnue (carte « Marche arrière »).
-- **Marche arrière** : la vitesse OBD n'a pas de signe, la voiture ne dit pas qu'elle recule. Deux
-  façons de la reconnaître ; « R » s'affiche alors dans « Rapport engagé ».
-  - B, exacte : un signal lu dans un calculateur (contacteur de feu de recul, position du levier).
-    On saisit l'en-tête du calculateur (7E0…) et la requête constructeur (22 xx xx…). Seules les
-    requêtes de lecture 22, 21, 1A et 01 sont acceptées, par le serveur et par le boîtier.
-  - Le boîtier lit la requête à chaque cycle sous 40 km/h, aussi contact mis moteur arrêté. Il envoie
-    la réponse brute au serveur (`rs`, jamais à Warsha).
-  - Le serveur prend l'octet, le masque et la valeur choisis. Deux réponses mémorisées (levier
-    ailleurs, puis en marche arrière) montrent l'octet qui change.
-  - Signal connu proposé par la carte (VW / Audi / Škoda / Seat à boîte DSG, plateforme MQB) :
-    boîte 7E1, requête 22 38 15, 1er octet = levier (00 P, 01 R, 02 N, 03 D, 04 S, 05 M). Relevé
-    sur une Golf 7 2016 à boîte DQ250 (github.com/mrfixpl/MQB-sniffer), à vérifier sur les autres
-    boîtes DSG : la carte affiche la position du levier lue.
-  - A, estimée quand B n'est pas lu : régime ÷ vitesse comparé à la marche arrière et à la 1re
-    (rapports, pont et pneu saisis, ou 1re apprise). Elle marche à partir de 5 km/h environ, embrayage
-    fermé, si la marche arrière et la 1re ont au moins 6 % d'écart. Au ralenti, l'embrayage n'est
-    fermé en marche arrière qu'au-dessus de ralenti ÷ (régime ÷ vitesse en marche arrière), environ
-    7 km/h sur une Golf 7 DSG : en reculant plus lentement, il patine et le calcul ne la voit pas.
+  l'apprentissage, le tableau affiche les valeurs générales du boîtier.
 - **Diagramme des vitesses** : le régime selon la vitesse dans chaque rapport, avec la plage
   économique et, en vert, le moment où passer le rapport suivant. Le survol (ou les flèches du
   clavier) donne le régime de chaque rapport à une vitesse.
@@ -322,28 +255,11 @@ jour tout seul à chaque envoi sur la branche `main`.
 - **Décodage du mode 06** (`mode06.js`) : nom du moniteur, nom du test, unité, valeur mise à
   l'échelle, dans ou hors des limites.
 - **Diagnostic IA** (`ai_diagnosis.js`, voir plus bas).
-- **Tous les PID** (`all_pids.js`) : nom, valeur et unité de chaque PID du mode 01 (SAE J1979), le
-  brut quand la formule n'est pas sûre. Il garde 15 minutes d'historique de chaque valeur et
-  surveille les seuils d'alerte, même page fermée.
 - **Historique** des diagnostics, **rapports** par voiture et pour tout le parc, **score de santé**.
 - **Commandes vers la voiture** (effacer, rescanner, redémarrer), protégées par le mot de passe
   atelier `ADMIN_TOKEN`.
 - **Simulateur Warsha** (`warsha_simulator.js`) : il envoie à Warsha exactement ce qu'enverrait le
   boîtier, pour tester sans voiture.
-- **Simulateur de conduite** (`drive_sim.js`, page Moteur & Boîte) : une voiture simulée à boîte
-  manuelle connue (4 à 7 rapports, pont, pneu 205/55 R16) envoie le régime et la vitesse comme le
-  boîtier, vitesse tronquée au km/h comme l'OBD. Il sert à essayer l'apprentissage des rapports et
-  « Quel rapport mettre ? » sans voiture.
-  - Trajet automatique (temps réel ou ×4) : démarrage, allure stable dans chaque rapport,
-    changements de rapport débrayé, freinage. Option « embrayage qui patine » : la 1re est lâchée
-    sous 15 km/h et la 2e repart en patinant, ce qui crée un faux rapport, que le serveur doit
-    écarter.
-  - Régime et vitesse à la main : deux curseurs, et des boutons de rapport (le régime suit alors
-    la vitesse).
-  - Le tableau compare la vraie boîte simulée à ce que le serveur a appris.
-  - La voiture simulée apprend dans son propre store, en mémoire : les vraies voitures ne sont
-    pas touchées, et rien n'est envoyé à Warsha. Un vrai boîtier qui se connecte arrête le
-    simulateur. Mot de passe atelier demandé.
 - **Pont local** (`esp32_bridge.js`) : il relaie les données d'un ESP32 joignable seulement en local
   (192.168.4.1) vers le serveur. Il ne sert que sur un PC.
 
@@ -358,34 +274,6 @@ jour tout seul à chaque envoi sur la branche `main`.
 | `AI_MAX_PER_HOUR` / `AI_MAX_PER_DAY` | plafond d'analyses automatiques, 10 par heure et 30 par jour par défaut |
 | `WARSHA_DEVICE_SECRET` | secret de l'appareil Warsha pour le simulateur |
 | `DEVICE_SECRET`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` | liaison boîtier et Supabase |
-| `STORE_SUPABASE_URL`, `STORE_SUPABASE_KEY` | projet Supabase où garder les données du site (URL et clé publique) ; sans elles, rien n'est gardé |
-| `STORE_SECRET` | secret de cette copie, 8 caractères au moins ; à défaut `ADMIN_TOKEN` |
-
-### Données du site gardées dans Supabase
-
-Le disque de Render (offre gratuite) est effacé à chaque mise en ligne, redémarrage ou mise en
-veille : `data/obd_store.json` repart alors de la version du dépôt. Le serveur garde donc aussi
-toutes ses données dans une ligne de la table `obd_site_store` (`supabase_store.sql`) : voiture
-active, rapports appris, lectures des calculateurs, adresses corrigées, alertes, historique,
-analyses IA.
-
-- Il lit la copie au démarrage, avant d'ouvrir le port, puis la réécrit au plus toutes les 20 s
-  et à l'arrêt (signal `SIGTERM` de Render).
-- Si Supabase ne répond pas au démarrage, il réessaie chaque minute et n'écrit rien avant
-  d'avoir lu la copie : une copie ne peut pas être remplacée par des données vides.
-- La table n'est pas lisible avec la clé publique. Seules les fonctions `obd_store_load` et
-  `obd_store_save` y accèdent, avec le secret : le premier appel enregistre son empreinte, puis
-  un autre secret est refusé.
-- Le secret du boîtier (`DEVICE_SECRET`) n'est pas copié.
-- Aucune valeur par défaut : sans `STORE_SUPABASE_URL`, rien ne part, pour ne jamais écrire par
-  erreur dans le projet Supabase de Warsha.
-- La page **Contrôles** affiche l'état (carte « Données du site ») ; détail :
-  `GET /api/storage/status`.
-
-Mise en place : exécuter `supabase_store.sql` dans Supabase › SQL Editor, puis ajouter les trois
-variables dans Render › Environment. Pour changer de secret :
-`update public.obd_site_store set secret_hash = null where id = 'main';` puis redémarrer le
-service avec le nouveau.
 
 Modèle pour un PC : `obd-backend/.env.example`, à copier en `.env`. Le fichier `.env` n'est jamais
 commité.
@@ -400,9 +288,8 @@ serveur et l'application, utilisable sur téléphone comme sur PC.
 | Onglet | Contenu |
 |---|---|
 | Vue d'ensemble | état de la voiture, **kilométrage**, **diagnostic IA**, **autotests mode 06**, éco-conduite, **rapport engagé / optimal, couple, puissance**, score de santé |
-| Moteur & Boîte | **quel rapport mettre** (vitesses de chaque rapport, marche arrière comprise), **diagramme des vitesses**, **courbe caractéristique du moteur** (couple et puissance selon le régime), **pneu, roue et vitesse optimale**, **marche arrière** (signal lu dans un calculateur, ou estimée par régime ÷ vitesse), **puissance en temps réel** (couple × régime), **simulateur de conduite** |
+| Moteur & Boîte | **quel rapport mettre** (vitesses de chaque rapport), **diagramme des vitesses**, **courbe caractéristique du moteur** (couple et puissance selon le régime), **pneu, roue et vitesse optimale**, **puissance en temps réel** (couple × régime) |
 | Capteurs Live / Graphiques PID | jauges et courbes des valeurs en direct |
-| Tous les PID | **tous les PID annoncés par la voiture** : nom, valeur, unité, octets bruts, âge de la lecture ; recherche et filtres ; **courbe de n'importe quelle valeur** (6 au plus, 1, 5 ou 15 min) ; **alertes de seuil** mini / maxi avec journal ; **export CSV** du tableau et des courbes |
 | Codes Défauts | défauts de chaque calculateur, statut, description, « Rescanner » |
 | Moniteurs OBD | moniteurs de préparation (ratés, catalyseur, sondes, EGR, EVAP…), **calculateurs du véhicule** (ABS, airbags, BCM… : répond, défauts, référence), bouton « Lire les calculateurs » |
 | Historique / Rapports Voitures | diagnostics enregistrés (avec le kilométrage), recherche par nom du client, immatriculation ou VIN, rapport par voiture (avec le client) et pour le parc |
@@ -580,7 +467,6 @@ dtc_db.js         base des codes défaut (lue par le serveur et le boîtier)
 vehicles_db.js    catalogue des marques et des préfixes VIN
 source-data/      listes de codes constructeur qui ont servi à construire la base
 supabase_setup.sql  tables et fonction push_obd_data côté Supabase
-supabase_store.sql  copie permanente des données du site (table obd_site_store)
 render.yaml       déploiement Render
 ```
 
@@ -597,19 +483,16 @@ render.yaml       déploiement Render
   de l'image. Le 7 décembre 2026, une image trop grosse de 4,9 Ko a été flashée, et le boîtier
   redémarrait en boucle (`rst:0x3 (SW_RESET)` juste après `entry 0x400805e4`).
   - Les tables de descriptions des codes défaut ont été retirées du boîtier
-    (`DTC_DESCRIPTIONS 0` dans `config.h`). Il reste environ 60 Ko libres.
+    (`DTC_DESCRIPTIONS 0` dans `config.h`). Il reste environ 67 Ko libres.
   - Leurs textes en français sont passés au serveur (`box_dtc_fr.json`, créé par
     `tools/import_box_dtc.js`).
   - `check_size.py` arrête maintenant la compilation, et donc le téléversement, si l'image ne
     tient pas.
 - Le rapport engagé, le couple et la puissance n'ont pas encore été essayés sur une voiture. Le
   numéro de rapport du PID A4 reste à vérifier : le brut est gardé dans la trame (`a4_raw`).
-- La marche arrière et la lecture de tous les PID n'ont pas encore été essayées sur une voiture.
-  Les PID dont la formule n'est pas sûre (moniteurs du trajet, turbo, AdBlue…) s'affichent bruts.
 - La lecture des calculateurs utilise les adresses Ford ; elle n'a pas encore été essayée sur une
   voiture, pas plus que l'effacement ciblé (UDS 14).
 - Le mode 06 ne marche qu'en CAN, en général sur les voitures de 2008 et après. Certains tests
   constructeur s'affichent en valeur brute.
 - Sur l'offre gratuite, Render met le service en veille après 15 minutes sans trafic : le premier
-  chargement est alors lent. Son disque est effacé à chaque redémarrage : sans les variables
-  `STORE_SUPABASE_*`, la voiture active et tout ce qui a été appris sont perdus. L'offre gratuite de Groq limite à environ une analyse IA par minute.
+  chargement est alors lent. L'offre gratuite de Groq limite à environ une analyse IA par minute.

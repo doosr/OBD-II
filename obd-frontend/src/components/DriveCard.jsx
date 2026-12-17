@@ -19,7 +19,6 @@ const fmtRpm = (r) => String(r || '').split('-').map((x) => fmtInt(x)).join('–
 const ch = (kw) => Math.round(Number(kw) / KW_PER_CH);
 
 const STATE_TEXT = {
-  reverse: ['R', 'Marche arrière'],
   neutral: ['N', 'Point mort ou embrayage enfoncé'],
   slipping: ['—', 'Changement de rapport / embrayage'],
   stopped: ['—', 'À l’arrêt'],
@@ -32,7 +31,7 @@ const STATE_TEXT = {
 export default function DriveCard({ liveData, notify, onOpenPerformance }) {
   const [profile, setProfile] = useState(null);
   const d = liveData?.drive || null;
-  const automatic = liveData?.gearbox === 'auto' || liveData?.gearbox === 'cvt';
+  const automatic = liveData?.gearbox === 'auto';
   const carKey = [liveData?.make, liveData?.model, liveData?.year, liveData?.vin].join('|');
   const learned = d?.gears_learned || 0;
 
@@ -61,36 +60,16 @@ export default function DriveCard({ liveData, notify, onOpenPerformance }) {
 
   const state = d?.gear_state || (liveData ? 'unknown' : '');
   const inGear = state === 'gear' && d?.gear;
-  let [bigText, stateText] = inGear ? [gearName(d.gear), ''] : (STATE_TEXT[state] || ['—', 'En attente du boîtier']);
-  // CVT entre deux rapports simulés (ou sans rapports simulés) : rapport de la boîte du moment
-  const cvtNow = state === 'cvt' && hasNum(d?.cvt_k);
-  if (cvtNow) {
-    bigText = hasNum(d.cvt_ratio) ? fmtNum(d.cvt_ratio, 2) : 'CVT';
-    stateText = hasNum(d.cvt_ratio) ? 'Variation continue (CVT) : rapport de la boîte maintenant' : 'Variation continue (CVT)';
-  }
+  const [bigText, stateText] = inGear ? [gearName(d.gear), ''] : (STATE_TEXT[state] || ['—', 'En attente du boîtier']);
 
-  const reversing = state === 'reverse';
   let source = '';
-  if (cvtNow) {
-    source = `régime ÷ vitesse : ${fmtNum(d.cvt_k, 1)} tr/min par km/h`
-      + (hasNum(d.cvt_ratio) ? '' : ' · saisissez le pont et le pneu pour le rapport de boîte');
-  } else if (inGear && d.gear_source === 'cvt_step') {
-    source = `rapport simulé de la CVT (≈ rapport saisi)${hasNum(d.cvt_ratio) ? ` · rapport de boîte ${fmtNum(d.cvt_ratio, 2)}` : ''}`;
-  } else if (reversing) {
-    source = d.gear_source === 'signal'
-      ? 'lu dans la voiture (calculateur)'
-      : 'estimé régime ÷ vitesse (≈) : plus proche de la marche arrière que de la 1re';
-  } else if (inGear && d.gear_source === 'obd') source = 'lu dans la voiture (PID A4)';
+  if (inGear && d.gear_source === 'obd') source = 'lu dans la voiture (PID A4)';
   else if (inGear) {
-    source = d.gear_from_entry
-      ? 'calculé régime ÷ vitesse · d’après les rapports de boîte saisis, pas encore vu en roulant (≈)'
-      : d.gear_estimated
-        ? 'calculé régime ÷ vitesse · rapport pas encore appris (≈)'
-        : d.gear_confidence === 'exact'
-          ? 'calculé régime ÷ vitesse · exact (tous les rapports appris)'
-          : d.gears_basis === 'entry'
-            ? `calculé régime ÷ vitesse · vu en roulant, numéro d’après les rapports saisis (${d.gears_learned}/${d.gears_total} rapports vus)`
-            : `calculé régime ÷ vitesse · probable (${d.gears_learned}/${d.gears_total} rapports appris)`;
+    source = d.gear_estimated
+      ? 'calculé régime ÷ vitesse · rapport pas encore appris (≈)'
+      : d.gear_confidence === 'exact'
+        ? 'calculé régime ÷ vitesse · exact (tous les rapports appris)'
+        : `calculé régime ÷ vitesse · probable (${d.gears_learned}/${d.gears_total} rapports appris)`;
   }
 
   const band = d?.band || profile?.band;
@@ -124,7 +103,7 @@ export default function DriveCard({ liveData, notify, onOpenPerformance }) {
 
       <div className="drive-grid">
         <div className="drive-gear">
-          <div className="drive-gear-value" style={{ color: reversing ? 'var(--orange)' : inGear ? 'var(--cyan)' : 'var(--text3)' }}>{bigText}</div>
+          <div className="drive-gear-value" style={{ color: inGear ? 'var(--cyan)' : 'var(--text3)' }}>{bigText}</div>
           <div className="drive-gear-label">{inGear ? 'Rapport engagé' : stateText}</div>
           {source && <div className="drive-gear-src">{source}</div>}
         </div>
@@ -242,32 +221,7 @@ export default function DriveCard({ liveData, notify, onOpenPerformance }) {
         <div className="drive-dim" style={{ marginTop: 8 }}>
           Apprentissage de la boîte : {table.learned} rapport(s) reconnu(s){table.gearsKnown ? ` sur ${table.total}` : ''}. Roulez quelques
           secondes à allure stable dans chaque rapport (1re comprise), embrayage relâché.
-          {table.basis === 'entry' && ' En attendant, les rapports pas encore vus sont calculés avec les rapports de boîte, le pont et le pneu saisis.'}
-          {table.basis !== 'entry' && !table.entryMismatch && ' Saisissez le pneu, les rapports de boîte et le pont (carte « Pneu, roue et vitesse optimale ») : chaque rapport est alors reconnu dès le départ.'}
           {!table.gearsKnown && ' Renseignez le nombre de rapports (onglet Véhicule) pour un résultat exact.'}
-        </div>
-      )}
-      {profile?.noGears === 'cvt' && (
-        <div className="drive-dim" style={{ marginTop: 8 }}>
-          Boîte CVT : rien à apprendre en roulant, le rapport varie sans cesse.
-          {profile.cvtSteps
-            ? ` ${profile.cvtSteps.length} rapports simulés saisis : reconnus quand la boîte en tient un (mode manuel, ou passages imités en accélération).`
-            : profile.gears
-              ? ` Pour reconnaître ses ${profile.gears} rapports simulés, saisissez leurs rapports, le pont et le pneu (carte « Pneu, roue et vitesse optimale », page Moteur & Boîte).`
-              : ''}
-        </div>
-      )}
-      {!noGears && table?.gearsConflict && (
-        <div className="drive-dim" style={{ marginTop: 6, color: 'var(--orange)' }}>
-          Onglet Véhicule : {table.gearsSetting} rapports, mais {table.total} rapports de boîte saisis. Le site utilise les
-          {' '}{table.total} rapports saisis : corrigez le nombre de rapports dans l’onglet Véhicule.
-        </div>
-      )}
-      {!noGears && table?.entryMismatch && (
-        <div className="drive-dim" style={{ marginTop: 6, color: 'var(--orange)' }}>
-          Les valeurs vues en roulant ne collent pas aux rapports calculés avec le pneu, le pont et les rapports saisis :
-          vérifiez-les (carte « Pneu, roue et vitesse optimale »). En attendant, les rapports sont numérotés d’après
-          l’étagement saisi seul.
         </div>
       )}
     </div>

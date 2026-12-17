@@ -91,7 +91,6 @@ void ELM327::setHeaders(bool on) {
 std::vector<obd::EcuMessage> ELM327::query(const String& cmd, int timeout_ms) {
   setHeaders(true);
   String raw = send(cmd, timeout_ms);
-  _lastRaw = raw;
   return obd::parseHeaderedResponse(std::string(raw.c_str()), _status.bus);
 }
 

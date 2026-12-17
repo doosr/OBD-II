@@ -2,14 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Gauge, Route, TrendingUp } from 'lucide-react';
 import { apiFetch } from '../api';
 import { hasNum } from '../lib/pids';
-import { parseTire } from '../lib/tire';
 import DriveCard, { gearName } from './DriveCard';
 import XYChart, { CHART_COLORS } from './XYChart';
 import { GEAR_SPEEDS, gearsOf } from './EcoDriveCard';
 import PowerMapCard from './PowerMapCard';
 import TireSpeedCard from './TireSpeedCard';
-import ReverseCard from './ReverseCard';
-import DriveSimCard from './DriveSimCard';
 import { ECO_BAND_FILL, fmt, interp, nearest, niceMax, niceStep, ticks } from '../lib/scale';
 
 // Moteur & boîte : quel rapport mettre (tableau des vitesses), diagramme des vitesses
@@ -26,25 +23,20 @@ export default function PerformanceSection({ liveData, streamData, notify }) {
   const learned = d?.gears_learned || 0;
 
   // Relu quand la voiture change, quand un rapport est appris, et toutes les 15 s (courbe mesurée)
-  // (toutes les 3 s pendant le simulateur de conduite, pour suivre l'apprentissage)
-  const [reloadTick, setReloadTick] = useState(0);
-  const simOn = Boolean(profile?.sim);
   useEffect(() => {
     let alive = true;
     const load = () => apiFetch('/api/obd/drive').then((j) => alive && setProfile(j.data || null)).catch(() => {});
     load();
-    const t = setInterval(load, simOn ? 3000 : 15000);
+    const t = setInterval(load, 15000);
     return () => { alive = false; clearInterval(t); };
-  }, [carKey, learned, reloadTick, simOn]);
+  }, [carKey, learned]);
 
   return (
     <div>
-      <DriveSimCard liveData={liveData} profile={profile} notify={notify} onChanged={() => setReloadTick((n) => n + 1)} />
       <ShiftAdviceCard liveData={liveData} profile={profile} />
       <DriveCard liveData={liveData} notify={notify} />
       <GearDiagramCard liveData={liveData} profile={profile} />
       <TireSpeedCard liveData={liveData} profile={profile} notify={notify} onSaved={(p) => p && setProfile(p)} />
-      <ReverseCard liveData={liveData} profile={profile} notify={notify} onSaved={(p) => p && setProfile(p)} />
       <EngineCurveCard liveData={liveData} profile={profile} hover={engineHover} setHover={setEngineHover} />
       <PowerMapCard liveData={liveData} streamData={streamData} profile={profile} />
     </div>
@@ -52,37 +44,15 @@ export default function PerformanceSection({ liveData, streamData, notify }) {
 }
 
 // ─── Quel rapport mettre ? ─────────────────────────────────────────────────────
-// Pourquoi le tableau n'est pas « Exact » (table.why, drive_profile.js gearTable)
-function notExactText(profile) {
-  const t = profile?.table || {};
-  const sim = Boolean(profile?.sim);
-  const list = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} et ${names[names.length - 1]}` : names[0] || '');
-  if (t.why === 'gears_unknown') {
-    return sim
-      ? 'Pas « Exact » : le nombre de rapports n’est pas renseigné (case « Nombre de rapports renseigné » du simulateur).'
-      : 'Pas « Exact » : le nombre de rapports de la boîte n’est pas renseigné (onglet Véhicule, « Nombre de rapports »).';
-  }
-  if (t.why === 'missing') {
-    const missing = (t.gears || []).filter((g) => !g.learned).map((g) => `la ${gearName(g.gear)}`);
-    return `Pas « Exact » : ${list(missing)} ${missing.length > 1 ? 'n’ont' : 'n’a'} pas encore été ${missing.length > 1 ? 'vues' : 'vue'} au-dessus de 15 km/h et 1 000 tr/min. Roulez quelques secondes à allure stable dans ce rapport.${t.basis === 'entry' ? ` En attendant, ${missing.length > 1 ? 'elles sont calculées' : 'elle est calculée'} avec les rapports de boîte, le pont et le pneu saisis (≈).` : ''}`;
-  }
-  if (t.why === 'ambiguous') {
-    const vals = (t.extra || []).map((c) => fmt(c.k, 1));
-    return `Pas « Exact » : ${vals.length > 1 ? `d’autres valeurs de régime ÷ vitesse (${list(vals)} tr/min par km/h) ont été vues` : `une autre valeur de régime ÷ vitesse (${vals[0]} tr/min par km/h) a été vue`} presque aussi souvent que les rapports retenus (${sim ? 'régime choisi à la main avec le curseur' : 'embrayage qui patine longtemps, ou mauvais nombre de rapports'}). Le site a gardé les valeurs dont l’étagement ressemble le plus à une vraie boîte, sans certitude : « Réapprendre » repart de zéro.`;
-  }
-  return '';
-}
-
 function ShiftAdviceCard({ liveData, profile }) {
   const d = liveData?.drive || null;
   const speed = Number(liveData?.speed);
   const moving = hasNum(liveData?.speed) && speed >= 5;
-  const automatic = ['auto', 'cvt'].includes(profile?.gearbox || liveData?.gearbox);
+  const automatic = (profile?.gearbox || liveData?.gearbox) === 'auto';
   const shifts = profile?.shifts || [];
   const learnedTable = shifts.length > 0;
   const exact = profile?.table?.confidence === 'exact';
   const inGear = d?.gear_state === 'gear' ? d.gear : null;
-  const reversing = d?.gear_state === 'reverse';
   const noGears = profile?.noGears;
 
   // Rapport conseillé maintenant : celui du serveur (appris), sinon le tableau général du boîtier
@@ -96,14 +66,7 @@ function ShiftAdviceCard({ liveData, profile }) {
   let headline;
   if (noGears) headline = <>{noGears === 'cvt' ? 'Boîte à variation continue' : 'Voiture électrique'} : pas de rapport à choisir</>;
   else if (!liveData) headline = 'En attente du boîtier';
-  else if (reversing) {
-    headline = (
-      <>
-        En <span className="perf-hero-gear">marche arrière</span>
-        <span className="perf-hero-rpm"> · {d.gear_source === 'signal' ? 'lue dans la voiture' : 'estimée (≈)'}</span>
-      </>
-    );
-  } else if (!moving) headline = <>À l’arrêt : <span className="perf-hero-gear">1re</span> pour démarrer</>;
+  else if (!moving) headline = <>À l’arrêt : <span className="perf-hero-gear">1re</span> pour démarrer</>;
   else if (optimal) {
     headline = (
       <>
@@ -114,47 +77,20 @@ function ShiftAdviceCard({ liveData, profile }) {
   } else headline = 'Rapport conseillé : roulez un peu pour que la boîte soit apprise';
 
   let verdict = '';
-  if (moving && optimal && inGear && !automatic && !reversing) {
+  if (moving && optimal && inGear && !automatic) {
     verdict = inGear === optimal ? '✓ C’est le bon rapport' : inGear < optimal ? `▲ Montez : vous êtes en ${gearName(inGear)}` : `▼ Rétrogradez : vous êtes en ${gearName(inGear)}`;
   }
-
-  // Marche arrière : pas apprise en roulant (la vitesse OBD ne dit pas si la voiture recule) ;
-  // calculée avec le rapport de marche arrière, son pont (le 2e s'il y en a deux) et le pneu.
-  // Ligne surlignée quand le serveur la reconnaît (signal lu, ou estimation régime ÷ vitesse).
-  const tr = profile?.transmission;
-  const tireP = parseTire(tr?.tire);
-  const revPont = tr?.finalDrive2 || tr?.finalDrive || 0;
-  const revK = tr?.reverseRatio && revPont && tireP ? (tr.reverseRatio * revPont) / ((tireP.circumferenceMm / 1e6) * 60) : null;
-  const R = profile?.redline || 6000;
-  const reverseRow = (cols) => (
-    <tr className={reversing ? 'rev cur' : 'rev'}>
-      <td><strong>Marche arrière</strong>{reversing && d.gear_source !== 'signal' && <span className="drive-dim"> ≈</span>}</td>
-      <td>
-        à l’arrêt complet seulement, puis au pas
-        {cols === 2 && revK && <span className="drive-dim"> · {fmt(1000 / revK, 1)} km/h à 1 000 tr/min, {fmt(R / revK)} km/h au régime maxi</span>}
-      </td>
-      {cols === 4 && (
-        <>
-          <td>{revK ? `démarrage · ${fmt(1000 / revK, 1)} km/h à 1 000 tr/min` : 'démarrage'}</td>
-          <td>{revK ? `${fmt(R / revK)} km/h` : '—'}</td>
-        </>
-      )}
-    </tr>
-  );
 
   const band = profile?.band;
   return (
     <div className="card">
       <div className="card-header">
         <div className="card-title"><Route size={16} style={{ verticalAlign: '-2px', marginRight: 6 }} />Quel rapport mettre ?</div>
-        <span className="card-badges">
-          {profile?.sim && <span className="card-badge sim" title="Simulateur de conduite en marche : voiture simulée, pas la vraie">Simulation</span>}
-          {learnedTable && (
-            <span className={`card-badge ${exact ? 'ok' : 'warn'}`}>
-              {exact ? 'Exact pour cette voiture' : `Probable (${profile.table.learned}/${profile.table.total} rapports appris)`}
-            </span>
-          )}
-        </span>
+        {learnedTable && (
+          <span className={`card-badge ${exact ? 'ok' : 'warn'}`}>
+            {exact ? 'Exact pour cette voiture' : `Probable (${profile.table.learned}/${profile.table.total} rapports appris)`}
+          </span>
+        )}
       </div>
 
       <div className="perf-hero">{headline}</div>
@@ -178,7 +114,6 @@ function ShiftAdviceCard({ liveData, profile }) {
                 </tr>
               );
             })}
-            {reverseRow(4)}
           </tbody>
         </table>
       ) : (
@@ -196,7 +131,6 @@ function ShiftAdviceCard({ liveData, profile }) {
                   </tr>
                 );
               })}
-              {reverseRow(2)}
             </tbody>
           </table>
           <div className="drive-dim" style={{ marginTop: 6 }}>
@@ -211,23 +145,6 @@ function ShiftAdviceCard({ liveData, profile }) {
           Règle : le rapport le plus haut qui garde le moteur au-dessus de {fmt(band.lo)} tr/min
           ({band.source === 'couple' ? 'd’après le régime du couple maxi' : profile?.fuel === 'diesel' ? 'diesel' : 'essence'}). En forte
           accélération ou en côte, restez un rapport plus bas. ≈ : rapport pas encore vu sur cette voiture.
-        </div>
-      )}
-      {learnedTable && profile?.table?.dropped?.length > 0 && (
-        <div style={{ color: 'var(--orange)', fontSize: '0.76rem', marginTop: 4 }}>
-          {profile.table.dropped.length === 1 ? 'Un rapport appris a été écarté' : `${profile.table.dropped.length} rapports appris ont été écartés`} :
-          trop proche d’un autre pour être un vrai rapport (embrayage qui patine, ou vitesse trop basse pour être
-          précise{profile.table.dropped.some((c) => c.v) ? `, vu jusqu’à ${Math.max(...profile.table.dropped.map((c) => c.v || 0))} km/h` : ''}).
-          {profile.table.gears?.[0] && !profile.table.gears[0].learned ? ' La 1re n’a pas encore été vue au-dessus de 15 km/h : elle est estimée (≈).' : ''}
-        </div>
-      )}
-      {learnedTable && !exact && notExactText(profile) && (
-        <div style={{ color: 'var(--orange)', fontSize: '0.76rem', marginTop: 4 }}>{notExactText(profile)}</div>
-      )}
-      {!noGears && !revK && (
-        <div className="drive-dim" style={{ marginTop: 4 }}>
-          Marche arrière : sa vitesse s’affiche quand le rapport de marche arrière, le pont et le pneu sont renseignés (carte
-          « Pneu, roue et vitesse optimale » plus bas).
         </div>
       )}
     </div>

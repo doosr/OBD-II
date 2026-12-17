@@ -58,7 +58,7 @@ export default function VehicleSection({
     if (activeVehicle.year) setYear(String(activeVehicle.year));
     if (activeVehicle.engine) setEngine(activeVehicle.engine);
     if (activeVehicle.fuel) setFuel(activeVehicle.fuel);
-    setGearbox(['auto', 'cvt'].includes(activeVehicle.gearbox) ? activeVehicle.gearbox : 'manual');
+    setGearbox(activeVehicle.gearbox === 'auto' ? 'auto' : 'manual');
     setGears(Number(activeVehicle.gears) >= 4 ? String(activeVehicle.gears) : '');
     const kw = Number(activeVehicle.powerKw) || 0;
     setPower(kw ? String(powerUnit === 'ch' ? Math.round(kw / 0.7355) : kw) : '');
@@ -392,22 +392,19 @@ export default function VehicleSection({
           <label className="field-label">Boîte de vitesses (mode économique)</label>
           <select className="field-control" value={gearbox} onChange={(e) => setGearbox(e.target.value)}>
             <option value="manual">Manuelle</option>
-            <option value="auto">Automatique (BVA, DCT, DSG, EDC, EAT…)</option>
-            <option value="cvt">Variation continue (CVT, e-CVT, IVT…)</option>
+            <option value="auto">Automatique (BVA, CVT, DCT, EDC, EAT…)</option>
           </select>
         </div>
 
         <div>
-          <label className="field-label">{gearbox === 'cvt' ? 'Rapports simulés (mode manuel de la CVT)' : 'Nombre de rapports'}</label>
+          <label className="field-label">Nombre de rapports</label>
           <select
             className="field-control"
             value={gears}
             onChange={(e) => setGears(e.target.value)}
-            title={gearbox === 'cvt'
-              ? 'CVT qui imite des rapports (« CVT 9 vitesses ») : leur nombre ; saisissez leurs rapports dans la page Moteur & Boîte pour les reconnaître'
-              : 'Sert au rapport engagé (apprentissage exact) et, en boîte manuelle, au conseil éco du boîtier'}
+            title="Sert au rapport engagé (apprentissage exact) et, en boîte manuelle, au conseil éco du boîtier"
           >
-            <option value="">{gearbox === 'cvt' ? 'Aucun (variation continue seule)' : 'Non renseigné (5 par défaut)'}</option>
+            <option value="">Non renseigné (5 par défaut)</option>
             <option value="4">4 vitesses</option>
             <option value="5">5 vitesses</option>
             <option value="6">6 vitesses</option>

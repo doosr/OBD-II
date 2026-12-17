@@ -46,7 +46,6 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
   const [edited, setEdited] = useState(false);
   const [busy, setBusy] = useState(false);
   const autoBox = profile?.gearbox === 'auto';
-  const cvtBox = profile?.gearbox === 'cvt';
 
   // Valeurs enregistrées pour cette voiture (relues quand la voiture change ou après un enregistrement)
   useEffect(() => {
@@ -161,10 +160,8 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
   const speedOk = hasNum(liveData?.speed);
   const wheelRpm = tire && speedOk ? speed / ((C / 1e6) * 60) : null;
   const totalNow = wheelRpm && speed >= 5 && rpm > 0 ? rpm / wheelRpm : null;
-  // Marche arrière reconnue par le serveur (signal du calculateur ou estimation) : pas de rapport avant
-  const reversing = liveData?.drive?.gear_state === 'reverse';
   let engaged = null;
-  if (totalNow && !reversing) {
+  if (totalNow) {
     for (const g of gears) {
       const d = Math.abs(Math.log(rpm / speed / (g.kMeas || g.k)));
       if (d <= Math.log(1.08) && (!engaged || d < engaged.d)) engaged = { ...g, d };
@@ -172,7 +169,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
   }
   // Rapports pas encore connus : vitesse optimale du rapport du moment, d'après régime ÷ vitesse.
   // Seulement embrayé en roulant : régime ≥ 1 100 tr/min et démultiplication plausible (2 à 20)
-  const liveK = !engaged && !reversing && totalNow && rpm >= 1100 && totalNow >= 2 && totalNow <= 20 ? rpm / speed : null;
+  const liveK = !engaged && totalNow && rpm >= 1100 && totalNow >= 2 && totalNow <= 20 ? rpm / speed : null;
   const optNow = engaged ? { k: engaged.k, title: `Plage d’utilisation en ${gearName(engaged.gear)}` }
     : liveK ? { k: liveK, title: 'Plage d’utilisation, rapport du moment' } : null;
   const shiftNow = engaged ? shifts.find((s) => s.from === engaged.gear) || null : null;
@@ -199,10 +196,10 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
         </div>
         <div>
           <label className="field-label">
-            {cvtBox ? 'Rapports simulés de la CVT, 1er → dernier' : `Rapports de boîte, 1re → ${two ? '7e' : '6e'}`} (facultatif){ratios?.length ? ` · ${ratios.length} rapport${ratios.length > 1 ? 's' : ''}` : ''}
+            Rapports de boîte, 1re → {two ? '7e' : '6e'} (facultatif){ratios?.length ? ` · ${ratios.length} rapport${ratios.length > 1 ? 's' : ''}` : ''}
           </label>
           <input className="field-control mono" value={ratiosText} onChange={edit(setRatiosText)}
-            placeholder={cvtBox ? '2,50 1,95 1,60 1,33 1,12 0,96 0,83 0,72 0,63' : two ? '3,77 2,27 1,52 1,03 1,10 0,92 0,75' : '3,73 2,05 1,36 1,03 0,82 0,69'} />
+            placeholder={two ? '3,77 2,27 1,52 1,03 1,10 0,92 0,75' : '3,73 2,05 1,36 1,03 0,82 0,69'} />
         </div>
         <div>
           <label className="field-label">Marche arrière (facultatif)</label>
@@ -214,7 +211,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
         <div>
           <label className="field-label">Type de boîte</label>
           <select className="field-control" value={ponts} onChange={edit(setPonts)}>
-            <option value="1">{cvtBox ? 'CVT : 1 pont' : 'Manuelle : 1 pont'}</option>
+            <option value="1">Manuelle : 1 pont</option>
             <option value="2">Automatique DCT : 2 ponts</option>
           </select>
         </div>
@@ -249,7 +246,6 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
         de pont : fiche technique constructeur ; sans eux, la démultiplication est déduite des rapports appris en roulant.
         Boîte à double embrayage 7 rapports : le pont 1 sert aux rapports 1 à 4, le pont 2 aux rapports 5 à 7 et à la marche
         arrière. Boîte manuelle 6 rapports : un seul pont.
-        {cvtBox && ' Boîte CVT : saisissez ses rapports simulés (mode manuel, par exemple 9 pour une « CVT 9 vitesses ») et son pont : le site reconnaît alors le rapport simulé tenu ; entre deux, il affiche le rapport de la boîte du moment.'}
       </div>
 
       {!tire ? null : (
@@ -289,7 +285,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
             <div className="perf-live-tile">
               <div className="perf-live-label">Démultiplication engagée</div>
               <div className="perf-live-value">{fmt(totalNow, 2)}</div>
-              <div className="perf-live-sub">{totalNow ? `régime ÷ tours de roue${reversing ? ' · marche arrière' : engaged ? ` · ${gearName(engaged.gear)}` : ''}` : 'en roulant, embrayé'}</div>
+              <div className="perf-live-sub">{totalNow ? `régime ÷ tours de roue${engaged ? ` · ${gearName(engaged.gear)}` : ''}` : 'en roulant, embrayé'}</div>
             </div>
             <div className="perf-live-tile">
               <div className="perf-live-label">Effort à la roue</div>
@@ -327,7 +323,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
             <>
               <TireSpeedChart gears={gears} zone={zone} R={R} tire={tire} circ={C} source={source} engaged={engaged}
                 speed={speedOk ? speed : null} rpm={hasNum(liveData?.rpm) ? rpm : null} two={two && source === 'constructeur'}
-                split={split} reverse={reverse} reversing={reversing} compare={compare} shifts={shifts} nCmax={nCmax} />
+                split={split} reverse={reverse} compare={compare} shifts={shifts} nCmax={nCmax} />
               <ShiftFormulas shifts={shifts} Rm={Rm} rMode={rMode} nCmax={nCmax} nCmaxText={nCmaxText}
                 setNCmaxText={setNCmaxText} nCmaxDefault={nCmaxDefault} R={R} engaged={engaged} source={source} />
             </>
@@ -345,7 +341,7 @@ export default function TireSpeedCard({ liveData, profile, notify, onSaved }) {
 }
 
 // ─── Courbe : vitesse selon le régime dans chaque rapport ──────────────────────
-function TireSpeedChart({ gears, zone, R, tire, circ, source, engaged, speed, rpm, two, split, reverse, reversing, compare, shifts, nCmax }) {
+function TireSpeedChart({ gears, zone, R, tire, circ, source, engaged, speed, rpm, two, split, reverse, compare, shifts, nCmax }) {
   const kMin = Math.min(...gears.map((g) => g.k));
   const yMax = niceMax(Math.min(R / kMin, 300));
   const limit = tire.speedKmh && !tire.speedOver && tire.speedKmh < yMax ? tire.speedKmh : null;
@@ -456,7 +452,7 @@ function TireSpeedChart({ gears, zone, R, tire, circ, source, engaged, speed, rp
             );
           })}
           {reverse && (
-            <tr className={reversing ? 'cur' : ''}>
+            <tr>
               <td><strong>Marche arrière</strong></td>
               <td>{`${ratioText(reverse.box)} × ${ratioText(reverse.fdv)}${two ? ' (pont 2)' : ''} = ${fmt(reverse.total, 2)}`}</td>
               <td className="drive-dim">sans objet</td>

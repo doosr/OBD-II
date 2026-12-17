@@ -143,8 +143,8 @@ void DtcScanner::_readUds(std::vector<DtcDetail>& out) {
 }
 
 // Requête physique vers un calculateur : en-tête = tx, réception filtrée sur sa réponse
-// (CAN 11 : rx, sinon tx + 8 ; CAN 29 : 18 DA xx F1 → 18 DA F1 xx). false si l'adaptateur refuse ATCRA.
-bool DtcScanner::_target(uint32_t tx, uint32_t rx) {
+// (CAN 11 : tx + 8 ; CAN 29 : 18 DA xx F1 → 18 DA F1 xx). false si l'adaptateur refuse ATCRA.
+bool DtcScanner::_target(uint32_t tx) {
   char sh[20], cra[20];
   if (_elm.bus() == obd::Bus::CAN29) {
     const unsigned a = (tx >> 8) & 0xFF;
@@ -153,51 +153,10 @@ bool DtcScanner::_target(uint32_t tx, uint32_t rx) {
     snprintf(cra, sizeof(cra), "ATCRA 18DAF1%02X", a);
   } else {
     snprintf(sh, sizeof(sh), "ATSH %03X", (unsigned)tx);
-    snprintf(cra, sizeof(cra), "ATCRA %03X", (unsigned)(rx ? rx : tx + 8));
+    snprintf(cra, sizeof(cra), "ATCRA %03X", (unsigned)(tx + 8));
   }
   _elm.send(sh, 300);
   return _elm.send(cra, 300).indexOf('?') < 0;
-}
-
-// Identifiant constructeur (signal de marche arrière) : requête physique, réponse positive =
-// service + 0x40 suivi de l'écho de la requête, puis les données. Lecture seule : tout autre
-// service est refusé ici aussi (le backend ne laisse passer que ceux-là).
-uint8_t DtcScanner::readDid(uint32_t tx, const std::vector<uint8_t>& req, std::vector<uint8_t>& data) {
-  data.clear();
-  if (req.size() < 2 || req.size() > 8) return 4;
-  const uint8_t svc = req[0];
-  if (svc != 0x01 && svc != 0x1A && svc != 0x21 && svc != 0x22) return 4;
-  if (!_elm.isCan() || !_adapterSupportsFilter) return 4;
-  if (!_target(tx)) {
-    _adapterSupportsFilter = false;
-    _restoreFunctionalHeader();
-    _elm.setHeaders(false);
-    return 4;
-  }
-  String cmd;
-  char h[3];
-  for (uint8_t b : req) {
-    snprintf(h, sizeof(h), "%02X", b);
-    cmd += h;
-  }
-  uint8_t st = 3;
-  for (const auto& m : _elm.query(cmd, 800)) {
-    const auto& d = m.data;
-    if (d.size() >= 3 && d[0] == 0x7F && d[1] == svc) {
-      if (d[2] != 0x78) st = 2;               // 78 = réponse en attente, pas un refus
-      continue;
-    }
-    if (d.size() < req.size() || d[0] != (uint8_t)(svc + 0x40)) continue;
-    bool echo = true;
-    for (size_t i = 1; i < req.size(); i++) echo = echo && d[i] == req[i];
-    if (!echo) continue;
-    data.assign(d.begin() + req.size(), d.end());
-    st = 1;
-    break;
-  }
-  _restoreFunctionalHeader();
-  _elm.setHeaders(false);
-  return st;
 }
 
 void DtcScanner::_restoreFunctionalHeader() {
@@ -242,9 +201,8 @@ bool DtcScanner::scan(std::vector<DtcDetail>& out) {
   return true;
 }
 
-// ─── Calculateurs du véhicule (CAN 11 bits de la prise OBD) ─────
-// Le site envoie les adresses de la marque de la voiture (d'après le VIN) avec la commande
-// SCAN_MODULES. Sans elles : table Ford ci-dessous, réponse à l'adresse + 8 (760 → 768).
+// ─── Calculateurs du véhicule (modules Ford, HS-CAN 500 kbit/s) ─────
+// Adresse de requête ; le module répond à l'adresse + 8 (760 → 768).
 // Sources : manuel atelier Ford (Ranger 2019, 418-01 « Module Configuration ») et table
 // de modules FORScan. GPSM 701 et IPM-B 7B1 ne sont pas confirmés par le manuel.
 // Les modules branchés sur un autre réseau de la voiture (MS-CAN, HS-CAN2/3) ne sont pas
@@ -275,41 +233,16 @@ static String didText(const std::vector<obd::EcuMessage>& msgs, uint8_t did) {
   return "";
 }
 
-// Réponse brute de l'adaptateur pour le détail de la lecture : lignes séparées par « | »,
-// caractères sûrs pour le JSON, 60 caractères au plus
-static String rawShort(const String& s) {
-  String o;
-  for (size_t i = 0; i < s.length(); i++) {
-    if (o.length() >= 60) { o += "..."; break; }
-    const char c = s[i];
-    if (c == '\n') o += " | ";
-    else if (isalnum((unsigned char)c) || c == ' ' || c == '.' || c == ':' || c == '?' || c == '-' || c == '<' || c == '>') o += c;
-  }
-  return o;
-}
-
-String DtcScanner::ecuList() const {
-  String s;
-  for (auto e : _ecus) {
-    if (s.length()) s += ",";
-    s += _ecuHex(e, _elm.bus());
-  }
-  return s;
-}
-
 // Défauts (19 02) et référence (22 F113, sinon F111) d'un module. false si l'adaptateur refuse ATCRA.
 bool DtcScanner::_readModule(ModuleResult& r) {
-  const unsigned long t0 = millis();
-  if (!_target(r.tx, r.rx)) {
+  if (!_target(r.tx)) {
     _adapterSupportsFilter = false;
     return false;
   }
   r.dtcs.clear();
   r.part = "";
   bool answered = false, positive = false;
-  const auto msgs = _elm.query("1902FF", 1500);        // ReadDTCInformation, tous statuts
-  r.raw = rawShort(_elm.lastRaw());
-  for (const auto& m : msgs) {
+  for (const auto& m : _elm.query("1902FF", 1500)) {   // ReadDTCInformation, tous statuts
     if (m.data.empty()) continue;
     answered = true;                                    // refus (7F 19 xx) compris : le module est là
     if (m.data[0] != 0x59) continue;
@@ -327,12 +260,11 @@ bool DtcScanner::_readModule(ModuleResult& r) {
     if (!r.part.length()) r.part = didText(_elm.query("22F111", 1500), 0x11);  // sinon référence de base
   }
   r.st = !answered ? 0 : (positive ? 1 : 2);
-  r.ms = (uint16_t)min(millis() - t0, 65535UL);
 
   if (!answered) {
-    Serial.printf("[MOD] %-6s %03X→%03X : pas de réponse\n", r.id.c_str(), (unsigned)r.tx, (unsigned)r.rx);
+    Serial.printf("[MOD] %-6s %03X : pas de réponse\n", r.id, (unsigned)r.tx);
   } else {
-    Serial.printf("[MOD] %-6s %03X→%03X : %d défaut(s)%s · réf. %s\n", r.id.c_str(), (unsigned)r.tx, (unsigned)r.rx, (int)r.dtcs.size(),
+    Serial.printf("[MOD] %-6s %03X : %d défaut(s)%s · réf. %s\n", r.id, (unsigned)r.tx, (int)r.dtcs.size(),
                   positive ? "" : " (lecture refusée)", r.part.length() ? r.part.c_str() : "—");
     for (const auto& d : r.dtcs) {
       Serial.printf("[MOD]        %s-%02X %s\n", d.code.c_str(), d.ftb,
@@ -342,7 +274,7 @@ bool DtcScanner::_readModule(ModuleResult& r) {
   return true;
 }
 
-bool DtcScanner::scanModules(const std::vector<ModuleTarget>& list, std::vector<ModuleResult>& out, String& error) {
+bool DtcScanner::scanModules(std::vector<ModuleResult>& out, String& error) {
   out.clear();
   error = "";
   if (_elm.bus() != obd::Bus::CAN11) {
@@ -351,24 +283,11 @@ bool DtcScanner::scanModules(const std::vector<ModuleTarget>& list, std::vector<
   }
 
   Serial.println("\n[MOD] ─── Lecture des calculateurs (UDS 19 02 défauts, 22 F113 référence) ───");
-  const unsigned long t0 = millis();
-  if (_ecus.empty()) discoverEcus();   // calculateurs OBD présents : montrés dans le détail de la lecture
-  std::vector<ModuleTarget> targets = list;
-  if (targets.empty()) {
-    for (const auto& def : kModules) {
-      ModuleTarget t;
-      t.id = def.id;
-      t.tx = def.tx;
-      t.rx = (uint16_t)(def.tx + 8);
-      targets.push_back(t);
-    }
-  }
   int present = 0;
-  for (const auto& def : targets) {
+  for (const auto& def : kModules) {
     ModuleResult r;
     r.id = def.id;
     r.tx = def.tx;
-    r.rx = def.rx ? def.rx : (uint16_t)(def.tx + 8);
     if (!_adapterSupportsFilter || !_readModule(r)) {
       error = "Adaptateur sans filtre ATCRA : lecture des calculateurs impossible";
       break;
@@ -378,7 +297,6 @@ bool DtcScanner::scanModules(const std::vector<ModuleTarget>& list, std::vector<
   }
   _restoreFunctionalHeader();
   _elm.setHeaders(false);
-  _modMs = millis() - t0;
 
   if (error.length()) return false;
   if (present == 0) {
@@ -422,7 +340,7 @@ void DtcScanner::clearTargets(std::vector<ClearTarget>& list) {
   Serial.println("\n[CLR] ─── Effacement ciblé (UDS 14) ───");
   for (auto& t : list) {
     t.nrc = 0;
-    if (!_elm.isCan() || !_adapterSupportsFilter || !_target(t.tx, t.rx)) {
+    if (!_elm.isCan() || !_adapterSupportsFilter || !_target(t.tx)) {
       t.res = -2;   // ligne K, ou adaptateur sans filtre : seul l'effacement complet (mode 04) existe
       continue;
     }
@@ -435,7 +353,7 @@ void DtcScanner::clearTargets(std::vector<ClearTarget>& list) {
       _elm.query("1001", 1000);
     }
     // Tous les codes d'un calculateur OBD sans UDS : mode 04 adressé à lui seul
-    const uint32_t resp = _elm.bus() == obd::Bus::CAN29 ? (0x18DAF100UL | ((t.tx >> 8) & 0xFF)) : (t.rx ? t.rx : t.tx + 8);
+    const uint32_t resp = _elm.bus() == obd::Bus::CAN29 ? (0x18DAF100UL | ((t.tx >> 8) & 0xFF)) : t.tx + 8;
     bool obdEcu = false;
     for (auto e : _ecus) if (e == resp) obdEcu = true;
     if (t.res != 1 && t.dtc == 0xFFFFFFUL && obdEcu) {

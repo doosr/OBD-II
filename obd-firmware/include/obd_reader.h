@@ -59,14 +59,6 @@ public:
   // Estimation des moniteurs à partir des codes (secours si PID 01 indisponible)
   void readSystemStatus(SystemStatus& out, const std::vector<String>& codes);
 
-  // Tous les PID annoncés par la voiture (page « Tous les PID » du site), hors groupes rapide
-  // et lent déjà lus : listAllPids() prépare la liste après detectSupportedPids(), readAllNext()
-  // lit le suivant de la boucle (réponse brute, décodée par le backend). false : rien à lire.
-  void listAllPids(std::vector<RawPid>& out);
-  bool readAllNext(std::vector<RawPid>& list);
-  // PID annoncés, en hexadécimal (24 octets : PID 01 à C0, bit fort = plus petit PID), vide si inconnus
-  String supportedHex() const;
-
 private:
   enum MultiPid : int8_t { MULTI_UNKNOWN = -1, MULTI_OFF = 0, MULTI_ON = 1 };
 
@@ -78,7 +70,6 @@ private:
   bool    _rpmOk = false;         // moteur tournant (régime > 0) au dernier cycle rapide
   int8_t  _multi = MULTI_UNKNOWN; // requête groupée du groupe rapide (CAN)
   uint8_t _slowNext = 0xFF;       // prochain élément du groupe lent (fin de tour = aucun)
-  size_t  _allNext = 0;           // prochain PID de la boucle « tous les PID »
 
   bool _pid(uint8_t pid, uint8_t* out, int n, int timeout_ms = 700);
   bool _wanted(uint8_t pid) const;

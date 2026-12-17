@@ -8,7 +8,6 @@ export const NAV_GROUPS = [
       { id: 'dashboard', icon: '📊', label: "Vue d'ensemble", mobile: '📊 Vue' },
       { id: 'gauges', icon: '🔧', label: 'Capteurs Live', mobile: '🔧 Capteurs' },
       { id: 'charts', icon: '📈', label: 'Graphiques PID', mobile: '📈 Graphiques' },
-      { id: 'pids', icon: '🧾', label: 'Tous les PID', mobile: '🧾 PID' },
       { id: 'performance', icon: '🏁', label: 'Moteur & Boîte', mobile: '🏁 Moteur' }
     ]
   },

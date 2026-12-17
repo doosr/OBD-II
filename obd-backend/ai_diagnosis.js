@@ -123,7 +123,7 @@ function buildContext(frame, vehicle) {
       annee: known(v.year),
       moteur: known(v.engine),
       carburant: v.fuel || null,
-      boite: v.gearbox === 'cvt' ? 'variation continue (CVT)' : v.gearbox === 'auto' ? 'automatique' : 'manuelle',
+      boite: v.gearbox === 'auto' ? 'automatique' : 'manuelle',
       nombre_de_rapports: v.gears || null,
       vin: f.ecu_vin || v.vin || null,
       vin_lu_dans_la_voiture: Boolean(f.ecu_vin),

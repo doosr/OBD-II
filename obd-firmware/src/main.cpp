@@ -67,6 +67,7 @@ bool          bodyLogged    = false;  // premier corps du trajet affiché sur le
 bool          ntpStarted    = false;
 bool          dtcChanged    = false;  // force un envoi immédiat au backend
 bool          mode06OnStart = false;  // branché contact mis : mode 06 relu au premier démarrage
+bool          modScanPending = false; // lecture des calculateurs à faire (Ford branchée, demande du site)
 Preferences   prefs;                  // mémoire permanente (mode de connexion choisi)
 int           pendingMode   = -1;     // changement de mode demandé par le site
 
@@ -185,8 +186,6 @@ static void onObdLost() {
   state.engineRunning = false;
   state.ecuCount = 0;
   state.live = LiveData();
-  state.allPids.clear();   // plus de valeurs anciennes envoyées pour la page « Tous les PID »
-  state.pidsSup = "";
   lastObdRetry = millis();
   dtcChanged = true;
 }
@@ -230,35 +229,16 @@ static void finishDiagnostic() {
   webServer.broadcastState(state);
 }
 
-// ─── Lecture des calculateurs (ECM, ABS, SRS, BCM, IPC…) ──
-// Adresses de la marque envoyées par le site (d'après le VIN) : {"m":[["ABS","713","77D"],…]}
-// (nom, requête, réponse en hexadécimal) ; sans elles, table Ford. Bloque l'UART environ
-// 0,7 s par adresse : aucun envoi Warsha pendant ce temps. Le résultat va au backend
-// (application web) et au port série, jamais à Warsha.
-static void runModuleScan(const String& payload) {
-  std::vector<ModuleTarget> list;
-  JsonDocument doc;
-  if (payload.length() && deserializeJson(doc, payload) == DeserializationError::Ok) {
-    for (JsonArrayConst a : doc["m"].as<JsonArrayConst>()) {
-      if (list.size() >= 40) break;
-      ModuleTarget t;
-      for (const char* p = a[0] | ""; *p && t.id.length() < 10; p++) {
-        if (isalnum((unsigned char)*p) || *p == '-') t.id += *p;   // texte sûr pour le JSON
-      }
-      t.tx = (uint16_t)strtoul(a[1] | "0", nullptr, 16);
-      t.rx = (uint16_t)strtoul(a[2] | "0", nullptr, 16);
-      if (t.id.length() && t.tx && t.tx <= 0x7FF && t.rx <= 0x7FF) list.push_back(t);
-    }
-  }
+// ─── Lecture des calculateurs (ECM, ABS, SRS, BCM, IPC… adresses Ford) ──
+// Bloque l'UART ~10 s : aucun envoi Warsha pendant ce temps. Le résultat va au
+// backend (application web), à la page locale et au port série, jamais à Warsha.
+static void runModuleScan() {
+  modScanPending = false;
   if (state.obdReady) {
-    scanner.scanModules(list, state.modules, state.modError);
-    state.modEcus = scanner.ecuList();
-    state.modMs   = scanner.lastModulesMs();
+    scanner.scanModules(state.modules, state.modError);
   } else {
     state.modules.clear();
     state.modError = "Véhicule non connecté (contact mis ?)";
-    state.modEcus  = "";
-    state.modMs    = 0;
   }
   state.modSeq++;      // le backend enregistre cette lecture, même ratée (message affiché)
   dtcChanged = true;   // envoi immédiat au backend
@@ -294,8 +274,6 @@ static void onObdConnected() {
 
   state.ecuCount = scanner.discoverEcus();
   reader.detectSupportedPids();
-  reader.listAllPids(state.allPids);   // page « Tous les PID » : lus en boucle ensuite
-  state.pidsSup = reader.supportedHex();
   eco.resetCar();
   state.ecoShift = 0;
   state.ecoGear = 0;
@@ -315,10 +293,12 @@ static void onObdConnected() {
   if (state.dtcDetails.empty()) {
     history.record(state, "Connexion — " + uptimeStamp());
   }
-  // Calculateurs : lus à la demande du site, qui envoie les adresses de la marque après
-  // avoir décodé le VIN (et lance lui-même une lecture quand il découvre une nouvelle voiture)
+  // Ford (d'après le VIN lu dans la voiture) : calculateurs lus juste après la connexion.
+  // Autres marques : seulement à la demande du site (la table d'adresses est celle de Ford).
   state.modules.clear();
   state.modError = "";
+  const VinInfo vi = vin::decode(state.ecuVin, false);
+  modScanPending = vi.make && strcmp(vi.make, "Ford") == 0;
 }
 
 // ─── La voiture répond : moteur tournant ? ───────────────────
@@ -358,31 +338,6 @@ static bool clearDtcs(String& message) {
 }
 
 #if ENABLE_BACKEND_PUSH
-// Signal de marche arrière à lire : « 7E0:221E12 » (en-tête CAN 11 bits ou 18DAxxF1, requête de
-// 2 à 8 octets). Vide ou invalide = plus de lecture.
-static void setReverseSignal(const String& s) {
-  state.revSig = "";
-  state.revTx = 0;
-  state.revReq.clear();
-  state.live.revSt = 0;
-  state.live.revData = "";
-  const int colon = s.indexOf(':');
-  if (colon < 3) return;
-  const String tx = s.substring(0, colon), req = s.substring(colon + 1);
-  if ((tx.length() != 3 && tx.length() != 8) || req.length() < 4 || req.length() > 16 || req.length() % 2) return;
-  for (size_t i = 0; i < s.length(); i++) {
-    if ((int)i != colon && !isHexadecimalDigit(s[i])) return;
-  }
-  std::vector<uint8_t> bytes;
-  for (unsigned i = 0; i < req.length(); i += 2) bytes.push_back((uint8_t)strtoul(req.substring(i, i + 2).c_str(), nullptr, 16));
-  if (bytes[0] != 0x01 && bytes[0] != 0x1A && bytes[0] != 0x21 && bytes[0] != 0x22) return;   // lecture seule
-  state.revTx = strtoul(tx.c_str(), nullptr, 16);
-  state.revReq = bytes;
-  state.revSig = s;
-  state.revSig.toUpperCase();
-  Serial.printf("[REV] Signal de marche arrière : %s\n", state.revSig.c_str());
-}
-
 static void applyVehicle(const String& json) {
   JsonDocument doc;
   if (deserializeJson(doc, json) != DeserializationError::Ok) return;
@@ -396,7 +351,6 @@ static void applyVehicle(const String& json) {
   if (doc["gears"].is<int>())           state.vehicle.gears = constrain(doc["gears"].as<int>(), 0, 7);
   // Le VIN lu dans la voiture reste prioritaire sur celui saisi dans l'application
   if (state.vehicle.vin.length() != 17 && doc["vin"].is<const char*>()) state.vehicle.vin = doc["vin"].as<String>();
-  if (doc["rsig"].is<const char*>()) setReverseSignal(doc["rsig"].as<String>());
   Serial.printf("[VEH] %s %s %s\n", state.vehicle.make.c_str(), state.vehicle.model.c_str(), state.vehicle.year.c_str());
 }
 #endif
@@ -449,7 +403,6 @@ static void runClear(const String& payload) {
       ClearTarget t;
       t.tx  = strtoul(a[0] | "0", nullptr, 16);
       t.dtc = a[1] | 0xFFFFFFUL;
-      t.rx  = strtoul(a[2] | "0", nullptr, 16);   // adresse de réponse (absente : tx + 8)
       if (t.tx) list.push_back(t);
     }
   }
@@ -495,7 +448,7 @@ static void runBackendCommands(const std::vector<BackendCommand>& commands) {
         if (state.obdReady) finishDiagnostic();
       }
     } else if (cmd == "SCAN_MODULES") {
-      runModuleScan(c.payload);
+      runModuleScan();
     } else if (cmd == "REBOOT") {
       delay(200);
       ESP.restart();
@@ -534,30 +487,6 @@ static void logAllValues(const char* when) {
                 codes.length() ? codes.c_str() : "aucun", state.milOn ? "allumé" : "éteint",
                 state.ecuVin.length() == 17 ? state.ecuVin.c_str() : "non lu",
                 v2s(l.odometerKm, 1, " km").c_str());
-}
-
-// ─── Signal de marche arrière (réglé depuis l'application) ───
-// Lu à chaque cycle, en dessous de 40 km/h seulement (une voiture ne recule pas plus vite),
-// après l'envoi Warsha. Réponse brute pour le backend, jamais envoyée à Warsha.
-static void readReverseSignal() {
-  LiveData& l = state.live;
-  l.revSt = 0;
-  l.revData = "";
-  if (!state.revTx || state.revReq.empty() || l.speed >= 40) return;
-  std::vector<uint8_t> data;
-  l.revSt = scanner.readDid(state.revTx, state.revReq, data);
-  char h[3];
-  for (size_t i = 0; i < data.size() && i < 24; i++) {
-    snprintf(h, sizeof(h), "%02X", data[i]);
-    l.revData += h;
-  }
-  static String last;
-  const String now = String(l.revSt) + ":" + l.revData;
-  if (now != last) {
-    last = now;
-    Serial.printf("[REV] %s → %s\n", state.revSig.c_str(),
-                  l.revSt == 1 ? l.revData.c_str() : l.revSt == 2 ? "refusé" : l.revSt == 3 ? "pas de réponse" : "impossible");
-  }
 }
 
 // ─── Contact mis, moteur arrêté : lecture sans envoi Warsha ──
@@ -599,11 +528,6 @@ static void runIdleRead() {
       Serial.printf("[VIN] Nouvel essai %u/%u\n", (unsigned)vinTries, (unsigned)VIN_TRIES);
       if (reader.readVIN(state.ecuVin)) applyEcuVin();
     }
-    // Tous les PID annoncés : contact mis, plus de temps (une lecture toutes les 2 s)
-    for (int k = 0; k < 6 && millis() - start < 2 * SLOW_BUDGET_MS; k++) {
-      if (!reader.readAllNext(state.allPids)) break;
-    }
-    readReverseSignal();   // contact mis : levier en marche arrière, feux de recul allumés
     logAllValues("contact");
   }
   webServer.broadcastState(state);
@@ -658,7 +582,6 @@ static void runFastCycle() {
 #endif
   const unsigned long gap = pushToWarsha(true);
   reader.readGear(state.live);   // après l’envoi Warsha : ne le retarde pas
-  readReverseSignal();
 
   // Groupe lent : un tour toutes les 10 s (le suivant ne commence qu'une fois le précédent
   // fini), lu dans le temps qui reste avant le cycle suivant. Au moins un élément par cycle
@@ -675,10 +598,6 @@ static void runFastCycle() {
       if (spent >= SLOW_BUDGET_MS && (slowReads > 0 || spent >= LIVE_REFRESH_MS)) break;
       reader.readSlowNext(state.live);
       slowReads++;
-    }
-    // Tous les PID annoncés (page « Tous les PID ») : 3 au plus, dans le temps qui reste
-    for (int k = 0; k < 3 && millis() - start < SLOW_BUDGET_MS; k++) {
-      if (!reader.readAllNext(state.allPids)) break;
     }
   }
   webServer.broadcastState(state);
@@ -757,6 +676,9 @@ void loop() {
   std::vector<BackendCommand> commands;
   if (backend.takeCommands(commands)) runBackendCommands(commands);
 #endif
+
+  // Lecture des calculateurs demandée à la connexion (Ford)
+  if (modScanPending && state.obdReady && pendingMode < 0) runModuleScan();
 
 #if ENABLE_BACKEND_PUSH
 

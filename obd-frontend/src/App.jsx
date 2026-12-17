@@ -19,7 +19,6 @@ import CatalogueSection from './components/CatalogueSection';
 import ControlsSection from './components/ControlsSection';
 import TestBanner from './components/TestBanner';
 import PerformanceSection from './components/PerformanceSection';
-import PidsSection from './components/PidsSection';
 
 export default function App() {
   const initialRoute = parseLocation();
@@ -52,18 +51,6 @@ export default function App() {
     setToast({ text, type });
     setTimeout(() => setToast(null), 2800);
   }, []);
-
-  // Alerte de seuil (page « Tous les PID ») qui commence : message sur toutes les pages
-  const alertIdsRef = useRef(new Set());
-  useEffect(() => {
-    const list = liveData?.pid_alerts || [];
-    const fresh = list.filter((a) => !alertIdsRef.current.has(a.id));
-    alertIdsRef.current = new Set(list.map((a) => a.id));
-    if (!fresh.length) return;
-    const a = fresh[0];
-    const n = (x) => Number(x).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
-    notify(`⚠ ${a.name} : ${n(a.value)} ${a.unit} (${a.kind === 'max' ? 'maxi' : 'mini'} ${n(a.limit)} ${a.unit})`, 'error');
-  }, [liveData?.pid_alerts]);
 
   // Nouveau test (autre voiture) : la voiture précédente vient d'être enregistrée dans l'historique
   const testIdRef = useRef(null);
@@ -182,8 +169,6 @@ export default function App() {
           {section === 'gauges' && <GaugesSection liveData={liveData} />}
 
           {section === 'performance' && <PerformanceSection liveData={liveData} streamData={streamData} notify={notify} />}
-
-          {section === 'pids' && <PidsSection liveData={liveData} notify={notify} />}
 
           {section === 'charts' && (
             <ChartsSection streamData={streamData} activeVehicle={activeVehicle} notify={notify} />

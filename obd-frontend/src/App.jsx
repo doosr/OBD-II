@@ -19,6 +19,7 @@ import CatalogueSection from './components/CatalogueSection';
 import ControlsSection from './components/ControlsSection';
 import TestBanner from './components/TestBanner';
 import PerformanceSection from './components/PerformanceSection';
+import TwinSection from './components/TwinSection';
 
 export default function App() {
   const initialRoute = parseLocation();
@@ -157,9 +158,11 @@ export default function App() {
             <DashboardSection
               liveData={liveData}
               streamData={streamData}
+              activeVehicle={activeVehicle}
               onOpenActiveReport={openActiveReport}
               onOpenCharts={() => navigateTo('charts')}
               onOpenPerformance={() => navigateTo('performance')}
+              onOpenTwin={() => navigateTo('twin')}
               aiState={aiState}
               setAiState={setAiState}
               notify={notify}
@@ -169,6 +172,15 @@ export default function App() {
           {section === 'gauges' && <GaugesSection liveData={liveData} />}
 
           {section === 'performance' && <PerformanceSection liveData={liveData} streamData={streamData} notify={notify} />}
+
+          {section === 'twin' && (
+            <TwinSection
+              liveData={liveData}
+              streamData={streamData}
+              activeVehicle={activeVehicle}
+              onOpenDtc={() => navigateTo('dtc')}
+            />
+          )}
 
           {section === 'charts' && (
             <ChartsSection streamData={streamData} activeVehicle={activeVehicle} notify={notify} />

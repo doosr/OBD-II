@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, getWsUrl } from '../api';
 import { PID_KEYS } from '../lib/pids';
+import { engagedGear, leverPos } from '../lib/gearShifts';
 
 // ~18 min d'historique à 1,2 s/trame
 const MAX_STREAM = 900;
@@ -12,6 +13,11 @@ function toStreamPoint(d) {
   });
   // Couple calculé par le moteur (PID 62 × 63) : nuage couple × régime de la page Moteur & Boîte
   if (d.drive?.torque_nm !== undefined && d.drive?.torque_nm !== null) pt.tq_nm = Number(d.drive.torque_nm);
+  // Rapport engagé et levier lu : changements de rapport (page Jumeau numérique)
+  const gear = engagedGear(d);
+  if (gear !== null) pt.gear = gear;
+  const lv = leverPos(d);
+  if (lv) pt.lv = lv;
   return pt;
 }
 

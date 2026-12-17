@@ -5,10 +5,11 @@ import EcoDriveCard from './EcoDriveCard';
 import DriveCard from './DriveCard';
 import AiDiagnosisCard from './AiDiagnosisCard';
 import Mode06Card from './Mode06Card';
+import TwinCard from './TwinCard';
 import { fmtKm, fmtNum, hasNum } from '../lib/pids';
 
 export default function DashboardSection({
-  liveData, streamData, onOpenActiveReport, onOpenCharts, onOpenPerformance, aiState, setAiState, notify
+  liveData, streamData, activeVehicle, onOpenActiveReport, onOpenCharts, onOpenPerformance, onOpenTwin, aiState, setAiState, notify
 }) {
   const canvasRef = useRef(null);
 
@@ -134,6 +135,7 @@ export default function DashboardSection({
 
       <EcoDriveCard liveData={liveData} />
       <DriveCard liveData={liveData} notify={notify} onOpenPerformance={onOpenPerformance} />
+      <TwinCard liveData={liveData} activeVehicle={activeVehicle} onOpen={onOpenTwin} />
 
       <HealthScoreCard liveData={liveData} onOpenActiveReport={onOpenActiveReport} />
 

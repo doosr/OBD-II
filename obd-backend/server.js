@@ -788,7 +788,10 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     fuel_level: frame.fuel_level,
     amb_temp: frame.amb_temp,
     // Couple calculé par le moteur (PID 62 × 63) : nuage couple × régime de la page Moteur & Boîte
-    tq_nm: frame.drive?.torque_nm ?? null
+    tq_nm: frame.drive?.torque_nm ?? null,
+    // Rapport engagé et levier lu (boîte auto) : changements de rapport du jumeau numérique
+    gear: frame.drive?.gear_state === 'gear' && frame.drive.gear > 0 ? frame.drive.gear : null,
+    lv: frame.drive?.lever?.state === 'read' ? frame.drive.lever.pos || null : null
   });
   if (telemetryStream.length > MAX_STREAM_POINTS) {
     telemetryStream.shift();

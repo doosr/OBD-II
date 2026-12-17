@@ -329,6 +329,7 @@ serveur et l'application, utilisable sur téléphone comme sur PC.
 |---|---|
 | Vue d'ensemble | état de la voiture, **kilométrage**, **diagnostic IA**, **autotests mode 06**, éco-conduite, **rapport engagé / optimal, couple, puissance**, score de santé |
 | Moteur & Boîte | **quel rapport mettre** (vitesses de chaque rapport), **diagramme des vitesses**, **courbe caractéristique du moteur** (couple et puissance selon le régime), **pneu, roue et vitesse optimale**, **puissance en temps réel** (couple × régime) |
+| Jumeau numérique 3D (`/jumeau`) | **voiture 3D** à tourner à la souris ou au doigt, en trois affichages (**rayons X**, **carrosserie** peinte avec vitres fumées, **pièces** seules) et cinq vues (3/4, côté, dessus, avant, arrière) avec rotation automatique : **l'endroit de chaque code défaut** (pièce en rouge / orange avec son code relié par un trait : cylindre n°, sonde O2 amont / aval, catalyseur, roue ABS, airbag, batterie…), **état des 9 systèmes** (moteur, échappement, refroidissement, transmission, freinage, airbags, électrique, carrosserie, réseau CAN : OK ou nombre de codes, valeur lue ; un clic vise la pièce), **combiné** (compte-tours, rapport, vitesse, température, tension), **rapport engagé** (sélecteur N 1 2 3… ou P R N D S M, levier qui bouge, boîte qui s'illumine et bandeau « ↑ 2e → 3e » à chaque passage), **frise des rapports** dans le temps et **historique des changements de rapport** (régime et vitesse au passage) ; petite version sur la Vue d'ensemble |
 | Capteurs Live / Graphiques PID | jauges et courbes des valeurs en direct |
 | Codes Défauts | défauts de chaque calculateur, statut, description, « Rescanner » |
 | Moniteurs OBD | moniteurs de préparation (ratés, catalyseur, sondes, EGR, EVAP…), **calculateurs du véhicule** (ABS, airbags, BCM… : répond, défauts, référence), bouton « Lire les calculateurs » |
@@ -345,6 +346,19 @@ nouveau test commence : courbes remises à zéro, défauts enregistrés sous le 
 Le bandeau permet de couper ce comportement ou de faire « Enregistrer et nouveau test » à la main
 (par exemple après une réparation). Une voiture dont le VIN ne se lit pas n'est pas reconnue toute
 seule : la choisir dans l'onglet Véhicule.
+
+**Jumeau numérique : où est la pièce.** `obd-frontend/src/lib/dtcLocation.js` place chaque code
+(codes moteur du boîtier et codes des calculateurs lus) sur une pièce du dessin : familles de la norme
+SAE J2012 pour les codes génériques (P0302 = cylindre 2, P0136 = sonde O2 aval banc 1, P0420 =
+catalyseur banc 1, P0731 = 1re incorrecte, U0121 = communication perdue avec l'ABS…), mots de la
+description pour les codes constructeur (« avant gauche », « B1S2 », « airbag passager »…), sinon le
+calculateur qui a donné le code (« emplacement probable » sur la page). Le dessin est générique
+(traction, moteur transversal, conduite à gauche ; nombre de cylindres du décodage VIN, deux bancs pour
+un V6 / V8 ou un code banc 2, filtre à particules sur un diesel) : sur la vraie voiture la pièce peut
+être placée autrement. Le rapport vient de la page Moteur & Boîte (PID A4 ou régime ÷ vitesse appris) ;
+le serveur garde le rapport engagé (`gear`) et le levier lu (`lv`) dans les points de l'historique des
+trames. Rien de tout cela ne part vers Warsha. three.js n'est chargé que sur les pages qui montrent le
+jumeau (fichier `CarTwin3D-*.js` à part, environ 160 Ko compressé).
 
 ---
 

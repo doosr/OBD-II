@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import BrandLogo, { BrandInitials } from './BrandLogo';
 
 export default function CatalogueSection({ brands, onSelectBrand }) {
   const [query, setQuery] = useState('');
@@ -48,25 +49,32 @@ export default function CatalogueSection({ brands, onSelectBrand }) {
         </div>
       </div>
 
-      <div className="gauges-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }}>
+      <div className="catalogue-grid">
         {filtered.map((b) => {
           const col = b.color || 'var(--cyan)';
           return (
-            <div
+            <button
               key={b.id}
-              className="gauge-card"
-              style={{ cursor: 'pointer', borderColor: `${col}44` }}
+              type="button"
+              className="brand-card"
+              style={{ '--brand': col }}
               onClick={() => onSelectBrand(b.name)}
+              title={`Choisir ${b.name} dans la page Véhicule`}
             >
-              <div className="gauge-label" style={{ color: col }}>{b.name}</div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text3)' }}>{b.country}</div>
-              <div style={{ fontSize: '0.68rem', color: 'var(--text2)', marginTop: 4 }}>
+              {/* Logo du constructeur ; sinon ses initiales dans sa couleur */}
+              <BrandLogo make={b.name} size={104} height={64} fallback={<BrandInitials name={b.name} color={col} size={104} height={64} />} />
+              <div className="brand-card-name">{b.name}</div>
+              <div className="brand-card-country">{b.country}</div>
+              <div className="brand-card-meta">
                 {b.modelsCount || (b.models || []).length} modèles · {b.category}
               </div>
-            </div>
+            </button>
           );
         })}
       </div>
+      {!filtered.length && (
+        <div style={{ fontSize: '0.84rem', color: 'var(--text3)', padding: '18px 4px' }}>Aucune marque ne correspond.</div>
+      )}
     </div>
   );
 }

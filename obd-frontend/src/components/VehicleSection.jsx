@@ -4,6 +4,10 @@ import { apiFetch } from '../api';
 import { getClient, saveClient, useClients } from '../lib/clients';
 import { fmtKm, hasNum } from '../lib/pids';
 import { TIRE_SIZES, parseTire } from '../lib/tire';
+import { FUEL_LABELS, engineOptions, engineScore, modelCoversYear, vinEngineHints } from '../lib/engines';
+
+const OTHER_ENGINE = '__other';
+const engineKey = (modelName, label) => `${modelName}\u0001${label}`;
 
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
 
@@ -33,6 +37,7 @@ export default function VehicleSection({
   const [model, setModel] = useState('');
   const [year, setYear] = useState('');
   const [engine, setEngine] = useState('');
+  const [engineOther, setEngineOther] = useState(false);   // « Autre » : motorisation saisie à la main
   const [fuel, setFuel] = useState('gasoline');
   // Conseil éco du boîtier : type de boîte et nombre de rapports ('' = non renseigné → 5)
   const [gearbox, setGearbox] = useState('manual');
@@ -67,6 +72,7 @@ export default function VehicleSection({
     setTorqueRpm(activeVehicle.torqueRpm || '');
     setTire(activeVehicle.tire || '');
     setSpecsEdited(false);
+    setEngineOther(false);
   }, [activeVehicle]);
 
   const editSpec = (setter) => (e) => { setter(e.target.value); setSpecsEdited(true); };
@@ -156,6 +162,48 @@ export default function VehicleSection({
     for (let y = end; y >= start; y -= 1) arr.push(String(y));
     return arr;
   }, [models, model]);
+
+  // ─── Motorisation : choix parmi celles du modèle (catalogue), proposées d'après le VIN ───
+  // Modèle pas encore choisi (VIN décodé sans modèle) : motorisations de tous les modèles de la
+  // marque vendus cette année-là ; en choisir une choisit aussi le modèle.
+  const vinHints = useMemo(() => vinEngineHints(activeVehicle, liveData), [activeVehicle, liveData?.readiness_known, liveData?.diesel, liveData?.source]);
+  const currentModel = models.find((m) => m.name === model) || null;
+  const engineGroups = useMemo(() => {
+    const list = currentModel ? [currentModel] : models.filter((m) => modelCoversYear(m, year || vinHints?.year));
+    return list
+      .map((m) => ({
+        model: m,
+        options: engineOptions(m).map((o) => ({ ...o, key: engineKey(m.name, o.label), score: engineScore(o, vinHints) }))
+      }))
+      .filter((g) => g.options.length);
+  }, [models, currentModel, year, vinHints]);
+  const allEngineOptions = engineGroups.flatMap((g) => g.options.map((o) => ({ ...o, modelName: g.model.name })));
+  const bestScore = Math.max(0, ...allEngineOptions.map((o) => o.score));
+  // Proposée d'après le VIN : la mieux placée, si le carburant ou la cylindrée la désigne vraiment
+  const proposed = bestScore >= 3 ? allEngineOptions.filter((o) => o.score === bestScore) : [];
+  const selectedEngine = currentModel ? allEngineOptions.find((o) => o.modelName === model && o.label === engine) : null;
+  const engineValue = selectedEngine ? selectedEngine.key : (engineOther || (engine && engine !== '—') ? OTHER_ENGINE : '');
+
+  function pickEngine(o) {
+    if (o.modelName !== model) setModel(o.modelName);
+    setEngine(o.label);
+    setEngineOther(false);
+    if (o.fuel) setFuel(o.fuel);
+  }
+
+  function onEngineSelect(value) {
+    if (value === OTHER_ENGINE) {
+      setEngineOther(true);
+      return;
+    }
+    setEngineOther(false);
+    if (!value) {
+      setEngine('');
+      return;
+    }
+    const o = allEngineOptions.find((x) => x.key === value);
+    if (o) pickEngine(o);
+  }
 
   const norm = (x) => String(x || '').trim().toLowerCase();
   const carChanged = Boolean(activeVehicle) &&
@@ -336,6 +384,8 @@ export default function VehicleSection({
               setMake(e.target.value);
               setModel('');
               setYear('');
+              setEngine('');            // motorisations d'une autre marque
+              setEngineOther(false);
             }}
           >
             <option value="">— Sélectionner une marque —</option>
@@ -355,6 +405,7 @@ export default function VehicleSection({
             onChange={(e) => {
               setModel(e.target.value);
               setYear('');
+              if (selectedEngine) setEngine('');   // motorisation de l'ancien modèle ; une saisie libre reste
             }}
           >
             <option value="">— Sélectionner un modèle —</option>
@@ -380,12 +431,52 @@ export default function VehicleSection({
 
         <div>
           <label className="field-label">Motorisation</label>
-          <input
-            className="field-control"
-            value={engine}
-            onChange={(e) => setEngine(e.target.value)}
-            placeholder="1.5T / 2.0 HDi…"
-          />
+          <select className="field-control" value={engineValue} onChange={(e) => onEngineSelect(e.target.value)}>
+            <option value="">
+              {engineGroups.length ? '— Choisir la motorisation —' : make ? '— Choisir d’abord le modèle —' : '— Choisir d’abord la marque —'}
+            </option>
+            {engineGroups.map((g) => {
+              const opts = g.options.map((o) => (
+                <option key={o.key} value={o.key}>
+                  {o.label}{o.fuel ? ` — ${FUEL_LABELS[o.fuel]}` : ''}{proposed.some((p) => p.key === o.key) ? '  ★ d’après le VIN' : ''}
+                </option>
+              ));
+              // Modèle pas encore choisi (ou « Inconnu » après le VIN) : une rubrique par modèle
+              return currentModel ? opts : <optgroup key={g.model.name} label={`${g.model.name} (${g.model.years || ''})`}>{opts}</optgroup>;
+            })}
+            <option value={OTHER_ENGINE}>Autre (saisir la motorisation)…</option>
+          </select>
+          {engineValue === OTHER_ENGINE && (
+            <input
+              className="field-control"
+              style={{ marginTop: 6 }}
+              value={engine === '—' ? '' : engine}
+              onChange={(e) => setEngine(e.target.value)}
+              placeholder="1.5T / 2.0 HDi…"
+            />
+          )}
+          <div style={{ fontSize: '0.74rem', marginTop: 4, color: 'var(--text3)' }}>
+            {vinHints ? (
+              <>
+                D’après le VIN :{' '}
+                {[
+                  vinHints.year,
+                  vinHints.fuel ? `${vinHints.fuel === 'spark' ? 'essence (allumage commandé)' : FUEL_LABELS[vinHints.fuel].toLowerCase()} (${vinHints.fuelSource})` : '',
+                  vinHints.engineText ? `moteur « ${vinHints.engineText} »` : ''
+                ].filter(Boolean).join(' · ') || 'pas d’indication sur le moteur'}
+                {proposed.length === 1 && proposed[0].label !== engine && (
+                  <>
+                    {' '}→{' '}
+                    <button type="button" className="link-btn" onClick={() => pickEngine(proposed[0])}>
+                      prendre {proposed[0].label}{currentModel ? '' : ` (${proposed[0].modelName})`}
+                    </button>
+                  </>
+                )}
+              </>
+            ) : (
+              'Le VIN (lu par le boîtier ou saisi plus haut) permet de proposer la bonne motorisation.'
+            )}
+          </div>
         </div>
 
         <div>

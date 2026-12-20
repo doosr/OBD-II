@@ -362,9 +362,9 @@ serveur et l'application, utilisable sur téléphone comme sur PC.
 | Codes Défauts | défauts de chaque calculateur, statut, description, « Rescanner » |
 | Moniteurs OBD | moniteurs de préparation (ratés, catalyseur, sondes, EGR, EVAP…), **calculateurs du véhicule** (ABS, airbags, BCM… : répond, défauts, référence), bouton « Lire les calculateurs » |
 | Historique / Rapports Voitures | diagnostics enregistrés (avec le kilométrage), recherche par nom du client, immatriculation ou VIN, rapport par voiture (avec le client) et pour le parc, **analyse de conduite** et **rapport expert PDF** (choix de la période : tous les parcours ou un seul) |
-| Sélection Véhicule | VIN automatique ou saisi, **client (nom du titulaire de la carte grise, immatriculation)**, marque, modèle, moteur, carburant, boîte, nombre de rapports |
-| Décodeur VIN / Catalogue 98 marques | décodage d'un VIN (**logo du constructeur** dès que la marque est identifiée), catalogue des marques et modèles |
-| Contrôles | mode de connexion du boîtier, effacer, rescanner, redémarrer, simulateur Warsha |
+| Sélection Véhicule | VIN automatique ou saisi, **client (nom du titulaire de la carte grise, immatriculation)**, marque, modèle, **motorisation choisie dans la liste du modèle (moteurs proposés d'après le VIN : année, carburant, cylindrée ; « Autre » pour la saisir)**, carburant, boîte, nombre de rapports |
+| Décodeur VIN / Catalogue 98 marques | décodage d'un VIN (**logo du constructeur** dès que la marque est identifiée), catalogue des marques et modèles (**une carte par marque avec son logo**, ses initiales si le logo manque) |
+| Contrôles | état de la liaison du boîtier (câble), données du site, effacer, rescanner, redémarrer, simulateur Warsha |
 
 **Test en cours.** Chaque voiture diagnostiquée est un « test » (bandeau en haut des pages Vue
 d'ensemble, Codes Défauts, Moniteurs et Véhicule). Quand la voiture change (autre VIN lu par le
@@ -419,7 +419,21 @@ et en carburant ; rapport au démarrage et temps par rapport), reliées par des 
   mots séparés par « _ » (« Mercedes-Benz » → `mercedes_benz`, « Citroën » → `citroen`) ; même règle dans
   `obd-frontend/src/lib/brandLogo.js` (site) et `obd-backend/brand_logos.js` (PDF). Le logo s'affiche
   sur le décodeur VIN (« Marque identifiée par le VIN »), la barre du haut, la page Rapports et le PDF.
-  Pour une nouvelle marque, ajouter son PNG et son nom dans la liste de `brandLogo.js`.
+  Pour une nouvelle marque, ajouter son PNG et son nom dans la liste de `brandLogo.js`. Les logos
+  ajoutés pour le catalogue viennent du jeu libre « car-logos-dataset » (filippofilip95, GitHub).
+  Sans logo pour l'instant (initiales affichées) : Changhe, Ducati, Kawasaki, Piaggio, Secma, Triumph,
+  Yamaha.
+
+**Couleurs du site.** Trois boutons en haut : **Système** (suit le réglage clair / sombre de
+l'ordinateur ou du téléphone, par défaut), **Blanc** et **Sombre** (couleurs d'origine, bleu nuit et
+cyan). Le choix est gardé dans le navigateur (`localStorage` `obd-theme`, `obd-frontend/src/lib/theme.js`) ;
+le fond blanc est le bloc `[data-theme='light']` de `index.css`. La scène 3D du jumeau reste sombre.
+
+**Motorisation d'après le VIN.** `obd-frontend/src/lib/engines.js` découpe les moteurs du catalogue
+(« 1.4-1.6 HDi / 1.6 THP ») et note chacun avec ce que donne le VIN : année du modèle, carburant
+(diesel / essence lu par le boîtier, sinon le carburant décodé) et cylindrée. Les meilleurs sont marqués
+« ★ d'après le VIN » ; s'il n'y en a qu'un, « prendre … » le choisit. Le catalogue donne des familles de
+moteurs, pas chaque puissance.
 
 ---
 

@@ -24,7 +24,7 @@ export default function DashboardSection({
     const H = canvas.height;
 
     ctx.clearRect(0, 0, W, H);
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.strokeStyle = 'rgba(128,140,160,0.16)';   // thème sombre et blanc
     ctx.lineWidth = 1;
     for (let i = 0; i < 5; i++) {
       const y = (H / 5) * i;

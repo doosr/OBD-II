@@ -27,7 +27,14 @@ const ALIASES = {
   chevy: 'chevrolet',
   ram_trucks: 'ram',
   mini_cooper: 'mini',
-  bmw_mini: 'mini'
+  bmw_mini: 'mini',
+  gwm: 'great_wall',
+  renault_samsung: 'samsung',
+  ssang_yong: 'ssangyong',
+  kgm: 'ssangyong',
+  kg_mobility: 'ssangyong',
+  ds_automobiles: 'ds',
+  great_wall_motors: 'great_wall'
 };
 
 function slug(make) {

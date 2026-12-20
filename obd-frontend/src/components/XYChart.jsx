@@ -12,8 +12,8 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 export const CHART_COLORS = { blue: '#338ced', orange: '#e76624', green: '#0aac23', ink2: '#8892b0' };
 
 const MARGIN = { left: 52, right: 44, top: 14, bottom: 36 };
-const GRID = 'rgba(255,255,255,0.07)';
-const AXIS = 'rgba(255,255,255,0.22)';
+const GRID = 'rgba(128,140,160,0.18)';   // gris neutre : lisible en thème sombre et blanc
+const AXIS = 'rgba(128,140,160,0.5)';
 
 function useWidth(ref, fallback = 640) {
   const [w, setW] = useState(fallback);
@@ -193,7 +193,7 @@ export default function XYChart({
 
           {/* Curseur */}
           {hx !== null && (
-            <line x1={sx(hx)} x2={sx(hx)} y1={M.top} y2={M.top + ph} stroke="rgba(255,255,255,0.35)" />
+            <line x1={sx(hx)} x2={sx(hx)} y1={M.top} y2={M.top + ph} stroke="rgba(128,140,160,0.6)" />
           )}
           <rect x={M.left} y={M.top} width={pw} height={ph} fill="transparent"
             onMouseMove={(e) => moveTo(e.clientX, e.currentTarget)} onMouseLeave={() => setHx(null)}

@@ -1109,3 +1109,78 @@ code, .mono {
   .twin-gearstrip { right: 8px; bottom: 8px; }
   .twin-systems.compact { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
+
+/* ─── CHOIX DU THÈME (Système / Blanc / Sombre) ──────────────────── */
+.theme-switch button { display: inline-flex; align-items: center; gap: 5px; }
+@media (max-width: 900px) { .theme-switch button span { display: none; } }
+
+/* ─── THÈME BLANC ([data-theme="light"], src/lib/theme.js) ────────── */
+/* Sombre = :root plus haut (couleurs d'origine). Ici seulement ce qui change sur fond blanc. */
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg2: #f6f8fb;
+  --bg3: #f1f4f9;
+  --bg4: #e6ebf2;
+  --glass: rgba(255, 255, 255, 0.97);
+  --glass2: rgba(248, 250, 252, 0.95);
+  --border: rgba(15, 23, 42, 0.12);
+  --border2: rgba(109, 40, 217, 0.2);
+  --cyan: #0891b2;
+  --cyan2: #0e7490;
+  --purple: #7c3aed;
+  --purple2: #6d28d9;
+  --green: #059669;
+  --red: #dc2626;
+  --orange: #d97706;
+  --yellow: #b45309;
+  --text: #0f172a;
+  --text2: #475569;
+  --text3: #64748b;
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 6px 18px rgba(15, 23, 42, 0.06);
+  --glow-cyan: 0 0 0 3px rgba(8, 145, 178, 0.12);
+}
+[data-theme='light'] .topbar { background: rgba(255, 255, 255, 0.94); box-shadow: 0 1px 0 rgba(15, 23, 42, 0.04); }
+[data-theme='light'] .topbar-logo { text-shadow: none; }
+[data-theme='light'] .history-table td,
+[data-theme='light'] .vin-detail-row,
+[data-theme='light'] .report-section-title,
+[data-theme='light'] .perf-table td { border-bottom-color: rgba(15, 23, 42, 0.08); }
+[data-theme='light'] .pid-chip.on { background: rgba(15, 23, 42, 0.05); }
+[data-theme='light'] .brand-logo { box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.12), 0 2px 8px rgba(15, 23, 42, 0.08); }
+[data-theme='light'] .brand-logo.small { box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.12); }
+[data-theme='light'] .twin-badge,
+[data-theme='light'] .twin-live { border-color: rgba(15, 23, 42, 0.14); background: rgba(15, 23, 42, 0.03); }
+[data-theme='light'] .twin-panel { background: var(--bg2); border-color: var(--border); }
+/* Scène 3D : fond sombre dans les deux thèmes, ce qui est posé dessus garde les couleurs sombres */
+[data-theme='light'] :is(.twin3d, .twin-hud, .twin-toolbar3d, .twin-legend, .twin-gearstrip, .twin-shift) {
+  --text: #e0e6f0;
+  --text2: #8892b0;
+  --text3: #5a6480;
+  --cyan: #00e5ff;
+  --cyan2: #00bcd4;
+  --green: #00e676;
+  --red: #ff1744;
+  --orange: #ff9100;
+  --yellow: #ffd600;
+  --border: rgba(0, 255, 255, 0.13);
+}
+
+/* ─── CATALOGUE : une carte par marque, avec son logo ─────────────── */
+.catalogue-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }
+.brand-card {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center;
+  padding: 16px 10px 14px; background: var(--bg3); color: var(--text); font-family: inherit; cursor: pointer;
+  border: 1px solid var(--border); border-top: 3px solid var(--brand, var(--cyan)); border-radius: var(--radius2);
+  transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s;
+}
+.brand-card:hover { border-color: var(--brand, var(--cyan)); transform: translateY(-2px); box-shadow: var(--shadow); }
+.brand-card:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.brand-card .brand-logo, .brand-card .brand-initials { margin-bottom: 8px; }
+.brand-card-name { font-weight: 700; font-size: 0.9rem; line-height: 1.2; }
+.brand-card-country { font-size: 0.72rem; color: var(--text3); }
+.brand-card-meta { font-size: 0.68rem; color: var(--text2); margin-top: 2px; }
+.brand-initials {
+  display: inline-grid; place-items: center; flex: none; border-radius: 12px; color: #fff;
+  font-family: 'Orbitron', monospace; font-weight: 900; letter-spacing: 1px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}

@@ -1,6 +1,34 @@
 import React, { useEffect, useState } from 'react';
-import { FileText, RefreshCw, Zap } from 'lucide-react';
+import { FileText, Monitor, Moon, RefreshCw, Sun, Zap } from 'lucide-react';
 import BrandLogo from './BrandLogo';
+import { useTheme } from '../lib/theme';
+
+// Système (réglage du téléphone / PC), Blanc, ou Sombre = couleurs d'origine du site
+const THEME_OPTIONS = [
+  { id: 'system', label: 'Système', title: 'Suit le réglage clair / sombre du téléphone ou du PC', Icon: Monitor },
+  { id: 'light', label: 'Blanc', title: 'Fond blanc', Icon: Sun },
+  { id: 'dark', label: 'Sombre', title: 'Couleurs d’origine du site (bleu nuit et cyan)', Icon: Moon }
+];
+
+function ThemeSwitch() {
+  const [theme, setTheme] = useTheme();
+  return (
+    <div className="segmented theme-switch" role="radiogroup" aria-label="Thème de l’affichage">
+      {THEME_OPTIONS.map(({ id, label, title, Icon }) => (
+        <button
+          key={id}
+          role="radio"
+          aria-checked={theme === id}
+          className={theme === id ? 'active' : ''}
+          title={title}
+          onClick={() => setTheme(id)}
+        >
+          <Icon size={13} /> <span>{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 // Au-delà de ce délai sans nouvelle trame, la source est considérée hors ligne
 const STALE_MS = 20000;
@@ -51,6 +79,7 @@ export default function Topbar({
         <span>{vehicleLabel}</span>
       </div>
       <div className="topbar-right">
+        <ThemeSwitch />
         <button className="topbar-btn" onClick={onOpenActiveReport}>
           <FileText size={15} /> Rapport Voiture
         </button>

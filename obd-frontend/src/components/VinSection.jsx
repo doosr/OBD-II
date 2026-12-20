@@ -190,7 +190,7 @@ export default function VinSection({
       {lastVinData && !loading && (
         <div>
           <div className="card" style={{ borderColor: 'rgba(0,229,255,0.22)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, paddingBottom: 14, borderBottom: '1px solid rgba(255,255,255,0.06)', marginBottom: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, paddingBottom: 14, borderBottom: '1px solid var(--border)', marginBottom: 14 }}>
               <div className="vin-identity">
                 <BrandLogo make={v.make} size={72} />
                 <div>

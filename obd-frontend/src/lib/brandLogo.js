@@ -1,11 +1,15 @@
 // Logo du constructeur (public/logos/logo_<marque>.png), affiché quand la marque est identifiée.
 // Même règle que obd-backend/brand_logos.js (rapport PDF) : à garder identiques.
 const LOGOS = new Set([
-  'acura', 'alfa_romeo', 'aston_martin', 'audi', 'bentley', 'bmw', 'buick', 'cadillac', 'chevrolet', 'chrysler',
-  'citroen', 'dodge', 'ferrari', 'fiat', 'ford', 'genesis', 'gmc', 'honda', 'hyundai', 'infiniti', 'jaguar', 'jeep',
-  'kia', 'lamborghini', 'land_rover', 'lexus', 'lincoln', 'maserati', 'mazda', 'mercedes_benz', 'mini', 'mitsubishi',
-  'nissan', 'opel', 'peugeot', 'porsche', 'ram', 'renault', 'rolls_royce', 'seat', 'skoda', 'subaru', 'tesla',
-  'toyota', 'volkswagen', 'volvo'
+  'abarth', 'acura', 'alfa_romeo', 'alpine', 'aston_martin', 'audi', 'bentley', 'bmw', 'buick', 'cadillac',
+  'caterham', 'changan', 'chery', 'chevrolet', 'chrysler', 'citroen', 'cupra', 'dacia', 'daewoo', 'daihatsu',
+  'datsun', 'dodge', 'ds', 'ferrari', 'fiat', 'fisker', 'ford', 'geely', 'genesis', 'gmc', 'great_wall', 'hafei',
+  'haval', 'holden', 'honda', 'hummer', 'hyundai', 'infiniti', 'isuzu', 'iveco', 'jac', 'jaguar', 'jeep', 'kia',
+  'ktm', 'lada', 'lamborghini', 'lancia', 'land_rover', 'lexus', 'lifan', 'ligier', 'lincoln', 'lotus', 'mahindra',
+  'man', 'maserati', 'mazda', 'mclaren', 'mercedes_benz', 'mercury', 'mg', 'mini', 'mitsubishi', 'morgan', 'nissan',
+  'opel', 'peugeot', 'pontiac', 'porsche', 'proton', 'ram', 'renault', 'rolls_royce', 'rover', 'saab', 'samsung',
+  'saturn', 'scion', 'seat', 'skoda', 'smart', 'ssangyong', 'subaru', 'suzuki', 'tata', 'tesla', 'toyota',
+  'vauxhall', 'volkswagen', 'volvo', 'zotye'
 ]);
 
 // Autres écritures d'une même marque → nom du fichier
@@ -22,7 +26,14 @@ const ALIASES = {
   chevy: 'chevrolet',
   ram_trucks: 'ram',
   mini_cooper: 'mini',
-  bmw_mini: 'mini'
+  bmw_mini: 'mini',
+  gwm: 'great_wall',
+  renault_samsung: 'samsung',
+  ssang_yong: 'ssangyong',
+  kgm: 'ssangyong',
+  kg_mobility: 'ssangyong',
+  ds_automobiles: 'ds',
+  great_wall_motors: 'great_wall'
 };
 
 function slug(make) {

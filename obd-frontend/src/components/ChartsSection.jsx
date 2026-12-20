@@ -62,7 +62,7 @@ function PidChart({ def, points, stats, hoverIdx, onHover }) {
     const plotH = height - padTop - padBottom;
 
     // Grille horizontale
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.strokeStyle = 'rgba(128,140,160,0.16)';   // thème sombre et blanc
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) {
       const y = Math.round(padTop + (plotH / 4) * i) + 0.5;

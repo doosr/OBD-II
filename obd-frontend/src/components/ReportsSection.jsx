@@ -1,9 +1,77 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, Download, FileText, Printer, RefreshCw } from 'lucide-react';
-import { apiFetch } from '../api';
+import { Copy, Download, FileDown, FileText, Printer, RefreshCw } from 'lucide-react';
+import { API_BASE, apiFetch } from '../api';
 import { fmtKm, fmtNum, hasNum } from '../lib/pids';
 import { getClient, useClients } from '../lib/clients';
 import { ModulesGrid } from './ModulesCard';
+import BrandLogo from './BrandLogo';
+
+// Durée « 1 h 05 min » / « 12 min »
+function fmtDuration(sec) {
+  if (!hasNum(sec)) return '—';
+  const m = Math.round(sec / 60);
+  return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`;
+}
+
+function tripLabel(t) {
+  const a = new Date(t.startedAt);
+  const b = new Date(t.endedAt);
+  const day = a.toLocaleDateString('fr-FR');
+  const hm = (d) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  return `${day} ${hm(a)} → ${hm(b)} · ${fmtNum(t.km, 1)} km${t.simulated ? ' (simulateur)' : ''}`;
+}
+
+// Résumé de l'analyse de conduite (le détail complet est dans le rapport expert PDF)
+function DrivingSummary({ driving }) {
+  const s = driving?.summary;
+  if (!s) {
+    return (
+      <div style={{ color: 'var(--text3)', fontSize: '0.82rem', marginBottom: 12 }}>
+        Aucun parcours enregistré pour ce véhicule : branchez le boîtier et roulez. Temps moteur, distance, consommation,
+        zone verte, freinages et alertes rempliront alors l&apos;analyse de conduite du rapport expert PDF.
+      </div>
+    );
+  }
+  const alerts = (s.alerts || []).reduce((n, a) => n + (a.count || 0), 0);
+  const fuelSub = hasNum(s.fuelL100)
+    ? 'estimée (débit d’air)'
+    : s.kind === 'diesel' ? 'non estimée sur un diesel' : 'non disponible';
+  const tiles = [
+    ['Distance', `${fmtNum(s.distanceKm, 1)} km`, `${s.tripCount} parcours`],
+    ['Moteur tournant', fmtDuration(s.engineSec), `ralenti ${fmtNum(s.idlePct, 0)} %`],
+    ['Vitesse moyenne', `${fmtNum(s.avgSpeedMoving, 0)} km/h`, `maxi ${fmtNum(s.maxSpeed, 0)} km/h`],
+    ['Consommation', hasNum(s.fuelL100) ? `${fmtNum(s.fuelL100, 1)} l/100` : '—', fuelSub],
+    ['Zone verte', hasNum(s.greenPct) ? `${fmtNum(s.greenPct, 0)} %` : '—', s.band ? `${s.band.lo}-${s.band.hi} tr/min` : ''],
+    ['Freinages brusques', hasNum(s.harshBrakePer100) ? `${fmtNum(s.harshBrakePer100, 1)}` : '—', 'pour 100 km'],
+    ['CO₂', hasNum(s.co2gkm) ? `${fmtNum(s.co2gkm, 0)} g/km` : '—', hasNum(s.co2kg) ? `${fmtNum(s.co2kg, 1)} kg émis` : ''],
+    ['Alertes', String(alerts), `${(s.dtcs || []).length} code(s) défaut vus`]
+  ];
+  const from = new Date(s.startedAt).toLocaleString('fr-FR');
+  const to = new Date(s.endedAt).toLocaleString('fr-FR');
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <div style={{ fontSize: '0.76rem', color: 'var(--text3)', marginBottom: 8 }}>
+        Du {from} au {to}
+        {driving.simulated && <span style={{ color: 'var(--orange)', fontWeight: 700 }}> · données du simulateur, pas une vraie voiture</span>}
+      </div>
+      <div className="stats-row">
+        {tiles.map(([label, value, sub]) => (
+          <div key={label} className="stat-card">
+            <div className="stat-label">{label}</div>
+            <div className="stat-value" style={{ fontSize: '1.15rem' }}>{value}</div>
+            <div className="stat-sub">{sub}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Paramètres d'identification du véhicule d'un rapport (pour le recharger ou en faire le PDF)
+function vehicleParams(report) {
+  const v = report?.vehicle || {};
+  return { vin: v.vin, make: v.make, model: v.model, year: v.year, engine: v.engine, fuel: v.fuel };
+}
 
 function DetailRows({ pairs }) {
   return (
@@ -33,6 +101,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(false);
   const [techNotes, setTechNotes] = useState('');
+  const [pdfBusy, setPdfBusy] = useState(false);
   // Client (carte grise) gardé sur cet appareil, relié au VIN
   const clients = useClients();
 
@@ -112,6 +181,55 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
       return;
     }
     fetchReport({ vin: clean });
+  }
+
+  // Rapport expert PDF fait par le serveur ; client, immatriculation et observations restent
+  // dans ce navigateur, ils sont envoyés avec la demande
+  async function downloadPdf() {
+    if (!report || pdfBusy) return;
+    setPdfBusy(true);
+    try {
+      const c = getClient(clients, report.vehicle?.vin);
+      let tz = '';
+      try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { tz = ''; }
+      const res = await fetch(`${API_BASE}/api/reports/vehicle/pdf`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...vehicleParams(report),
+          trip: report.driving?.selected || 'all',
+          tz,
+          client: c ? { name: c.name || '', plate: c.plate || '' } : null,
+          notes: techNotes
+        })
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.error || `Erreur HTTP ${res.status}`);
+      }
+      const blob = await res.blob();
+      const v = report.vehicle || {};
+      const name = `Rapport_${[v.make, v.model, v.vin].filter(Boolean).join('_')}_${new Date().toISOString().slice(0, 10)}`
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_');
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${name}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 15000);
+      notify('Rapport PDF téléchargé ✓', 'ok');
+    } catch (e) {
+      notify(e.message || 'Rapport PDF impossible', 'error');
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
+  function changeTrip(trip) {
+    if (!report) return;
+    fetchReport({ ...vehicleParams(report), trip }, false);
   }
 
   function copySummary() {
@@ -230,9 +348,12 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
                   }
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <strong style={{ fontFamily: 'Orbitron', fontSize: '0.9rem' }}>
-                      {f.make} {f.model}
-                    </strong>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                      <BrandLogo make={f.make} size={30} className="small" />
+                      <strong style={{ fontFamily: 'Orbitron', fontSize: '0.9rem' }}>
+                        {f.make} {f.model}
+                      </strong>
+                    </span>
                     {f.isActive && <span className="card-badge ok">Actif</span>}
                   </div>
                   <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--cyan)' }}>
@@ -274,9 +395,26 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
             <div style={{ fontSize: '0.78rem', color: 'var(--text3)' }}>
               Rapport N° <span className="mono" style={{ color: 'var(--cyan)' }}>{report.reportId}</span>
             </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button className="action-btn" onClick={() => window.print()}>
-                <Printer size={15} /> Imprimer / PDF
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              {(report.driving?.trips || []).length > 1 && (
+                <select
+                  className="field-control"
+                  style={{ width: 'auto', padding: '7px 10px' }}
+                  value={report.driving.selected || 'all'}
+                  onChange={(e) => changeTrip(e.target.value)}
+                  title="Période couverte par l'analyse de conduite et le PDF"
+                >
+                  <option value="all">Toute la période ({report.driving.trips.length} parcours)</option>
+                  {report.driving.trips.map((t) => (
+                    <option key={t.id} value={t.id}>{tripLabel(t)}</option>
+                  ))}
+                </select>
+              )}
+              <button className="action-btn" onClick={downloadPdf} disabled={pdfBusy}>
+                <FileDown size={15} /> {pdfBusy ? 'Création du PDF…' : 'Rapport expert PDF'}
+              </button>
+              <button className="topbar-btn" onClick={() => window.print()}>
+                <Printer size={14} /> Imprimer la page
               </button>
               <button className="topbar-btn" onClick={copySummary}>
                 <Copy size={14} /> Copier Résumé
@@ -288,7 +426,9 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
           </div>
 
           <div className="report-header-box">
-            <div>
+            <div className="report-identity">
+              <BrandLogo make={v.make} size={68} />
+              <div>
               <div style={{ fontSize: '0.72rem', color: 'var(--cyan)', textTransform: 'uppercase', letterSpacing: 2, fontWeight: 700 }}>
                 ⚡ {report.workshop} — Rapport Officiel Véhicule
               </div>
@@ -305,6 +445,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
                   {client.plate ? <> • Immatriculation : <span className="mono">{client.plate}</span></> : null}
                 </div>
               )}
+              </div>
             </div>
 
             <div className="score-ring-box">
@@ -349,7 +490,10 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
             />
           </div>
 
-          <div className="report-section-title">2. Contrôles Automatisés des Systèmes</div>
+          <div className="report-section-title">2. Analyse de Conduite &amp; Parcours</div>
+          <DrivingSummary driving={report.driving} />
+
+          <div className="report-section-title">3. Contrôles Automatisés des Systèmes</div>
           <div className="check-grid">
             {(h.checks || []).map((c, idx) => (
               <div key={idx} className={`check-card ${c.status === 'critical' ? 'critical' : c.status === 'warn' ? 'warn' : ''}`}>
@@ -366,7 +510,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
           </div>
 
           <div className="report-section-title">
-            3. Calculateurs du Véhicule
+            4. Calculateurs du Véhicule
             {mods && !mods.error ? ` (${mods.summary.answering}/${mods.summary.total} répondent, ${mods.summary.faulty} en défaut)` : ''}
           </div>
           {!mods ? (
@@ -386,7 +530,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
             </div>
           )}
 
-          <div className="report-section-title">4. Relevé Télémétrie Capteurs</div>
+          <div className="report-section-title">5. Relevé Télémétrie Capteurs</div>
           {t ? (
             <div className="stats-row">
               <div className="stat-card">
@@ -438,7 +582,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
             </div>
           )}
 
-          <div className="report-section-title">5. Analyse Détaillée des Codes Défauts ({dtcs.length})</div>
+          <div className="report-section-title">6. Analyse Détaillée des Codes Défauts ({dtcs.length})</div>
           {dtcs.length === 0 ? (
             <div style={{ color: 'var(--green)', fontSize: '0.84rem', padding: '6px 0' }}>
               ✅ Aucun code défaut enregistré pour ce véhicule.
@@ -467,7 +611,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
             ))
           )}
 
-          <div className="report-section-title">6. Plan d&apos;Entretien &amp; Préconisations Atelier</div>
+          <div className="report-section-title">7. Plan d&apos;Entretien &amp; Préconisations Atelier</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: 8 }}>
             {maint.map((m, idx) => (
               <div
@@ -495,7 +639,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
             ))}
           </div>
 
-          <div className="report-section-title">7. Historique des Interventions sur ce Véhicule ({report.sessionsTotal || 0})</div>
+          <div className="report-section-title">8. Historique des Interventions sur ce Véhicule ({report.sessionsTotal || 0})</div>
           {sessions.length === 0 ? (
             <div style={{ color: 'var(--text3)', fontSize: '0.82rem' }}>
               Aucune session enregistrée dans l&apos;historique pour ce véhicule.
@@ -531,7 +675,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
             </div>
           )}
 
-          <div className="report-section-title">8. Observations &amp; Visa Technicien</div>
+          <div className="report-section-title">9. Observations &amp; Visa Technicien</div>
           <textarea
             className={`report-notes ${techNotes ? 'no-print' : ''}`}
             value={techNotes}

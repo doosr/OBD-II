@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Car, Copy, FileText, RotateCcw, Search } from 'lucide-react';
 import { apiFetch } from '../api';
+import BrandLogo from './BrandLogo';
+import { brandLogoKey } from '../lib/brandLogo';
 
 function DetailGrid({ pairs }) {
   return (
@@ -122,6 +124,8 @@ export default function VinSection({
   const a = lastVinData?.analysis || {};
   const obd = lastVinData?.obdProfile || {};
   const cd = a.checkDigit || {};
+  // Marque identifiée par le VIN et logo disponible : le logo remplace l'icône voiture
+  const hasLogo = Boolean(brandLogoKey(v.make));
   const fuelColor = (v.fuelType || '').toLowerCase().includes('diesel')
     ? 'var(--orange)'
     : (v.fuelType || '').toLowerCase().includes('élect')
@@ -187,13 +191,21 @@ export default function VinSection({
         <div>
           <div className="card" style={{ borderColor: 'rgba(0,229,255,0.22)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, paddingBottom: 14, borderBottom: '1px solid rgba(255,255,255,0.06)', marginBottom: 14 }}>
-              <div>
-                <h2 style={{ fontSize: '1.25rem' }}>
-                  🚗 {v.make || 'Véhicule'} {v.model || ''}{' '}
-                  <span style={{ color: 'var(--cyan)' }}>{v.year ? `(${v.year})` : ''}</span>
-                </h2>
-                <div style={{ fontSize: '0.84rem', color: 'var(--text2)', marginTop: 4 }}>
-                  {mfr.name || v.make} • {v.engineDesc || v.fuelType || 'Fiche Technique Constructeur'}
+              <div className="vin-identity">
+                <BrandLogo make={v.make} size={72} />
+                <div>
+                  <h2 style={{ fontSize: '1.25rem' }}>
+                    {hasLogo ? '' : '🚗 '}{v.make || 'Véhicule'} {v.model || ''}{' '}
+                    <span style={{ color: 'var(--cyan)' }}>{v.year ? `(${v.year})` : ''}</span>
+                  </h2>
+                  <div style={{ fontSize: '0.84rem', color: 'var(--text2)', marginTop: 4 }}>
+                    {mfr.name || v.make} • {v.engineDesc || v.fuelType || 'Fiche Technique Constructeur'}
+                  </div>
+                  {hasLogo && (
+                    <div className="vin-verified">
+                      ✓ Marque identifiée par le VIN{a.wmi ? ` (WMI ${a.wmi})` : ''}
+                    </div>
+                  )}
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

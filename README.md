@@ -333,9 +333,9 @@ serveur et l'application, utilisable sur téléphone comme sur PC.
 | Capteurs Live / Graphiques PID | jauges et courbes des valeurs en direct |
 | Codes Défauts | défauts de chaque calculateur, statut, description, « Rescanner » |
 | Moniteurs OBD | moniteurs de préparation (ratés, catalyseur, sondes, EGR, EVAP…), **calculateurs du véhicule** (ABS, airbags, BCM… : répond, défauts, référence), bouton « Lire les calculateurs » |
-| Historique / Rapports Voitures | diagnostics enregistrés (avec le kilométrage), recherche par nom du client, immatriculation ou VIN, rapport par voiture (avec le client) et pour le parc |
+| Historique / Rapports Voitures | diagnostics enregistrés (avec le kilométrage), recherche par nom du client, immatriculation ou VIN, rapport par voiture (avec le client) et pour le parc, **analyse de conduite** et **rapport expert PDF** (choix de la période : tous les parcours ou un seul) |
 | Sélection Véhicule | VIN automatique ou saisi, **client (nom du titulaire de la carte grise, immatriculation)**, marque, modèle, moteur, carburant, boîte, nombre de rapports |
-| Décodeur VIN / Catalogue 98 marques | décodage d'un VIN, catalogue des marques et modèles |
+| Décodeur VIN / Catalogue 98 marques | décodage d'un VIN (**logo du constructeur** dès que la marque est identifiée), catalogue des marques et modèles |
 | Contrôles | mode de connexion du boîtier, effacer, rescanner, redémarrer, simulateur Warsha |
 
 **Test en cours.** Chaque voiture diagnostiquée est un « test » (bandeau en haut des pages Vue
@@ -359,6 +359,33 @@ un V6 / V8 ou un code banc 2, filtre à particules sur un diesel) : sur la vraie
 le serveur garde le rapport engagé (`gear`) et le levier lu (`lv`) dans les points de l'historique des
 trames. Rien de tout cela ne part vers Warsha. three.js n'est chargé que sur les pages qui montrent le
 jumeau (fichier `CarTwin3D-*.js` à part, environ 160 Ko compressé).
+
+**Rapport expert PDF.** Bouton « Rapport expert PDF » de la page Rapports Voitures ; le serveur
+fait le PDF (`obd-backend/report_pdf.js`, pdfkit, A4, `POST /api/reports/vehicle/pdf`). Le client,
+l'immatriculation et les observations restent dans le navigateur et partent avec la demande.
+Contenu : informations générales (véhicule, parcours, résultat), analyse de la conduite (zone verte,
+ralenti, anticipation, boîte), santé moteur et CO2, alertes et évènements, légende des objectifs
+(vert / orange / rouge, valeurs indicatives pour un véhicule léger), diagnostic atelier (indice de
+santé, contrôles, codes défaut détaillés, calculateurs, entretien, historique, visa), puis les annexes
+« Graphique n / Tableau n » (graphique 3D + tableau croisé régime × charge et régime × vitesse, en temps
+et en carburant ; rapport au démarrage et temps par rapport), reliées par des liens internes.
+- **Données de conduite.** `obd-backend/trip_stats.js` intègre chaque trame du boîtier dans le parcours
+  du test en cours (`store.tripStats`, 60 parcours gardés, remis à zéro par un déploiement Render comme
+  le reste du store) : temps moteur tournant / roulant / ralenti, distance (vitesse intégrée), zone verte
+  = plage économique de `drive_profile.js`, freinages et accélérations brusques (> 3,5 / 3,0 m/s² entre
+  deux trames), appuis frein (si le contacteur est lu), rapports, alertes (surchauffe > 105 °C, tension
+  < 12,4 V moteur tournant ou > 15 V, régime élevé, > 130 km/h, voyant), codes défaut vus (durée,
+  distance). Les trames du simulateur vont dans un parcours à part, utilisé seulement s'il n'y a pas de
+  vraie donnée, et le PDF le signale en rouge.
+- **Carburant estimé** pour les moteurs essence seulement : débit d'air (MAF) ÷ 14,7 ÷ 745 g/l,
+  corrigé par STFT + LTFT, injection coupée (0) en décélération pied levé. Diesel, électrique ou voiture
+  sans MAF : « (1) non disponible ». Une valeur sans assez de données est marquée « (2) ».
+- **Logos des constructeurs.** `obd-frontend/public/logos/logo_<marque>.png` (copiés dans
+  `obd-backend/public/logos` à la construction). La marque décodée est mise en minuscules, sans accents,
+  mots séparés par « _ » (« Mercedes-Benz » → `mercedes_benz`, « Citroën » → `citroen`) ; même règle dans
+  `obd-frontend/src/lib/brandLogo.js` (site) et `obd-backend/brand_logos.js` (PDF). Le logo s'affiche
+  sur le décodeur VIN (« Marque identifiée par le VIN »), la barre du haut, la page Rapports et le PDF.
+  Pour une nouvelle marque, ajouter son PNG et son nom dans la liste de `brandLogo.js`.
 
 ---
 

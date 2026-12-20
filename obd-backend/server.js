@@ -22,6 +22,9 @@ const dtcClear = require('./dtc_clear');
 const driveProfile = require('./drive_profile');
 const moduleTables = require('./module_tables');
 const pedals = require('./pedals');
+const tripStats = require('./trip_stats');
+const { renderReportPdf } = require('./report_pdf');
+const brandLogos = require('./brand_logos');
 
 const PORT = process.env.PORT || 3001;
 const app = express();
@@ -848,6 +851,7 @@ function recordClearResult(frame) {
 }
 
 let lastDriveSave = 0;
+let lastTripSave = 0;
 
 function processIncomingFrame(rawBody, source = 'esp32') {
   // Un vrai boîtier (ESP32, pont) parle : le simulateur s'arrête pour ne pas mélanger les données
@@ -867,6 +871,17 @@ function processIncomingFrame(rawBody, source = 'esp32') {
   if (frameBelongsToTest(frame)) {
     testLastFrame = frame;
     testFrameCount += 1;
+    // Statistiques de parcours du test (rapport expert PDF) ; simulateur dans un accumulateur à part
+    // (une erreur ici ne doit jamais bloquer la réception de la trame)
+    try {
+      const brake = frame.pedals ? pedals.pressedOf(frame.pedals).brake : null;
+      if (tripStats.onFrame(store, frame, store.currentTest, { brake }) && Date.now() - lastTripSave > 30000) {
+        lastTripSave = Date.now();
+        saveStore(store);
+      }
+    } catch (e) {
+      console.error('[TRIP] Statistiques de parcours :', e.message);
+    }
   }
   lastIngestTimestamp = Date.now();
   if (source !== 'simulator') lastBoxTimestamp = lastIngestTimestamp;
@@ -1149,7 +1164,7 @@ app.get('/api/info', (req, res) => {
       brands: 'GET /api/vehicles/brands | GET /api/vehicles/brands/:id',
       vin: 'GET /api/vin/:vin',
       dtc: 'GET /api/dtc/:code',
-      reports: 'GET /api/reports/fleet | GET /api/reports/vehicle',
+      reports: 'GET /api/reports/fleet | GET /api/reports/vehicle | GET/POST /api/reports/vehicle/pdf',
       ws: 'WS /ws'
     }
   });
@@ -2267,13 +2282,15 @@ app.get('/api/reports/fleet', (req, res) => {
   res.json({ success: true, total: vehiclesMap.size, data: Array.from(vehiclesMap.values()) });
 });
 
-app.get('/api/reports/vehicle', async (req, res) => {
-  const vinParam = String(req.query.vin || '').toUpperCase().replace(/[^A-HJ-NPR-Z0-9]/g, '');
-  const makeParam = String(req.query.make || '').trim();
-  const modelParam = String(req.query.model || '').trim();
-  const yearParam = String(req.query.year || '').trim();
-  const engineParam = String(req.query.engine || '').trim();
-  const fuelParam = String(req.query.fuel || '').trim();
+// Rapport d'une voiture (page Rapports et PDF) : q = vin, make, model, year, engine, fuel,
+// trip ('all' ou id d'un parcours de trip_stats.js)
+async function buildVehicleReport(q = {}) {
+  const vinParam = String(q.vin || '').toUpperCase().replace(/[^A-HJ-NPR-Z0-9]/g, '');
+  const makeParam = String(q.make || '').trim();
+  const modelParam = String(q.model || '').trim();
+  const yearParam = String(q.year || '').trim();
+  const engineParam = String(q.engine || '').trim();
+  const fuelParam = String(q.fuel || '').trim();
 
   const useActiveFallback = !vinParam && !makeParam;
   const targetVin = vinParam || (useActiveFallback ? String(store.activeVehicle.vin || '').toUpperCase().trim() : '');
@@ -2285,7 +2302,9 @@ app.get('/api/reports/vehicle', async (req, res) => {
   const baseMake = makeParam || vinDecoded?.vehicle?.make || (useActiveFallback ? store.activeVehicle.make : '') || 'Véhicule';
   const baseModel = modelParam || vinDecoded?.vehicle?.model || (useActiveFallback ? store.activeVehicle.model : '') || '';
   const baseYear = yearParam || vinDecoded?.vehicle?.year || (useActiveFallback ? store.activeVehicle.year : '') || '';
-  const baseEngine = engineParam || vinDecoded?.vehicle?.engineDesc || (useActiveFallback ? store.activeVehicle.engine : '') || '';
+  const decodedEngine = vinDecoded?.vehicle?.engineDesc && vinDecoded.vehicle.engineDesc !== vinDecoded?.obdProfile?.protocols
+    ? vinDecoded.vehicle.engineDesc : '';
+  const baseEngine = engineParam || decodedEngine || (useActiveFallback ? store.activeVehicle.engine : '') || '';
   const baseFuel = fuelParam || vinDecoded?.vehicle?.fuelType || (useActiveFallback ? store.activeVehicle.fuel : '') || '';
 
   const targetMakeLc = baseMake.toLowerCase();
@@ -2387,11 +2406,70 @@ app.get('/api/reports/vehicle', async (req, res) => {
     moduleCatalog: moduleTables.tableFor({ vin: targetVin, make: baseMake, model: baseModel }, store).modules,
     sessions: sessions.slice(0, 25),
     sessionsTotal: sessions.length,
-    maintenancePlan: vinDecoded?.maintenancePlan || buildMaintenancePlan({ fuelType: baseFuel, year: baseYear })
+    maintenancePlan: vinDecoded?.maintenancePlan || buildMaintenancePlan({ fuelType: baseFuel, year: baseYear }),
+    // Boîte connue seulement pour la voiture active (onglet Véhicule)
+    gearbox: activeMatches && validGearbox(store.activeVehicle.gearbox)
+      ? { type: validGearbox(store.activeVehicle.gearbox), gears: validGears(store.activeVehicle.gears) }
+      : null,
+    logoKey: brandLogos.logoKey(baseMake),
+    driving: drivingFor(targetVin, targetMakeLc, targetModelLc, q.trip)
   };
+  return report;
+}
 
+// Parcours enregistrés de cette voiture (trip_stats.js) : vrais d'abord ; le simulateur
+// seulement s'il n'y a rien d'autre, et alors signalé dans le rapport
+function drivingFor(targetVin, targetMakeLc, targetModelLc, tripParam) {
+  const all = (store.tripStats || []).filter(t => matchesVehicle(t, targetVin, targetMakeLc, targetModelLc));
+  const real = all.filter(t => !t.simulated && t.sec?.data > 0);
+  const pool = real.length ? real : all.filter(t => t.sec?.data > 0);
+  const wanted = String(tripParam || 'all');
+  const chosen = wanted !== 'all' ? pool.filter(t => t.id === wanted) : pool;
+  const merged = tripStats.merge(chosen.length ? chosen : pool);
+  return {
+    selected: chosen.length && wanted !== 'all' ? wanted : 'all',
+    simulated: Boolean(merged?.simulated),
+    trips: tripStats.tripList(pool),
+    summary: tripStats.summarize(merged)
+  };
+}
+
+app.get('/api/reports/vehicle', async (req, res) => {
+  const report = await buildVehicleReport(req.query);
+  // Les tableaux croisés ne servent qu'au PDF : la page n'a besoin que des indicateurs
+  if (report.driving?.summary) report.driving.summary = { ...report.driving.summary, grids: undefined, events: undefined };
   res.json({ success: true, data: report });
 });
+
+// Rapport expert en PDF. GET (lien direct) ou POST (client, immatriculation et observations
+// gardés dans le navigateur, envoyés dans le corps).
+async function sendReportPdf(req, res) {
+  const q = { ...req.query, ...(req.body && typeof req.body === 'object' ? req.body : {}) };
+  try {
+    const report = await buildVehicleReport(q);
+    const client = q.client && typeof q.client === 'object'
+      ? { name: String(q.client.name || '').slice(0, 120), plate: String(q.client.plate || '').slice(0, 30) }
+      : { name: String(q.clientName || '').slice(0, 120), plate: String(q.plate || '').slice(0, 30) };
+    const pdf = await renderReportPdf(report, {
+      client,
+      notes: String(q.notes || '').slice(0, 4000),
+      tz: String(q.tz || '').slice(0, 60),
+      host: req.get('host') || ''
+    });
+    const v = report.vehicle;
+    const name = `Rapport_${[v.make, v.model, v.vin].filter(Boolean).join('_')}_${report.generatedAt.slice(0, 10)}`
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 120);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `${q.download === '1' || q.download === true ? 'attachment' : 'inline'}; filename="${name}.pdf"`);
+    res.setHeader('Content-Length', pdf.length);
+    res.end(pdf);
+  } catch (e) {
+    console.error('[PDF] Erreur :', e);
+    res.status(500).json({ success: false, error: `Rapport PDF impossible : ${e.message}` });
+  }
+}
+app.get('/api/reports/vehicle/pdf', sendReportPdf);
+app.post('/api/reports/vehicle/pdf', sendReportPdf);
 
 app.get('/api/dtc/:code', (req, res) => {
   const make = req.query.make || store.activeVehicle.make;

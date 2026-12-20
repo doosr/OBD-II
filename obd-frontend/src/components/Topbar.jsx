@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { FileText, RefreshCw, Zap } from 'lucide-react';
+import BrandLogo from './BrandLogo';
 
 // Au-delà de ce délai sans nouvelle trame, la source est considérée hors ligne
 const STALE_MS = 20000;
@@ -46,7 +47,7 @@ export default function Topbar({
       </div>
       <div className="topbar-sep" />
       <div className="topbar-status">
-        <span>🚗</span>
+        <BrandLogo make={vehicle?.make} size={26} className="small" fallback={<span>🚗</span>} />
         <span>{vehicleLabel}</span>
       </div>
       <div className="topbar-right">

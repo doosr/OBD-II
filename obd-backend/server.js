@@ -11,7 +11,7 @@ const morgan = require('morgan');
 const rateLimit = require('express-rate-limit');
 const { WebSocketServer } = require('ws');
 
-const { loadStore, saveStore } = require('./storage');
+const { loadStore, saveStore, loadRemote, flushAll, remoteStatus } = require('./storage');
 const catalog = require('./catalog_service');
 const supabaseService = require('./supabase_service');
 const warshaSim = require('./warsha_simulator');
@@ -34,8 +34,12 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
 const store = loadStore();
-fillGearbox(store.activeVehicle);   // store sans type de boîte : déduit du moteur (« 7DCT »…)
-if (!store.currentTest) store.currentTest = newTestFor(store.activeVehicle);   // test (voiture diagnostiquée) en cours
+// Aussi après la lecture de la copie Supabase (storage.loadRemote), qui remplace le contenu du store
+function initStore() {
+  fillGearbox(store.activeVehicle);   // store sans type de boîte : déduit du moteur (« 7DCT »…)
+  if (!store.currentTest) store.currentTest = newTestFor(store.activeVehicle);   // test (voiture diagnostiquée) en cours
+}
+initStore();
 
 // Analyse IA du diagnostic (Groq) : lancée quand le boîtier a fini son diagnostic complet
 ai.init({
@@ -1312,7 +1316,12 @@ app.delete('/api/obd/diagnostics/:id', requireAdmin, (req, res) => {
 // ─── Endpoints Supabase Cloud ──────────────────────────────────────────────────
 app.get('/api/supabase/status', async (req, res) => {
   const status = await supabaseService.checkStatus();
-  res.json({ success: true, supabase: status });
+  res.json({ success: true, supabase: status, store: remoteStatus() });
+});
+
+// Copie permanente des données du site (storage.js) : jamais le secret, seulement l'état
+app.get('/api/storage/status', (req, res) => {
+  res.json({ success: true, data: remoteStatus() });
 });
 
 app.get('/api/supabase/diagnostics', async (req, res) => {
@@ -2533,7 +2542,36 @@ app.get('*', (req, res) => {
 });
 
 // ─── Démarrage Serveur ─────────────────────────────────────────────────────────
+// ─── Démarrage Serveur ─────────────────────────────────────────────────────────
 if (require.main === module) {
+  // Copie Supabase lue avant d'ouvrir le port (10 s au plus) ; si elle arrive plus tard, elle remplace
+  // les données du démarrage (le disque de Render est effacé à chaque redémarrage ou mise en veille)
+  let listening = false;
+  loadRemote(store, (found) => {
+    if (!found) return;
+    initStore();
+    if (listening) {
+      console.log('[STORAGE] Copie Supabase arrivée après le démarrage : données du site remplacées.');
+      broadcastWs({ type: 'vehicle_updated', vehicle: vehicleView() });
+    }
+  }).finally(() => { listening = true; startServer(); });
+
+  // Render envoie SIGTERM avant une mise en ligne, un redémarrage ou la mise en veille :
+  // dernière copie du store (fichier et Supabase) avant de quitter
+  let stopping = false;
+  const stop = (sig) => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`[STORAGE] ${sig} : dernière copie des données…`);
+    Promise.race([flushAll(store), new Promise((r) => setTimeout(r, 15000))])
+      .catch(() => {})
+      .finally(() => process.exit(0));
+  };
+  process.on('SIGTERM', () => stop('SIGTERM'));
+  process.on('SIGINT', () => stop('SIGINT'));
+}
+
+function startServer() {
   server.listen(PORT, () => {
     console.log(`\n🚗  Inovaria OBD II Backend & WebSocket Hub démarré`);
     console.log(`🌐  Frontend Studio : http://localhost:${PORT}`);

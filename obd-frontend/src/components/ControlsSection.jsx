@@ -11,6 +11,7 @@ export default function ControlsSection({ liveData, simState, bridgeState, stats
   const [scenario, setScenario] = useState(simState?.scenario || 'normal');
   const [espUrl, setEspUrl] = useState(bridgeState?.espUrl || 'http://192.168.4.1');
   const [supaStatus, setSupaStatus] = useState(null);
+  const [storeStatus, setStoreStatus] = useState(null);
 
   useEffect(() => {
     if (simState?.scenario) setScenario(simState.scenario);
@@ -22,8 +23,13 @@ export default function ControlsSection({ liveData, simState, bridgeState, stats
 
   useEffect(() => {
     apiFetch('/api/supabase/status')
-      .then((res) => setSupaStatus(res.supabase))
+      .then((res) => { setSupaStatus(res.supabase); setStoreStatus(res.store || null); })
       .catch(() => {});
+    // copie des données du site : l'heure de la dernière copie change toutes les 20 s au plus
+    const t = setInterval(() => {
+      apiFetch('/api/storage/status').then((res) => setStoreStatus(res.data)).catch(() => {});
+    }, 30000);
+    return () => clearInterval(t);
   }, []);
 
   async function toggleSimulator(enabled) {
@@ -212,6 +218,7 @@ export default function ControlsSection({ liveData, simState, bridgeState, stats
               {supaStatus ? (supaStatus.connected ? '✓ Connecté' : 'Local seul') : '…'}
             </div>
           </div>
+          <StoreStatCard s={storeStatus} />
         </div>
       </div>
       <WarshaSimCard notify={notify} />
@@ -225,6 +232,31 @@ export default function ControlsSection({ liveData, simState, bridgeState, stats
           onSendCommand('CLEAR_DTC');
         }}
       />
+    </div>
+  );
+}
+
+// Données du site (voiture active, historique, rapports appris, parcours…) : copie permanente dans
+// Supabase (storage.js côté serveur), sinon perdues à chaque redémarrage ou mise en veille de Render
+function StoreStatCard({ s }) {
+  const time = (iso) => (iso ? new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
+  let value = '…', color = 'var(--text3)', sub = '';
+  if (s && !s.enabled) {
+    value = '⚠ Non gardées'; color = 'var(--orange)';
+    sub = 'Perdues à chaque redémarrage ou mise en veille du serveur. Voir supabase_store.sql.';
+  } else if (s && !s.loaded) {
+    value = '⚠ Supabase injoignable'; color = 'var(--orange)';
+    sub = `${s.lastError || 'Lecture en cours'} — rien n'est écrit avant la lecture.`;
+  } else if (s) {
+    const last = s.lastSaveAt || s.remoteUpdatedAt;
+    value = s.lastError ? '⚠ Copie en échec' : '✓ Gardées'; color = s.lastError ? 'var(--orange)' : 'var(--green)';
+    sub = s.lastError ? s.lastError : last ? `Supabase, copie du ${time(last)}` : 'Supabase, première copie en cours';
+  }
+  return (
+    <div className="stat-card" title={s?.host ? `Projet Supabase ${s.host}` : undefined}>
+      <div className="stat-label">Données du site</div>
+      <div className="stat-value" style={{ fontSize: '1.05rem', color }}>{value}</div>
+      {sub && <div className="stat-sub">{sub}</div>}
     </div>
   );
 }

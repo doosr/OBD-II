@@ -1,36 +1,8 @@
 #include "elm327.h"
 #include "config.h"
-#include <Preferences.h>
-#include "esp_bt.h"
-
-// ─── Contrôleur Bluetooth en mode classique seul ─────────────
-// Le cœur Arduino démarre le contrôleur en mode double (classique + BLE) et garde
-// la mémoire du BLE, inutile pour un dongle ELM327. Comme l'exemple ESP-IDF
-// "bt_spp", on rend cette mémoire au tas avant le premier démarrage : il en reste
-// alors assez pour l'envoi HTTPS vers Render. BluetoothSerial::begin() trouve
-// ensuite le contrôleur déjà actif et l'utilise tel quel.
-static bool s_bleMemReleased = false;
-
-static bool startClassicBtController() {
-  if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_ENABLED) return true;
-  if (!s_bleMemReleased) {
-    esp_bt_controller_mem_release(ESP_BT_MODE_BLE);   // une seule fois, avant le 1er init
-    s_bleMemReleased = true;
-  }
-  if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_IDLE) {
-    esp_bt_controller_config_t cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
-    cfg.mode = ESP_BT_MODE_CLASSIC_BT;
-    if (esp_bt_controller_init(&cfg) != ESP_OK) return false;
-    while (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_IDLE) {}
-  }
-  if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_INITED) {
-    if (esp_bt_controller_enable(ESP_BT_MODE_CLASSIC_BT) != ESP_OK) return false;
-  }
-  return esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_ENABLED;
-}
 
 // ═══════════════════════════════════════════════════════════════
-//  elm327.cpp — Driver Hybride Bluetooth (Dongle) & UART (SparkFun)
+//  elm327.cpp — Driver ELM327 / STN1110 par câble (carte SparkFun OBD-II UART)
 // ═══════════════════════════════════════════════════════════════
 
 ELM327::ELM327(HardwareSerial& serial) : _uart(serial) {
@@ -330,10 +302,9 @@ bool ELM327::tryConnectProtocol() {
 
   _configChip();
 
-  // Le dernier protocole qui a fonctionné (mémorisé) est essayé en premier
-  Preferences p;
-  p.begin("obd", false);
-  const int preferred = p.getChar("proto_i", -1);
+  // Le dernier protocole qui a fonctionné depuis le démarrage est essayé en premier
+  // (gardé en RAM seulement : rien n'est enregistré dans l'ESP32)
+  const int preferred = _preferredProto;
   int order[OBD_PROTO_COUNT];
   int n = 0;
   if (preferred >= 0 && preferred < OBD_PROTO_COUNT) order[n++] = preferred;
@@ -346,7 +317,7 @@ bool ELM327::tryConnectProtocol() {
                        strncmp(OBD_PROTOCOLS[i], "ATSP5", 5) == 0;
     if (_tryProtocol(OBD_PROTOCOLS[i], OBD_PROTO_NAMES[i])) {
       _status.ready = true;
-      if (i != preferred && strcmp(OBD_PROTOCOLS[i], "ATSP0") != 0) p.putChar("proto_i", (int8_t)i);
+      if (strcmp(OBD_PROTOCOLS[i], "ATSP0") != 0) _preferredProto = i;
       break;
     }
     if (kline) {
@@ -354,12 +325,11 @@ bool ELM327::tryConnectProtocol() {
       if (_lastProtoResponse.indexOf("BUS BUSY") >= 0) klineBusy++;
     }
   }
-  p.end();
 
   if (!_status.ready) {
     // Toutes les tentatives K-Line trouvent la ligne occupée : un autre appareil parle déjà
     if (klineTried > 0 && klineBusy == klineTried) {
-      _status.hint = "Ligne K occupée (BUS BUSY) : débranchez l'autre adaptateur OBD (dongle Bluetooth, téléphone connecté) "
+      _status.hint = "Ligne K occupée (BUS BUSY) : débranchez l'autre adaptateur OBD (dongle, valise de diagnostic) "
                      "ou vérifiez le câble OBD-DB9 (ligne K = broche 7 de la prise OBD)";
     } else {
       _status.hint = "La voiture ne répond sur aucun protocole : contact mis ? prise OBD bien branchée ?";
@@ -380,7 +350,6 @@ bool ELM327::tryConnectProtocol() {
 // ─── Init UART (Carte SparkFun) ──────────────────────────────
 bool ELM327::beginUART() {
   _status.ready = false;
-  _status.connType = OBD_CONN_UART;
   _status.deviceInfo = "SparkFun UART (pins 16/17)";
   _stream = &_uart;
 
@@ -416,204 +385,8 @@ bool ELM327::beginUART() {
   return tryConnectProtocol();
 }
 
-// ─── Init Bluetooth Direct par Adresse MAC (Dongle ELM327) ────
-bool ELM327::beginBluetooth(const uint8_t mac[6], const char* pin) {
-  _status.ready = false;
-  _status.connType = OBD_CONN_BT;
-  _status.deviceInfo = "Bluetooth: 01:23:45:67:89:BA";
-  _status.baud = 0;
-
-  Serial.println("\n[ELM-BT] ═══ INIT ELM327 BLUETOOTH MASTER ═══");
-  Serial.printf("[ELM-BT] Connexion directe par adresse MAC : %02X:%02X:%02X:%02X:%02X:%02X (PIN: %s)...\n",
-    mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], pin);
-
-  if (!_btStarted) {
-    // Libère la mémoire BLE (inutile) avant de mesurer la RAM disponible
-    if (!s_bleMemReleased && esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_IDLE) {
-      esp_bt_controller_mem_release(ESP_BT_MODE_BLE);
-      s_bleMemReleased = true;
-    }
-    // Pas assez de RAM : le démarrage du Bluetooth planterait l'ESP32 (bta_sys_init)
-    const uint32_t freeHeap = ESP.getFreeHeap();
-    Serial.printf("[ELM-BT] RAM libre avant démarrage : %u o (bloc max %u o)\n",
-                  (unsigned)freeHeap, (unsigned)ESP.getMaxAllocHeap());
-    if (freeHeap < BT_MIN_FREE_HEAP) {
-      _btError = "Mémoire insuffisante pour démarrer le Bluetooth";
-      Serial.println("[ELM-BT] ✗ " + _btError);
-      return false;
-    }
-    // Marqueur en mémoire permanente : si l'ESP32 plante pendant le démarrage,
-    // main.cpp repasse en mode câble au redémarrage (évite une boucle de plantages)
-    Preferences guard;
-    guard.begin("obd", false);
-    guard.putBool("bt_try", true);
-    _bt.setPin(pin);
-    const bool started = startClassicBtController() && _bt.begin(BT_CLIENT_NAME, true);   // true = Master mode
-    guard.putBool("bt_try", false);
-    guard.end();
-    if (!started) {
-      _btError = "Échec du démarrage de la pile Bluetooth";
-      Serial.println("[ELM-BT] ✗ " + _btError);
-      return false;
-    }
-    _btError = "";
-    _btStarted = true;
-    Serial.printf("[ELM-BT] RAM libre Bluetooth actif : %u o (bloc max %u o)\n",
-                  (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
-    Serial.println("[ELM-BT] ✓ Pile Bluetooth ESP32 Master active");
-  }
-
-  _stream = &_bt;
-
-  // Si déjà connecté, on teste
-  bool connected = _bt.connected(100);
-  if (!connected) {
-    // 1. Adresse connue : config.h (si ce n'est pas l'exemple) ou trouvée lors d'une recherche précédente
-    static const uint8_t kPlaceholderMac[6] = {0x01, 0x23, 0x45, 0x67, 0x89, 0xBA};
-    static bool usePinAlt = false;   // alterne 1234 / 0000 d'un essai à l'autre
-    uint8_t target[6];
-    bool haveTarget = false;
-    if (memcmp(mac, kPlaceholderMac, 6) != 0) {
-      memcpy(target, mac, 6);
-      haveTarget = true;
-    } else {
-      Preferences p;
-      p.begin("obd", true);
-      haveTarget = p.getBytes("bt_mac", target, 6) == 6;
-      p.end();
-    }
-    if (haveTarget) {
-      _bt.setPin(usePinAlt ? BT_PIN_ALT : pin);
-      Serial.printf("[ELM-BT] ➔ Connexion à %02X:%02X:%02X:%02X:%02X:%02X (PIN %s)…\n",
-                    target[0], target[1], target[2], target[3], target[4], target[5],
-                    usePinAlt ? BT_PIN_ALT : pin);
-      connected = _bt.connect(target);
-      if (!connected) usePinAlt = !usePinAlt;
-    }
-
-    // 2. Recherche courte des dongles OBD à portée (au lieu de 30 s de recherche par nom)
-    if (!connected) {
-      Serial.printf("[ELM-BT] ➔ Recherche des dongles OBD (%d s)…\n", BT_SCAN_MS / 1000);
-      BTScanResults* res = _bt.discover(BT_SCAN_MS);
-      BTAdvertisedDevice* best = nullptr;
-      static const char* const kNames[] = {"OBD", "ELM", "V-LINK", "VLINK", "VGATE", "ICAR", "KONNWEI", "VIECAR"};
-      for (int i = 0; res && i < res->getCount(); i++) {
-        BTAdvertisedDevice* d = res->getDevice(i);
-        if (!d || !d->haveName()) continue;
-        String name = String(d->getName().c_str());
-        name.toUpperCase();
-        bool looksObd = false;
-        for (auto k : kNames) if (name.indexOf(k) >= 0) { looksObd = true; break; }
-        Serial.printf("[ELM-BT]    %s  %s  %d dBm%s\n", d->getAddress().toString().c_str(),
-                      d->getName().c_str(), d->getRSSI(), looksObd ? "  ← dongle OBD" : "");
-        if (looksObd && (!best || d->getRSSI() > best->getRSSI())) best = d;
-      }
-      if (best) {
-        uint8_t found[6];
-        memcpy(found, *best->getAddress().getNative(), 6);
-        _bt.discoverClear();
-        _bt.setPin(pin);
-        connected = _bt.connect(found);
-        if (!connected) {
-          _bt.setPin(BT_PIN_ALT);
-          connected = _bt.connect(found);
-        }
-        if (connected) {
-          Preferences p;
-          p.begin("obd", false);
-          p.putBytes("bt_mac", found, 6);   // prochaine fois : connexion directe
-          p.end();
-          memcpy(target, found, 6);
-        }
-      } else {
-        _bt.discoverClear();
-        Serial.println("[ELM-BT] Aucun dongle OBD trouvé (contact mis ? Bluetooth du téléphone éteint ?)");
-      }
-    }
-  }
-
-  if (!connected) {
-    Serial.println("[ELM-BT] ✗ Échec de connexion Bluetooth à l'ELM327.");
-    // On coupe la pile Bluetooth entre deux essais : la radio et la RAM reviennent au Wi-Fi,
-    // la page locale répond et les commandes du site (ex. retour au câble) arrivent.
-    _stopBluetooth();
-    return false;
-  }
-
-  Serial.println("[ELM-BT] ✓ Connecté avec succès à l'ELM327 !");
-  _status.deviceInfo = "BT: 01:23:45:67:89:BA (Connecté)";
-
-  // Vider les caractères parasites reçus à la connexion
-  delay(600);
-  _flush();
-
-  // Test ATZ
-  String r = send("ATZ", 2500);
-  Serial.printf("[ELM-BT] ATZ -> '%s'\n", r.c_str());
-  if (r.indexOf("ELM") >= 0) {
-    int v = r.indexOf("ELM");
-    int len = (int)r.length() - v;
-    if (len > 16) len = 16;
-    _status.elmVersion = r.substring(v, v + len);
-    _status.elmVersion.trim();
-  } else {
-    _status.elmVersion = "ELM327 BT v1.5";
-  }
-
-  _configChip();
-
-  float v = readVoltage();
-  Serial.printf("[ELM-BT] Tension batterie OBD (ATRV) : %.1f V\n", v);
-
-  return tryConnectProtocol();
-}
-
-// ─── Modes de connexion ──────────────────────────────────────
-const char* ELM327::modeKey(int mode) {
-  return mode == OBD_MODE_UART ? "uart" : mode == OBD_MODE_BT ? "bt" : "auto";
-}
-
-int ELM327::modeFromKey(const String& k) {
-  if (k == "uart" || k == "cable") return OBD_MODE_UART;
-  if (k == "bt" || k == "bluetooth") return OBD_MODE_BT;
-  if (k == "auto") return OBD_MODE_AUTO;
-  return -1;
-}
-
-// ─── Initialisation selon le mode choisi ─────────────────────
-bool ELM327::begin(int mode) {
-  _mode = mode;
-  Serial.printf("\n[ELM] Mode de connexion : %s\n", modeKey(mode));
-  if (mode == OBD_MODE_UART) return beginUART();
-  if (mode == OBD_MODE_AUTO) _autoBtTried = true;
-  bool ok = beginBluetooth();
-  if (!ok && mode == OBD_MODE_AUTO) {
-    Serial.println("\n[ELM] ⚡ BT indisponible → essai par câble (UART)...");
-    return beginUART();
-  }
-  return ok;
-}
-
-// ─── Arrêt complet de la pile Bluetooth ──────────────────────
-// Bluetooth classique + Wi-Fi + HTTPS ne tiennent pas ensemble en RAM sur ESP32 :
-// quand le Bluetooth ne sert pas, on l'arrête pour libérer ~40 Ko.
-void ELM327::_stopBluetooth() {
-  if (!_btStarted) return;
-  _bt.disconnect();
-  _bt.end();
-  _btStarted = false;
-  if (_stream == &_bt) _stream = &_uart;
-  Serial.printf("[ELM-BT] Pile Bluetooth arrêtée (RAM libre %u o, bloc max %u o)\n",
-                (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
-}
-
 // ─── Couper la liaison actuelle ──────────────────────────────
 void ELM327::disconnect() {
-  if (_status.connType == OBD_CONN_BT && _btStarted && _bt.connected(50)) {
-    _bt.disconnect();
-    Serial.println("[ELM-BT] Déconnecté");
-  }
-  if (_mode != OBD_MODE_BT) _stopBluetooth();
   _status.ready = false;
   _status.protocol = "—";
   _status.protoNum = 0;
@@ -623,26 +396,12 @@ void ELM327::disconnect() {
 
 // ─── Reconnexion automatique ─────────────────────────────────
 bool ELM327::retryConnection() {
-  // En mode auto, si le câble a déjà répondu, on reste sur le câble
-  // Mode auto : le Bluetooth n'est essayé qu'une fois, ensuite on cherche sur le câble
-  const bool useUart = (_mode == OBD_MODE_UART) || (_mode == OBD_MODE_AUTO && _autoBtTried);
-  if (!useUart) {
-    if (!_btStarted || !_bt.connected(100)) {
-      return (_mode == OBD_MODE_AUTO) ? begin(OBD_MODE_AUTO) : beginBluetooth();
-    }
-    float v = readVoltage();
-    Serial.printf("[ELM-BT] Tension = %.1f V — Connexion au protocole...\n", v);
-    return tryConnectProtocol();
-  } else {
-    if (_status.baud == 0) return beginUART();
-    _stream = &_uart;                 // après un passage par le Bluetooth
-    _status.connType = OBD_CONN_UART;
-    float v = readVoltage();
-    if (v < 7.0f) {
-      Serial.printf("[ELM-UART] ⚠ Tension OBD = %.1f V (contact coupé)\n", v);
-      return false;
-    }
-    Serial.printf("[ELM-UART] ✓ Tension OBD = %.1f V — Contact détecté ! Connexion...\n", v);
-    return tryConnectProtocol();
+  if (_status.baud == 0) return beginUART();
+  float v = readVoltage();
+  if (v < 7.0f) {
+    Serial.printf("[ELM-UART] ⚠ Tension OBD = %.1f V (contact coupé)\n", v);
+    return false;
   }
+  Serial.printf("[ELM-UART] ✓ Tension OBD = %.1f V — Contact détecté ! Connexion...\n", v);
+  return tryConnectProtocol();
 }

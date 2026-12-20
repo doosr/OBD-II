@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { apiFetch, getAdminToken, setAdminToken } from '../api';
 import ClearDtcDialog from './ClearDtcDialog';
-import ConnectionModeCard from './ConnectionModeCard';
+import ConnectionStatusCard from './ConnectionStatusCard';
 import WarshaSimCard from './WarshaSimCard';
 
 export default function ControlsSection({ liveData, simState, bridgeState, stats, dtcCount, onSendCommand, notify }) {
@@ -59,7 +59,7 @@ export default function ControlsSection({ liveData, simState, bridgeState, stats
 
   return (
     <div>
-      <ConnectionModeCard liveData={liveData} notify={notify} />
+      <ConnectionStatusCard liveData={liveData} />
 
       <div className="card">
         <div className="card-header">

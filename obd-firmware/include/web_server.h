@@ -4,18 +4,16 @@
 #include <WebSocketsServer.h>
 #include <functional>
 #include "obd_data.h"
-#include "history.h"
 
 // ═══════════════════════════════════════════════════════════════
-//  web_server.h — Serveur HTTP ESP32
-//  Routes : /, /setup, /data, /history, /history_data, /mfr_codes,
-//           /set_vehicle*, /cleardtc*, /clear_history*, /reboot*, /set_mode*
+//  web_server.h — Serveur HTTP ESP32 (valeurs en direct, rien n'est enregistré)
+//  Routes : /, /setup, /data, /mfr_codes, /set_vehicle*, /cleardtc*, /reboot*
 //  * = mot de passe atelier (WEB_ADMIN_USER / WEB_ADMIN_PASSWORD, secrets.h)
 // ═══════════════════════════════════════════════════════════════
 
 class OBDWebServer {
 public:
-  OBDWebServer(OBDState& state, DiagHistory& history);
+  explicit OBDWebServer(OBDState& state);
 
   void begin();
   void handle();
@@ -28,33 +26,23 @@ public:
   // Effacement réel des DTC (mode 04) fourni par main.cpp : renvoie true si le calculateur accepte
   void setClearHandler(std::function<bool(String&)> fn) { _clearHandler = fn; }
 
-  // Changement de mode de connexion (0 câble, 1 Bluetooth, 2 auto) fourni par main.cpp
-  void setModeHandler(std::function<void(int)> fn) { _modeHandler = fn; }
-
 private:
   WebServer         _server;
   WebSocketsServer  _ws;
   OBDState&         _state;
-  DiagHistory&      _history;
   std::function<bool(String&)> _clearHandler;
-  std::function<void(int)>     _modeHandler;
 
   void _handleRoot();
   void _handleSetupPage();
-  void _handleHistoryPage();
   void _handleData();
-  void _handleHistoryData();
   void _handleMfrCodes();
   void _handleSetVehicle();
   void _handleClearDTC();
-  void _handleClearHistory();
   void _handleReboot();
-  void _handleSetMode();
   bool _requireAdmin();
 
   String _buildJson();
   String _buildDtcArray();
-  String _buildDtcArrayFrom(const String& dtcJson, const String& make);
   String _buildTimestamp();
   void   _sendCorsHeaders();
 };

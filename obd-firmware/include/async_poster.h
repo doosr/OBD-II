@@ -25,7 +25,7 @@ public:
   // Remplace le corps en attente par celui-ci et réveille la tâche
   void submit(String body);
 
-  // Ferme la connexion TLS (~40 Ko de RAM), ex. avant de démarrer le Bluetooth.
+  // Ferme la connexion TLS (~40 Ko de RAM) quand on a besoin de cette mémoire.
   // Attend au plus waitMs que la tâche ait fini son envoi en cours.
   void release(uint32_t waitMs = 4000);
 

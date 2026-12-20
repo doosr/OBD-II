@@ -2,13 +2,11 @@
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <HardwareSerial.h>
-#include <Preferences.h>
 #include <sys/time.h>
 #include <time.h>
 
 #include "config.h"
 #include "obd_data.h"
-#include "history.h"
 #include "elm327.h"
 #include "obd_reader.h"
 #include "dtc_scanner.h"
@@ -22,12 +20,14 @@
 // ═══════════════════════════════════════════════════════════════
 //  main.cpp — ESP32 + SparkFun OBD-II UART (STN1110) / ELM327
 //
-//  1. Connexion à la voiture (UART SparkFun ou dongle Bluetooth)
+//  1. Connexion à la voiture (câble : carte SparkFun OBD-II UART)
 //  2. Lecture des défauts sur tous les calculateurs (OBD + UDS)
 //  3. Moteur tournant : groupe rapide lu et envoyé à Warsha chaque seconde,
 //     groupe lent relu toutes les 10 s, défauts toutes les 60 s
 //  4. Envoi : page web locale, WebSocket :81, backend Node (application web),
 //     Warsha (Supabase). Backend et Warsha ont chacun leur tâche réseau.
+//     Rien n'est gardé dans l'ESP32 (ni historique, ni mémoire permanente) :
+//     les données vont au serveur, qui renvoie les réglages (SET_VEHICLE).
 //
 //  États :
 //    obdReady = false               → recherche de la voiture (contact coupé)
@@ -41,7 +41,6 @@
 HardwareSerial obdSerial(OBD_UART_NUM);
 ELM327         elm(obdSerial);
 OBDState       state;
-DiagHistory    history;
 CloudPush      cloud;      // Warsha : rpc/push_obd_data (tâche réseau, cœur 0)
 #if ENABLE_BACKEND_PUSH
 BackendPush    backend;    // backend Node (tâche réseau, cœur 0)
@@ -49,7 +48,7 @@ BackendPush    backend;    // backend Node (tâche réseau, cœur 0)
 OBDReader      reader(elm);
 EcoDrive       eco;        // conseil de passage de rapport (éco-conduite)
 DtcScanner     scanner(elm);
-OBDWebServer   webServer(state, history);
+OBDWebServer   webServer(state);
 
 unsigned long lastFast      = 0;      // début de la dernière lecture rapide
 unsigned long lastSlowSweep = 0;      // début du dernier tour du groupe lent
@@ -67,15 +66,6 @@ bool          bodyLogged    = false;  // premier corps du trajet affiché sur le
 bool          ntpStarted    = false;
 bool          dtcChanged    = false;  // force un envoi immédiat au backend
 bool          mode06OnStart = false;  // branché contact mis : mode 06 relu au premier démarrage
-Preferences   prefs;                  // mémoire permanente (mode de connexion choisi)
-int           pendingMode   = -1;     // changement de mode demandé par le site
-
-static String uptimeStamp() {
-  unsigned long s = millis() / 1000;
-  char buf[32];
-  snprintf(buf, sizeof(buf), "Uptime %02lu:%02lu:%02lu", (s / 3600) % 24, (s / 60) % 60, s % 60);
-  return String(buf);
-}
 
 // ─── Heure Unix (ms) pour le champ "ts" ──────────────────────
 // 0 tant que l'horloge n'est pas réglée par NTP (année < 2024)
@@ -116,14 +106,6 @@ static void connectWiFi() {
   Serial.println("[BACKEND] désactivé (ENABLE_BACKEND_PUSH = 0) — Warsha seul");
 #endif
   startNtpOnce();
-}
-
-// La pile Bluetooth a besoin de la RAM des connexions TLS gardées ouvertes
-static void releaseNetworkForBluetooth() {
-#if ENABLE_BACKEND_PUSH
-  backend.release();
-#endif
-  cloud.release();
 }
 
 // ─── Envoi Warsha ────────────────────────────────────────────
@@ -218,12 +200,12 @@ static void runDiagnosticScan(const char* reason, bool forceChanged = false) {
   if (!state.readinessKnown) reader.readSystemStatus(state.systems, state.dtcCodes);
 
   if (changed) {
+    Serial.printf("[DTC] %s : %u code(s)\n", reason, (unsigned)codes.size());
     dtcChanged = true;
     if (list.empty()) {
       state.freeze = FreezeFrame();
     } else {
       reader.readFreezeFrame(state.freeze);
-      history.record(state, String(reason) + " — " + uptimeStamp());
     }
   }
   webServer.broadcastState(state);
@@ -445,9 +427,6 @@ static void onObdConnected() {
   lastDtcScan = millis();
   finishDiagnostic();
   mode06OnStart = true;   // annulé si le moteur tourne déjà (checkEngineAfterConnect)
-  if (state.dtcDetails.empty()) {
-    history.record(state, "Connexion — " + uptimeStamp());
-  }
   // Calculateurs : lus à la demande du site, qui envoie les adresses de la marque après
   // avoir décodé le VIN (et lance lui-même une lecture quand il découvre une nouvelle voiture)
   state.modules.clear();
@@ -477,12 +456,8 @@ static bool clearDtcs(String& message) {
     message = "Véhicule non connecté";
     return false;
   }
-  // Trace avant effacement : les codes et le freeze frame vont disparaître
-  history.record(state, "Avant effacement — " + uptimeStamp());
-
   const bool ok = scanner.clear(message);
   if (ok) {
-    history.markCleared();
     delay(500);
     runDiagnosticScan("Après effacement");
     lastDtcScan = millis();
@@ -516,51 +491,14 @@ static void applyVehicle(const String& json) {
     Serial.printf("[PED] Contacteur d'embrayage : %s\n", state.clutchSig.sig.length() ? state.clutchSig.sig.c_str() : "pas de lecture");
     pedalsChanged = true;
   }
-  // Mémoire permanente, avec le VIN de la voiture : le backend les reprend s'il les a perdus
+  // Gardés en RAM avec le VIN de la voiture, renvoyés au backend : il les reprend s'il les a perdus
   if (pedalsChanged) {
     state.pedalVin = (state.brakeSig.sig.length() || state.clutchSig.sig.length())
                      ? (state.ecuVin.length() == 17 ? state.ecuVin : state.vehicle.vin) : String();
-    prefs.putString("bsig", state.brakeSig.sig);
-    prefs.putString("csig", state.clutchSig.sig);
-    prefs.putString("pvin", state.pedalVin);
   }
   Serial.printf("[VEH] %s %s %s\n", state.vehicle.make.c_str(), state.vehicle.model.c_str(), state.vehicle.year.c_str());
 }
 #endif
-
-// ─── Changement câble / Bluetooth / auto ─────────────────────
-static void requestConnMode(int mode) {
-  pendingMode = mode;   // exécuté dans loop(), hors du gestionnaire HTTP
-}
-
-static void applyConnMode(int mode) {
-  Serial.printf("\n[OBD] ═══ Changement de connexion → %s ═══\n", ELM327::modeKey(mode));
-  state.connSetting = mode;
-  prefs.putUChar("mode", (uint8_t)mode);
-  elm.setMode(mode);     // avant disconnect() : arrête le Bluetooth si on passe au câble
-  elm.disconnect();
-  state.obdReady = false;
-  state.engineRunning = false;   // pas d'envoi "rpm 0" : le moteur tourne peut-être encore
-  state.ecuCount = 0;
-  state.connMode = (mode == OBD_MODE_UART) ? "UART" : "Bluetooth";
-  webServer.broadcastState(state);
-
-  if (mode != OBD_MODE_UART) releaseNetworkForBluetooth();   // RAM pour le Bluetooth
-  state.btError = "";
-  state.obdReady = elm.begin(mode);
-  state.obdHint = elm.status().hint;
-  if (elm.lastBtError().length()) state.btError = elm.lastBtError();
-  state.connMode = elm.getConnTypeName();
-  state.live.battVolt = voltOrNan(elm.status().voltage);
-  if (state.obdReady) {
-    onObdConnected();
-    if (state.obdReady) checkEngineAfterConnect();
-  }
-  lastObdRetry = millis();
-  obdRetryDelay = 5000;
-  dtcChanged = true;   // envoi immédiat du nouvel état au backend
-  webServer.broadcastState(state);
-}
 
 #if ENABLE_BACKEND_PUSH
 // ─── Effacement demandé par le site ──────────────────────────
@@ -588,7 +526,6 @@ static void runClear(const String& payload) {
   } else if (!state.obdReady) {
     state.clearMsg = "Véhicule non connecté";
   } else {
-    history.record(state, "Avant effacement — " + uptimeStamp());
     scanner.clearTargets(list);
     delay(500);
     runDiagnosticScan("Après effacement");
@@ -607,12 +544,6 @@ static void runBackendCommands(const std::vector<BackendCommand>& commands) {
     Serial.printf("[BACKEND] Commande reçue : %s\n", cmd.c_str());
     if (cmd == "SET_VEHICLE") {
       applyVehicle(c.payload);
-    } else if (cmd == "SET_CONN_MODE") {
-      JsonDocument doc;
-      if (deserializeJson(doc, c.payload) == DeserializationError::Ok) {
-        const int m = ELM327::modeFromKey(doc["mode"] | "");
-        if (m >= 0) requestConnMode(m);
-      }
     } else if (cmd == "CLEAR_DTC") {
       runClear(c.payload);
     } else if (cmd == "RESCAN_DTC") {
@@ -884,40 +815,17 @@ void setup() {
   if (backend.enabled()) backend.start(); // tâche d'envoi backend Node (cœur 0)
 #endif
   webServer.setClearHandler(clearDtcs);
-  webServer.setModeHandler(requestConnMode);
 
-  // Mode de connexion mémorisé (choisi sur le site), sinon celui de config.h
-  prefs.begin("obd", false);
-  int savedMode = prefs.getUChar("mode", OBD_ACTIVE_MODE);
-  if (savedMode < OBD_MODE_UART || savedMode > OBD_MODE_AUTO) savedMode = OBD_ACTIVE_MODE;
-  // Plantage pendant le démarrage du Bluetooth au démarrage précédent : retour au câble
-  if (prefs.getBool("bt_try", false)) {
-    prefs.putBool("bt_try", false);
-    savedMode = OBD_MODE_UART;
-    prefs.putUChar("mode", OBD_MODE_UART);
-    state.btError = "Le Bluetooth a fait redémarrer l'ESP32 (mémoire) : retour automatique au câble";
-    Serial.println("[OBD] ⚠ " + state.btError);
-  }
   Serial.printf("[RAM] Libre au démarrage : %u o\n", (unsigned)ESP.getFreeHeap());
-  // Contacteurs de pédales réglés sur le site (relus jusqu'à ce que le site en envoie d'autres)
-  if (prefs.isKey("bsig")) setDidSignal(state.brakeSig, prefs.getString("bsig", ""));
-  if (prefs.isKey("csig")) setDidSignal(state.clutchSig, prefs.getString("csig", ""));
-  if (prefs.isKey("pvin")) state.pedalVin = prefs.getString("pvin", "");
-  if (state.brakeSig.sig.length() || state.clutchSig.sig.length()) {
-    Serial.printf("[PED] Mémorisés : frein %s, embrayage %s (VIN %s)\n", state.brakeSig.sig.c_str(),
-                  state.clutchSig.sig.c_str(), state.pedalVin.c_str());
-  }
-  state.connSetting = savedMode;
   scanner.setUdsEnabled(OBD_UDS_SCAN != 0);
   webServer.begin();
 
   obdSerial.begin(9600, SERIAL_8N1, OBD_RX_PIN, OBD_TX_PIN);
   delay(300);
-  // La recherche de la voiture peut durer longtemps (Bluetooth, vitesses UART) :
+  // La recherche de la voiture peut durer longtemps (vitesses UART, protocoles) :
   // elle se fait dans loop(), une fois la page web en route.
-  elm.setMode(state.connSetting);
   state.obdReady = false;
-  state.connMode = (state.connSetting == OBD_MODE_UART) ? "UART" : "Bluetooth";
+  state.connMode = elm.getConnTypeName();
   obdRetryDelay = 3000;
   lastObdRetry = millis();
 }
@@ -926,11 +834,6 @@ void setup() {
 void loop() {
   webServer.handle();
 
-  if (pendingMode >= 0) {
-    const int m = pendingMode;
-    pendingMode = -1;
-    applyConnMode(m);
-  }
   startNtpOnce();
 
 #if ENABLE_BACKEND_PUSH
@@ -950,14 +853,12 @@ void loop() {
 #endif
 
   // Reconnexion (contact mis après le démarrage de l'ESP32, prise rebranchée…).
-  // Un essai peut bloquer longtemps (recherche Bluetooth, balayage des vitesses UART) :
+  // Un essai peut bloquer longtemps (balayage des vitesses UART et des protocoles) :
   // la pause entre deux essais grandit de 5 s à 30 s pour laisser vivre la page web
   // et l'envoi vers Render quand aucune voiture n'est branchée.
-  if (!state.obdReady && pendingMode < 0 && millis() - lastObdRetry >= obdRetryDelay) {
-    if (state.connSetting != OBD_MODE_UART) releaseNetworkForBluetooth();   // RAM pour le Bluetooth
+  if (!state.obdReady && millis() - lastObdRetry >= obdRetryDelay) {
     state.obdReady = elm.retryConnection();
     state.obdHint = elm.status().hint;
-    if (state.connSetting != OBD_MODE_UART) state.btError = elm.lastBtError();
     state.connMode = elm.getConnTypeName();
     state.live.battVolt = voltOrNan(elm.status().voltage);
     if (state.obdReady) {
@@ -965,9 +866,7 @@ void loop() {
       onObdConnected();
       if (state.obdReady) checkEngineAfterConnect();
     } else {
-      // Bluetooth : une recherche bloque ~15 s, on espace davantage les essais
-      const bool bt = state.connSetting != OBD_MODE_UART;
-      obdRetryDelay = min(bt ? 60000UL : 30000UL, obdRetryDelay + (bt ? 15000UL : 5000UL));
+      obdRetryDelay = min(30000UL, obdRetryDelay + 5000UL);
       Serial.printf("[OBD] Voiture non détectée — nouvel essai dans %lu s\n", obdRetryDelay / 1000);
     }
     lastObdRetry = millis();

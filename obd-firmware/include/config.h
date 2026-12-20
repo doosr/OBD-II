@@ -28,8 +28,8 @@ static_assert(sizeof(WEB_ADMIN_PASSWORD) - 1 >= 8, "secrets.h : WEB_ADMIN_PASSWO
 // Node (état complet pour l'application web, contact mis ou moteur tournant), qui
 // renvoie ses commandes (CLEAR_DTC, REBOOT…). Deux tâches réseau indépendantes :
 // un backend lent ou endormi (Render gratuit) ne retarde pas les envois Warsha.
-// 0 = Warsha seul : ni tâche ni connexion TLS vers le backend, plus de RAM pour
-// le Bluetooth et un peu de flash.
+// 0 = Warsha seul : ni tâche ni connexion TLS vers le backend, un peu de RAM et de flash
+// en plus.
 // Peut aussi se régler dans platformio.ini : build_flags = -DENABLE_BACKEND_PUSH=0
 #ifndef ENABLE_BACKEND_PUSH
 #define ENABLE_BACKEND_PUSH   1
@@ -85,30 +85,9 @@ static_assert(sizeof(WEB_ADMIN_PASSWORD) - 1 >= 8, "secrets.h : WEB_ADMIN_PASSWO
 #define DTC_RESCAN_MS   60000UL   // relecture complète des défauts (bloque l'UART jusqu'à 15 s)
 #define OBD_UDS_SCAN    1         // 1 = lire aussi les codes constructeur (UDS 0x19) sur CAN
 
-// ── Mode de connexion OBD (câble, Bluetooth ou auto) ──────────
-#define OBD_MODE_UART       0   // Câble : carte SparkFun OBD-II UART (pins 16/17)
-#define OBD_MODE_BT         1   // Dongle ELM327 Bluetooth (bleu ou noir)
-#define OBD_MODE_AUTO       2   // Bluetooth d'abord, puis câble si échec
-
-// Mode au premier démarrage. Ensuite, le mode choisi sur le site
-// (page Contrôles ou http://esp32-obd.local/setup) est mémorisé dans l'ESP32.
-// Câble par défaut : le Bluetooth occupe la RAM nécessaire à l'envoi HTTPS vers Render.
-#define OBD_ACTIVE_MODE     OBD_MODE_UART
-
-// Mémoire libre minimale pour démarrer la pile Bluetooth (sinon plantage dans bta_sys_init)
-#define BT_MIN_FREE_HEAP    70000
-
-// Durée de la recherche des dongles Bluetooth à portée (multiple de 1280 ms)
-#define BT_SCAN_MS          6400
-
-// ── Paramètres Bluetooth ELM327 ───────────────────────────────
-#define BT_CLIENT_NAME      "ESP32-OBD-Master"
-#define BT_PIN              "1234"      // PIN par défaut
-#define BT_PIN_ALT          "0000"      // PIN de secours
-
-// ★ Adresse MAC exacte de votre dongle ELM327 (fournie par vous) :
-// 01:23:45:67:89:BA
-static const uint8_t ELM_MAC[6] = {0x01, 0x23, 0x45, 0x67, 0x89, 0xBA};
+// ── Connexion à la voiture : câble seul ───────────────────────
+// Carte SparkFun OBD-II UART (STN1110) reliée à l'ESP32. Plus de mode Bluetooth (supprimé le
+// 2026-12-20) : rien n'est gardé dans l'ESP32, le boîtier lit la voiture et envoie au serveur.
 
 // ── UART / SparkFun OBD-II UART ───────────────────────────────
 #define OBD_RX_PIN      16      // ESP32 RX2 ← SparkFun TX

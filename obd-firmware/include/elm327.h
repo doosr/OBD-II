@@ -1,23 +1,16 @@
 #pragma once
 #include <Arduino.h>
 #include <HardwareSerial.h>
-#include <BluetoothSerial.h>
 #include <vector>
 #include "config.h"
 #include "obd_parse.h"
 
 // ═══════════════════════════════════════════════════════════════
-//  elm327.h — Driver Hybride Bluetooth (Dongle) & UART (SparkFun)
+//  elm327.h — Driver ELM327 / STN1110 par câble (carte SparkFun OBD-II UART)
 // ═══════════════════════════════════════════════════════════════
-
-enum ObdConnType {
-  OBD_CONN_UART = 0,
-  OBD_CONN_BT   = 1
-};
 
 struct ElmStatus {
   bool        ready      = false;
-  ObdConnType connType   = (OBD_ACTIVE_MODE == OBD_MODE_UART) ? OBD_CONN_UART : OBD_CONN_BT;
   int         baud       = 0;
   String      protocol   = "—";
   String      elmVersion = "—";
@@ -32,23 +25,12 @@ class ELM327 {
 public:
   ELM327(HardwareSerial& serial);
 
-  // Initialisation : OBD_MODE_UART (câble), OBD_MODE_BT, OBD_MODE_AUTO (BT puis câble)
-  bool begin(int mode = OBD_ACTIVE_MODE);
-
-  // Coupe la liaison actuelle (avant un changement de mode)
-  void disconnect();
-
-  int mode() const { return _mode; }
-  void setMode(int mode) { _mode = mode; _autoBtTried = false; }   // mode utilisé par retryConnection()
-  const String& lastBtError() const { return _btError; }
-  static const char* modeKey(int mode);    // "uart" | "bt" | "auto"
-  static int modeFromKey(const String& k); // -1 si inconnu
-
-  // Initialisation Bluetooth direct via MAC address
-  bool beginBluetooth(const uint8_t mac[6] = ELM_MAC, const char* pin = BT_PIN);
-
-  // Initialisation UART
+  // Initialisation par câble : vitesse UART, puce, protocole de la voiture
+  bool begin() { return beginUART(); }
   bool beginUART();
+
+  // Coupe la liaison actuelle
+  void disconnect();
 
   // Tentative de reconnexion automatique
   bool retryConnection();
@@ -85,19 +67,14 @@ public:
   bool isCan() const { return _status.bus == obd::Bus::CAN11 || _status.bus == obd::Bus::CAN29; }
 
   const ElmStatus& status() const { return _status; }
-  ObdConnType getConnType() const { return _status.connType; }
-  String getConnTypeName() const { return (_status.connType == OBD_CONN_BT) ? "Bluetooth" : "UART"; }
+  String getConnTypeName() const { return "UART"; }
 
 private:
   HardwareSerial& _uart;
-  BluetoothSerial _bt;
   Stream*         _stream = nullptr;
   ElmStatus       _status;
-  bool            _btStarted = false;
   bool            _headersOn = false;
-  int             _mode = OBD_ACTIVE_MODE;
-  bool            _autoBtTried = false;   // mode auto : Bluetooth essayé une seule fois
-  String          _btError;
+  int             _preferredProto = -1;   // dernier protocole qui a répondu (RAM, perdu au redémarrage)
 
   bool _tryBaud(int baud);
   bool _tryProtocol(const char* proto, const char* name);
@@ -107,5 +84,4 @@ private:
   void _configChip();
   void _releaseBus();
   void _detectProtocolNumber();
-  void _stopBluetooth();
 };

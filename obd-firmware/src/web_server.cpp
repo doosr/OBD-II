@@ -11,8 +11,9 @@
 //  web_server.cpp — Serveur HTTP complet
 //  - Dashboard temps réel
 //  - Page sélection véhicule (400+ modèles)
-//  - Page historique diagnostics + suppression
 //  - Codes P1 spécifiques par constructeur
+//  Rien n'est enregistré dans l'ESP32 : la page montre les valeurs du moment,
+//  l'historique est sur le serveur (application web).
 // ═══════════════════════════════════════════════════════════════
 
 // ─── CSS commun (injecté dans chaque page) ────────────────────
@@ -71,34 +72,7 @@ static const char SETUP_HTML2[] PROGMEM = R"HTML(
 <div class="nav">
 <a href="/">🏠 Dashboard</a>
 <a href="/setup" class="active">🚗 Véhicule</a>
-<a href="/history">📋 Historique</a>
 </div>
-<h2>Connexion à la voiture</h2>
-<div class="card">
-<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
-<button class="btn btn-secondary" id="m-uart" onclick="setMode('uart')">🔌 Câble<br><small>SparkFun</small></button>
-<button class="btn btn-secondary" id="m-bt" onclick="setMode('bt')">📶 Bluetooth<br><small>ELM327</small></button>
-<button class="btn btn-secondary" id="m-auto" onclick="setMode('auto')">🔄 Auto<br><small>BT puis câble</small></button>
-</div>
-<div class="tip" id="mode-msg">Chargement…</div>
-</div>
-<script>
-const MODE_NAMES={uart:'Câble (SparkFun)',bt:'Bluetooth (ELM327)',auto:'Auto'};
-async function loadMode(){
-try{
-const d=await (await fetch('/data')).json();
-['uart','bt','auto'].forEach(m=>document.getElementById('m-'+m).className='btn '+(d.obd_mode===m?'btn-primary':'btn-secondary'));
-document.getElementById('mode-msg').textContent='Mode choisi : '+(MODE_NAMES[d.obd_mode]||'?')+' · liaison actuelle : '+d.conn_mode+(d.obd_ready?' · voiture connectée':' · voiture non connectée');
-}catch(e){}
-}
-async function setMode(m){
-document.getElementById('mode-msg').textContent='Changement vers '+MODE_NAMES[m]+'… reconnexion (10 à 40 s)';
-try{ await fetch('/set_mode?mode='+m); }catch(e){}
-setTimeout(loadMode,3000); setTimeout(loadMode,15000); setTimeout(loadMode,40000);
-}
-loadMode();
-</script>
-
 <h2>Sélection du véhicule</h2>
 <p class="sub">Choisissez votre véhicule pour accéder aux codes P1 spécifiques au constructeur.</p>
 <div class="card">
@@ -291,136 +265,6 @@ msg.textContent = '✗ Erreur: '+e.message;
 }
 </script></body></html>)HTML";
 
-// ─── Page Historique ──────────────────────────────────────────
-static const char HISTORY_HTML[] PROGMEM = R"HTML(<!DOCTYPE html><html lang="fr"><head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OBD-II — Historique</title>
-<style>)HTML";
-
-static const char HISTORY_HTML2[] PROGMEM = R"HTML(
-.wrap{max-width:800px;margin:0 auto}
-.session{border:1px solid #e0e0d8;border-radius:10px;overflow:hidden;margin-bottom:12px;background:#fff}
-.session-head{padding:12px 16px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;user-select:none}
-.session-head:hover{background:#f9f9f5}
-.session-info{flex:1}
-.session-title{font-size:14px;font-weight:600}
-.session-sub{font-size:11px;color:#888;margin-top:2px}
-.session-badges{display:flex;gap:6px;align-items:center}
-.session-body{padding:14px 16px;border-top:1px solid #f0f0e8;display:none}
-.session-body.open{display:block}
-.session-dtc{margin-top:10px}
-.dtci{background:#fdf5f5;border:1px solid #f0dada;border-radius:7px;padding:8px 11px;margin-bottom:6px}
-.dtci.w{background:#fffbf0;border-color:#f0e0b0}
-.dtci.i{background:#f5f9ff;border-color:#c8daf0}
-.dtcc{font-family:monospace;font-weight:700;font-size:13px}
-.dtcc.critical{color:#e24b4a}.dtcc.warning{color:#ef9f27}.dtcc.info{color:#3B8BD4}
-.dtcd{font-size:11px;color:#777;margin-top:2px}
-.dtcsys{font-size:10px;color:#aaa;text-transform:uppercase;margin-top:1px}
-.meta-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
-.meta-item .ml{font-size:10px;color:#aaa;text-transform:uppercase}
-.meta-item .mv{font-size:14px;font-weight:500;margin-top:2px}
-.empty{text-align:center;padding:40px;color:#aaa}
-.empty-icon{font-size:40px;margin-bottom:10px}
-.btn-sm{padding:5px 12px;font-size:11px;border-radius:6px;cursor:pointer;border:1px solid #d0d0c8;background:#fff;color:#1a1a1a}
-.btn-sm:hover{background:#f5f5f0}
-.btn-sm.danger{border-color:#f0dada;color:#e24b4a}
-.btn-sm.danger:hover{background:#fdf5f5}
-.cleared-badge{font-size:10px;padding:2px 8px;background:#f0faf5;color:#1d9e75;border:1px solid #b6e8d3;border-radius:12px}
-.dtc-count{font-size:10px;padding:2px 8px;border-radius:12px;font-weight:600}
-.dtc-count.has{background:#fdf5f5;color:#e24b4a;border:1px solid #f0dada}
-.dtc-count.none{background:#f0faf5;color:#1d9e75;border:1px solid #b6e8d3}
-.top-actions{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
-</style></head><body>
-<div class="wrap">
-<div class="nav">
-<a href="/">🏠 Dashboard</a>
-<a href="/setup">🚗 Véhicule</a>
-<a href="/history" class="active">📋 Historique</a>
-</div>
-
-<div class="top-actions">
-<div>
-<h2>Historique des diagnostics</h2>
-<p class="sub" style="margin-bottom:0">Sessions enregistrées depuis le démarrage</p>
-</div>
-<button class="btn btn-danger" onclick="confirmClearHistory()">🗑 Effacer tout l'historique</button>
-</div>
-
-<div id="hist-container"><div class="empty"><div class="empty-icon">📋</div>Aucune session enregistrée</div></div>
-
-<script>
-const IP = window.location.hostname;
-
-const SEV_CLASS = {critical:'critical',warning:'warning',info:'info'};
-const DTCI_BODY = {critical:'',warning:'w',info:'i'};
-
-async function loadHistory() {
-try {
-const r = await fetch('/history_data');
-const sessions = await r.json();
-const c = document.getElementById('hist-container');
-if (!sessions || sessions.length === 0) {
-c.innerHTML = '<div class="empty"><div class="empty-icon">📋</div>Aucune session enregistrée</div>';
-return;
-}
-c.innerHTML = sessions.map((s, idx) => {
-const dtcHtml = s.dtc && s.dtc.length > 0
-? s.dtc.map(d=>`<div class="dtci ${DTCI_BODY[d.severity]||''}">
-<div class="dtcc ${SEV_CLASS[d.severity]||'info'}">${d.severity==='critical'?'🔴':d.severity==='warning'?'🟡':'🔵'} ${d.code}</div>
-<div class="dtcd">${d.desc}</div>
-<div class="dtcsys">${d.system}</div>
-</div>`).join('')
-: '<div style="font-size:12px;color:#1d9e75">✓ Aucun code défaut lors de cette session</div>';
-
-return `<div class="session">
-<div class="session-head" onclick="toggle(${idx})">
-<div class="session-info">
-<div class="session-title">🚗 ${s.make} ${s.model} — ${s.year}</div>
-<div class="session-sub">${s.ts} &nbsp;·&nbsp; ${s.protocol} &nbsp;·&nbsp; ${s.engine}</div>
-</div>
-<div class="session-badges">
-<span class="dtc-count ${s.dtc_count>0?'has':'none'}">${s.dtc_count>0?s.dtc_count+' DTC':'✓ Sain'}</span>
-${s.cleared?'<span class="cleared-badge">✓ Effacé</span>':''}
-<span style="color:#aaa;font-size:14px" id="arr-${idx}">▾</span>
-</div>
-</div>
-<div class="session-body" id="body-${idx}">
-<div class="meta-grid">
-<div class="meta-item"><div class="ml">RPM</div><div class="mv">${s.rpm==null?'—':s.rpm}</div></div>
-<div class="meta-item"><div class="ml">Vitesse</div><div class="mv">${s.speed==null?'—':s.speed+' km/h'}</div></div>
-<div class="meta-item"><div class="ml">Temp.</div><div class="mv">${s.temp==null?'—':s.temp+'°C'}</div></div>
-<div class="meta-item"><div class="ml">Batterie</div><div class="mv">${s.volt==null?'—':s.volt+'V'}</div></div>
-</div>
-<div class="session-dtc">${dtcHtml}</div>
-</div>
-</div>`;
-}).join('');
-} catch(e) {
-document.getElementById('hist-container').innerHTML =
-'<div class="empty">Erreur de chargement: '+e.message+'</div>';
-}
-}
-
-function toggle(idx) {
-const b = document.getElementById('body-'+idx);
-const a = document.getElementById('arr-'+idx);
-b.classList.toggle('open');
-a.textContent = b.classList.contains('open') ? '▴' : '▾';
-}
-
-async function confirmClearHistory() {
-if (!confirm('Effacer tout l\'historique des diagnostics ?\nCette action est irréversible.')) return;
-try {
-await fetch('/clear_history');
-await loadHistory();
-alert('✓ Historique effacé');
-} catch(e) { alert('✗ Erreur: '+e.message); }
-}
-
-loadHistory();
-</script>
-</div></body></html>)HTML";
-
 // ─── Dashboard ────────────────────────────────────────────────
 static const char DASHBOARD_HTML[] PROGMEM = R"HTML(<!DOCTYPE html><html lang="fr"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -494,7 +338,6 @@ body{font-family:system-ui,sans-serif;background:#f5f5f0;color:#1a1a1a;padding:1
 <div class="nav">
 <a href="/" class="active">🏠 Dashboard</a>
 <a href="/setup">🚗 Véhicule</a>
-<a href="/history">📋 Historique</a>
 </div>
 
 <div class="topbar">
@@ -993,8 +836,8 @@ alert((r.ok ? '✓ ' : '✗ ') + msg);
 //  Implémentation
 // ════════════════════════════════════════════════════════════════
 
-OBDWebServer::OBDWebServer(OBDState& state, DiagHistory& history)
-  : _server(80), _ws(81), _state(state), _history(history) {}
+OBDWebServer::OBDWebServer(OBDState& state)
+  : _server(80), _ws(81), _state(state) {}
 
 void OBDWebServer::_sendCorsHeaders() {
   _server.sendHeader("Access-Control-Allow-Origin", "*");
@@ -1012,15 +855,11 @@ bool OBDWebServer::_requireAdmin() {
 void OBDWebServer::begin() {
   _server.on("/",                 [this]{ _handleRoot(); });
   _server.on("/setup",            [this]{ _handleSetupPage(); });
-  _server.on("/history",          [this]{ _handleHistoryPage(); });
   _server.on("/data",             [this]{ _handleData(); });
-  _server.on("/history_data",     [this]{ _handleHistoryData(); });
   _server.on("/mfr_codes",        [this]{ _handleMfrCodes(); });
   _server.on("/set_vehicle",      [this]{ _handleSetVehicle(); });
   _server.on("/cleardtc",         [this]{ _handleClearDTC(); });
-  _server.on("/clear_history",    [this]{ _handleClearHistory(); });
   _server.on("/reboot",           [this]{ _handleReboot(); });
-  _server.on("/set_mode",         [this]{ _handleSetMode(); });
   _server.begin();
 
   // Démarrage serveur WebSocket sur port 81 (Télémétrie live haute fréquence)
@@ -1033,7 +872,7 @@ void OBDWebServer::begin() {
     }
   });
 
-  Serial.println("[HTTP] Serveur démarré (11 routes) + WebSocket :81 actif");
+  Serial.println("[HTTP] Serveur démarré (7 routes) + WebSocket :81 actif");
 }
 
 void OBDWebServer::handle() {
@@ -1067,50 +906,9 @@ void OBDWebServer::_handleSetupPage() {
   _server.send(200, "text/html", html);
 }
 
-void OBDWebServer::_handleHistoryPage() {
-  _sendCorsHeaders();
-  String html;
-  html.reserve(8192);
-  html += FPSTR(HISTORY_HTML);
-  html += FPSTR(COMMON_CSS);
-  html += FPSTR(HISTORY_HTML2);
-  _server.send(200, "text/html", html);
-}
-
 void OBDWebServer::_handleData() {
   _sendCorsHeaders();
   _server.send(200, "application/json", _buildJson());
-}
-
-void OBDWebServer::_handleHistoryData() {
-  _sendCorsHeaders();
-  // Construire JSON historique enrichi avec descriptions DTC
-  String out = "[";
-  for (int i = 0; i < _history.count(); i++) {
-    const DiagSession* s = _history.get(i);
-    if (!s) continue;
-    if (i > 0) out += ",";
-    out += "{";
-    out += "\"ts\":\""       + s->timestamp   + "\",";
-    out += "\"make\":\""     + s->make        + "\",";
-    out += "\"model\":\""    + s->model       + "\",";
-    out += "\"year\":\""     + s->year        + "\",";
-    out += "\"engine\":\""   + s->engine      + "\",";
-    out += "\"protocol\":\"" + s->protocol    + "\",";
-    out += "\"baud\":"       + String(s->baud)       + ",";
-    out += "\"rpm\":"        + jsonNum(s->rpm)          + ",";
-    out += "\"speed\":"      + jsonNum(s->speed)        + ",";
-    out += "\"temp\":"       + jsonNum(s->temp)         + ",";
-    out += "\"volt\":"       + jsonNum(s->battVolt, 2)  + ",";
-    out += "\"load\":"       + jsonNum(s->engineLoad)   + ",";
-    out += "\"dtc_count\":"  + String(s->dtcCount)   + ",";
-    out += "\"cleared\":"    + String(s->cleared?"true":"false") + ",";
-    // DTC enrichis avec descriptions
-    out += "\"dtc\":" + _buildDtcArrayFrom(s->dtcJson, s->make);
-    out += "}";
-  }
-  out += "]";
-  _server.send(200, "application/json", out);
 }
 
 void OBDWebServer::_handleMfrCodes() {
@@ -1159,30 +957,10 @@ void OBDWebServer::_handleClearDTC() {
     _server.send(503, "text/plain", "Effacement indisponible");
     return;
   }
-  // L'historique est enregistré par le handler AVANT l'envoi du mode 04
   String msg;
   bool ok = _clearHandler(msg);
   broadcastState(_state);
   _server.send(ok ? 200 : 409, "text/plain", msg);
-}
-
-void OBDWebServer::_handleSetMode() {
-  _sendCorsHeaders();
-  if (!_requireAdmin()) return;
-  const int mode = ELM327::modeFromKey(_server.arg("mode"));
-  if (mode < 0) {
-    _server.send(400, "text/plain", "Mode inconnu (uart, bt ou auto)");
-    return;
-  }
-  if (_modeHandler) _modeHandler(mode);   // appliqué dans loop() : la réponse part tout de suite
-  _server.send(200, "text/plain", String("Mode ") + ELM327::modeKey(mode) + " : reconnexion en cours");
-}
-
-void OBDWebServer::_handleClearHistory() {
-  _sendCorsHeaders();
-  if (!_requireAdmin()) return;
-  _history.clearAll();
-  _server.send(200, "text/plain", "OK");
 }
 
 void OBDWebServer::_handleReboot() {
@@ -1212,29 +990,6 @@ String OBDWebServer::_buildDtcArray() {
            "\"ecu_name\":\"" + d.ecuName + "\","
            "\"origin\":\"" + d.origin + "\","
            "\"ftb\":\"" + String(ftb) + "\"}";
-  }
-  return out + "]";
-}
-
-String OBDWebServer::_buildDtcArrayFrom(const String& dtcJson, const String& make) {
-  String out = "[";
-  if (dtcJson.length() <= 2) return out + "]";
-  String tmp = dtcJson.substring(1, dtcJson.length() - 1);
-  bool first = true;
-  while (tmp.length() > 2) {
-    int q1 = tmp.indexOf('"');
-    int q2 = tmp.indexOf('"', q1 + 1);
-    if (q1 < 0 || q2 < 0) break;
-    String code = tmp.substring(q1 + 1, q2);
-    tmp = (tmp.length() > q2 + 2) ? tmp.substring(q2 + 2) : "";
-    // Résoudre avec connaissance du constructeur
-    DtcEntry e = parseDtcEntry(code, make);
-    if (!first) out += ",";
-    out += "{\"code\":\"" + e.code + "\","
-           "\"desc\":\""  + e.description + "\","
-           "\"severity\":\"" + e.severity + "\","
-           "\"system\":\""   + e.system   + "\"}";
-    first = false;
   }
   return out + "]";
 }
@@ -1327,8 +1082,6 @@ String OBDWebServer::_buildJson() {
   j += "\"gearbox\":\""   + String(v.automatic ? "auto" : "manual") + "\",";
   j += "\"gears\":"       + String(v.gears) + ",";   // nombre de rapports, 0 = non renseigné
   j += "\"conn_mode\":\"" + _state.connMode + "\",";
-  j += "\"obd_mode\":\"" + String(ELM327::modeKey(_state.connSetting)) + "\",";
-  j += "\"bt_error\":\"" + _state.btError + "\",";
   j += "\"obd_hint\":\"" + _state.obdHint + "\",";
   j += "\"ip\":\"" + (WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String("")) + "\",";
   j += "\"baud\":"      + String(_state.baud)        + ",";
@@ -1392,7 +1145,6 @@ String OBDWebServer::_buildJson() {
   j += "\"fuel\":\""    + v.fuelType + "\",";
   j += "\"cyl\":"       + String(v.cylinderCount) + ",";
   j += "\"mfr_count\":" + String(mfrCount)        + ",";
-  j += "\"hist_count\":" + String(_history.count()) + ",";
   j += "\"dtc\":"       + _buildDtcArray();
   j += "}";
   return j;

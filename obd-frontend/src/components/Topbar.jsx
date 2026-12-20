@@ -13,7 +13,7 @@ function sourceLabel(d, now) {
     return { online: false, text: `Hors ligne · dernière donnée il y a ${min} min` };
   }
   if (d.source === 'simulator') return { online: true, text: d.conn_mode || 'Simulateur' };
-  const link = d.conn_mode === 'UART' ? 'Câble' : d.conn_mode === 'Bluetooth' ? 'Bluetooth' : d.conn_mode || 'ESP32';
+  const link = d.conn_mode === 'UART' ? 'Câble' : d.conn_mode || 'ESP32';
   return { online: true, text: `ESP32 · ${link} · ${d.obd_ready ? 'voiture connectée' : 'recherche voiture…'}` };
 }
 

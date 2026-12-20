@@ -9,7 +9,7 @@ mode 06 et les valeurs en direct. Il envoie ensuite ces données :
 - à **l'application web** (serveur sur Render), où un **diagnostic IA** explique la panne en français.
 
 ```
- Voiture ── prise OBD ── SparkFun OBD-II UART (câble) ou ELM327 Bluetooth
+ Voiture ── prise OBD ── SparkFun OBD-II UART (câble)
                                    │
                                  ESP32  ── page locale (Wi-Fi « ESP32-OBD2 », 192.168.4.1)
                                    │  Wi-Fi Internet (box ou partage de connexion du téléphone)
@@ -58,14 +58,14 @@ mode 06 et les valeurs en direct. Il envoie ensuite ces données :
 Projet PlatformIO (Arduino, ESP32).
 
 ### Connexion à la voiture
-- **Câble** : carte SparkFun OBD-II UART reliée à l'ESP32. Le TX du SparkFun va sur le GPIO16, son
-  RX sur le GPIO17. C'est le mode par défaut.
-- **Bluetooth** : dongle ELM327. Il existe aussi un mode **auto** : Bluetooth d'abord, le câble si
-  le Bluetooth échoue.
-- Le mode choisi se règle dans l'application (Contrôles) ou sur la page `/setup` du boîtier, et
-  l'ESP32 le garde en mémoire.
+- **Câble seul** : carte SparkFun OBD-II UART reliée à l'ESP32. Le TX du SparkFun va sur le GPIO16,
+  son RX sur le GPIO17. Le mode Bluetooth (dongle ELM327) a été supprimé.
 - Les protocoles sont essayés dans cet ordre : CAN 11 bits 500k, KWP2000 rapide, CAN 29 bits, CAN
-  250k, KWP2000 lent, ISO 9141-2, puis la recherche automatique de l'ELM.
+  250k, KWP2000 lent, ISO 9141-2, puis la recherche automatique de l'ELM. Le dernier protocole qui
+  a marché est essayé en premier, jusqu'au prochain redémarrage du boîtier.
+- **Rien n'est enregistré dans l'ESP32** (ni historique, ni mémoire permanente) : il envoie tout au
+  serveur. L'historique est dans l'application, et le serveur renvoie au boîtier ses réglages
+  (véhicule, contacteurs de frein et d'embrayage) quand il se connecte ou redémarre.
 
 ### Ce que le boîtier lit, et quand
 
@@ -269,8 +269,8 @@ Onglet **Moteur & Boîte** (`/moteur`) :
 ### Page locale du boîtier
 - Le boîtier crée son propre Wi-Fi **« ESP32-OBD2 »**. Sa page est à l'adresse `http://192.168.4.1`
   ou `http://esp32-obd.local`.
-- Elle montre les jauges, les défauts et le véhicule. Elle a aussi une page `/history` (les 20
-  dernières sessions) et une page `/setup` (mode de connexion).
+- Elle montre les jauges, les défauts et le véhicule du moment, avec une page `/setup` (choix du
+  véhicule). L'historique n'est pas sur le boîtier : il est dans l'application web.
 - Les actions sensibles (effacer, redémarrer, changer le véhicule) demandent l'identifiant atelier.
 
 ### Journal sur le port série (115 200 bauds)

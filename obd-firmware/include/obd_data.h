@@ -200,8 +200,7 @@ struct OBDState {
   bool          milOn      = false;  // voyant moteur allumé (mode 01 PID 01)
   int           ecuDtcCount = 0;     // nb de DTC annoncés par le calculateur (PID 01)
   int           ecuCount   = 0;      // nb de calculateurs OBD qui répondent
-  String        btError;             // problème Bluetooth à signaler au site (mémoire, plantage)
-  String        obdHint;             // pourquoi la voiture ne répond pas (ex. ligne K occupée)
+  String        obdHint;            // pourquoi la voiture ne répond pas (ex. ligne K occupée)
   bool          readinessKnown = false;
   bool          obdReady   = false;    // la voiture répond (contact mis)
   bool          engineRunning = false; // moteur tournant : lecture rapide + envoi Warsha chaque seconde
@@ -210,16 +209,16 @@ struct OBDState {
   String        protocol   = "—";
   int           baud       = 0;
   String        elmVersion = "—";
-  String        connMode   = "Bluetooth";
-  int           connSetting = 2;               // mode choisi : 0 câble, 1 Bluetooth, 2 auto
+  String        connMode   = "UART";           // liaison avec la voiture : câble seul
   // Levier de boîte à lire (SET_VEHICLE « lsig » : « 7E1:223815 », vide = aucun). Pas gardé au
   // redémarrage : le backend le renvoie quand le boîtier annonce un lsig différent.
   String        leverSig;
   uint32_t      leverTx = 0;                   // en-tête CAN du calculateur de boîte
   std::vector<uint8_t> leverReq;               // requête de lecture (services 21, 22 seulement)
   // Contacteurs de frein et d'embrayage (SET_VEHICLE « bsig » / « csig », réglés sur le site).
-  // Gardés en mémoire permanente avec le VIN de la voiture (pedalVin) : le backend les reprend
-  // s'il les a perdus (données du site effacées à chaque redémarrage sur Render).
+  // En RAM seulement (rien n'est enregistré dans l'ESP32), avec le VIN de la voiture (pedalVin) :
+  // tant que le boîtier n'a pas redémarré, le backend les reprend s'il les a perdus (données du
+  // site effacées à chaque déploiement Render) ; le site les renvoie après un redémarrage du boîtier.
   DidSignal     brakeSig;
   DidSignal     clutchSig;
   String        pedalVin;

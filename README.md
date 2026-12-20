@@ -365,8 +365,14 @@ fait le PDF (`obd-backend/report_pdf.js`, pdfkit, A4, `POST /api/reports/vehicle
 l'immatriculation et les observations restent dans le navigateur et partent avec la demande.
 Contenu : informations générales (véhicule, parcours, résultat), analyse de la conduite (zone verte,
 ralenti, anticipation, boîte), santé moteur et CO2, alertes et évènements, légende des objectifs
-(vert / orange / rouge, valeurs indicatives pour un véhicule léger), diagnostic atelier (indice de
-santé, contrôles, codes défaut détaillés, calculateurs, entretien, historique, visa), puis les annexes
+(vert / orange / rouge, valeurs indicatives pour un véhicule léger), fiche technique de la voiture
+branchée (roue dessinée à l'échelle avec la lecture du flanc et ses dimensions, démultiplication et
+vitesses par rapport, V et N optimales de passage, courbe vitesse / régime, couple et puissance
+constructeur et mesurés avec la courbe caractéristique : `obd-backend/tech_sheet.js`, mêmes calculs que la
+page Moteur & Boîte, pneu décodé par `obd-backend/tire.js`), diagnostic atelier (indice de santé,
+contrôles, données lues par le boîtier : liaison, VIN lu, dernière valeur et mini / moyenne / maxi de
+chaque PID sur la période, image figée, moniteurs de disponibilité, mode 06 ; codes défaut détaillés,
+dernière analyse IA gardée pour cette voiture, calculateurs, entretien, historique, visa), puis les annexes
 « Graphique n / Tableau n » (graphique 3D + tableau croisé régime × charge et régime × vitesse, en temps
 et en carburant ; rapport au démarrage et temps par rapport), reliées par des liens internes.
 - **Données de conduite.** `obd-backend/trip_stats.js` intègre chaque trame du boîtier dans le parcours

@@ -28,6 +28,14 @@ const LONG_IDLE_S = 300;       // ralenti de plus de 5 minutes
 const AFR_GASOLINE = 14.7;
 const GASOLINE_G_PER_L = 745;
 const CO2_KG_PER_L = { gasoline: 2.31, diesel: 2.64 };
+// Valeurs lues par le boîtier : mini / moyenne / maxi sur la période (rapport, « Données lues »).
+// Moyenne par trame ; couple et puissance moteur calculés par drive_profile (frame.drive).
+const PID_KEYS = ['rpm', 'speed', 'temp', 'oil_temp', 'volt', 'load', 'map', 'tps', 'maf', 'o2', 'stft', 'ltft', 'frp', 'ign',
+  'fuel_level', 'amb_temp', 'torque_nm', 'power_kw'];
+function pidValue(frame, key) {
+  if (key === 'torque_nm' || key === 'power_kw') return num(frame.drive?.[key]);
+  return num(frame[key]);
+}
 
 // Alertes surveillées pendant le parcours : entrée / sortie avec hystérésis, valeur extrême
 const ALERTS = {
@@ -108,6 +116,7 @@ function newTrip(id, test, simulated, frame) {
     gears: { time: {}, starts: {}, optimal: 0, optimalKnown: 0 },
     dtc: {},
     alerts: {},
+    pids: {},   // clé → [mini, maxi, somme, nombre]
     events: [],
     last: null,
     _p: null   // état interne entre deux trames
@@ -195,6 +204,14 @@ function onFrame(store, frame, test, opts = {}) {
     } else {
       trip.volt.minOff = trip.volt.minOff === null ? volt : Math.min(trip.volt.minOff, volt);
     }
+  }
+  if (!trip.pids) trip.pids = {};   // parcours enregistrés avant cet ajout
+  for (const key of PID_KEYS) {
+    const x = pidValue(frame, key);
+    if (x === null) continue;
+    const a = trip.pids[key];
+    if (!a) trip.pids[key] = [x, x, x, 1];
+    else { a[0] = Math.min(a[0], x); a[1] = Math.max(a[1], x); a[2] += x; a[3] += 1; }
   }
   trip.last = {
     at: frame.isoTime, mil: frame.mil, readiness_known: frame.readiness_known, ecus: frame.ecus,
@@ -411,6 +428,12 @@ function merge(trips) {
         e.extreme = ALERTS[k]?.worst === 'min' ? minOf(e.extreme, a.extreme) : maxOf(e.extreme, a.extreme);
       }
     }
+    out.pids = out.pids || {};
+    for (const [k, a] of Object.entries(t.pids || {})) {
+      const e = out.pids[k];
+      if (!e) out.pids[k] = [...a];
+      else { e[0] = Math.min(e[0], a[0]); e[1] = Math.max(e[1], a[1]); e[2] += a[2]; e[3] += a[3]; }
+    }
     out.events = out.events.concat(t.events);
     out.band = t.band || out.band;
     out.last = t.last || out.last;
@@ -517,6 +540,9 @@ function summarize(t) {
     stftAvg: t.sums.trimSec > 0 ? t.sums.stft / t.sums.trimSec : null,
     ltftAvg: t.sums.trimSec > 0 ? t.sums.ltft / t.sums.trimSec : null,
     last: t.last,
+    // Valeurs lues : mini / moyenne / maxi et nombre de lectures
+    pids: Object.fromEntries(Object.entries(t.pids || {}).filter(([, a]) => a[3] > 0)
+      .map(([k, a]) => [k, { min: a[0], max: a[1], avg: a[2] / a[3], n: a[3] }])),
     // Alertes, codes, évènements
     alerts: Object.entries(ALERTS).map(([key, def]) => {
       const a = t.alerts[key];
@@ -551,4 +577,4 @@ const BANDS = {
   speed: SPEED_EDGES
 };
 
-module.exports = { onFrame, merge, summarize, tripList, fuelKind, BANDS, ALERTS };
+module.exports = { onFrame, merge, summarize, tripList, fuelKind, BANDS, ALERTS, PID_KEYS };

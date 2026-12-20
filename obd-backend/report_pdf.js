@@ -122,6 +122,39 @@ const STATUS_COLOR = { green: C.green, orange: C.orange, red: C.red, none: C.gre
 
 const FUEL_LABEL = { gasoline: 'Essence', diesel: 'Diesel', electric: 'Électrique', hybrid: 'Hybride', lpg: 'GPL' };
 const GEARBOX_LABEL = { manual: 'Manuelle', auto: 'Automatique', cvt: 'Variation continue (CVT)' };
+const KW_PER_CH = 0.7355;
+const gearName = (g) => (g === 1 ? '1re' : `${g}e`);
+const ratioText = (r) => String(r).replace('.', ',');
+const CONFIDENCE = { exact: 'numérotation exacte', probable: 'numérotation probable', incertain: 'numérotation incertaine', none: 'aucun rapport appris' };
+
+// Valeurs lues par le boîtier : clé, libellé, PID (mode 01), unité, décimales
+const READ_PIDS = [
+  ['rpm', 'Régime moteur', '0C', 'tr/min', 0],
+  ['speed', 'Vitesse du véhicule', '0D', 'km/h', 0],
+  ['temp', 'Température du liquide de refroidissement', '05', '°C', 0],
+  ['oil_temp', 'Température de l\'huile moteur', '5C', '°C', 0],
+  ['volt', 'Tension batterie (prise OBD)', 'ATRV', 'V', 2],
+  ['load', 'Charge moteur calculée', '04', '%', 0],
+  ['map', 'Pression d\'admission (MAP)', '0B', 'kPa', 0],
+  ['tps', 'Position du papillon des gaz', '11', '%', 0],
+  ['maf', 'Débit d\'air (MAF)', '10', 'g/s', 1],
+  ['o2', 'Sonde O2 amont (B1S1)', '14', 'V', 3],
+  ['stft', 'Correction carburant court terme (STFT B1)', '06', '%', 1],
+  ['ltft', 'Correction carburant long terme (LTFT B1)', '07', '%', 1],
+  ['frp', 'Pression de la rampe d\'injection', '23', 'bar', 0],
+  ['ign', 'Avance à l\'allumage', '0E', '°', 0],
+  ['fuel_level', 'Niveau de carburant', '2F', '%', 0],
+  ['amb_temp', 'Température de l\'air extérieur', '46', '°C', 0],
+  ['torque_nm', 'Couple moteur (calculé : % réel × couple de référence)', '62 × 63', 'N·m', 0],
+  ['power_kw', 'Puissance moteur (calculée : couple × régime)', '', 'kW', 1]
+];
+const READINESS = [
+  ['mis', 'Ratés d\'allumage'], ['cat', 'Catalyseur'], ['o2', 'Sondes à oxygène'],
+  ['egr', 'Recirculation des gaz (EGR)'], ['evap', 'Vapeurs de carburant (EVAP)'], ['air', 'Air secondaire']
+];
+const AI_GRAVITY = { aucun_probleme: ['Aucun problème', 'green'], a_surveiller: ['À surveiller', 'orange'], a_reparer: ['À réparer', 'red'], urgent: ['Urgent', 'red'] };
+const AI_DRIVE = { oui: ['Oui', 'green'], avec_precaution: ['Avec précaution', 'orange'], non: ['Non', 'red'] };
+const AI_PROB = { haute: 'red', moyenne: 'orange', faible: 'green' };
 
 // ═══════════════════════════════════════════════════════════════════════════════
 function renderReportPdf(report, opts = {}) {
@@ -429,6 +462,15 @@ function draw(doc, report, opts) {
     ? `${GEARBOX_LABEL[gb.type] || gb.type}${gb.gears && gb.type !== 'cvt' ? ` ${gb.gears} rapports` : ''}`
     : (v.transmission || NA(1)));
   if (v.power || v.displacement) row('Puissance / Cylindrée', '', [v.power, v.displacement].filter(Boolean).join(' — '));
+  const tech = report.tech || null;
+  const tire = tech?.tire || null;
+  if (tech?.specs?.powerKw || tech?.specs?.torqueNm) {
+    row('Puissance / couple maxi (fiche du véhicule)', '', [
+      tech.specs.powerKw ? `${fmt(tech.specs.powerKw, 0)} kW (${fmt(tech.specs.powerKw / KW_PER_CH, 0)} ch)` : '',
+      tech.specs.torqueNm ? `${fmt(tech.specs.torqueNm, 0)} N·m` : ''
+    ].filter(Boolean).join(' — '));
+  }
+  row('Pneumatiques', '', tire ? `${tire.ref} (${tire.construction})` : tech ? 'Non renseignés (page Moteur & Boîte)' : NA(1));
   row('Protocole OBD-II', '', v.protocols || NA(1));
   row('Kilométrage relevé dans la voiture', 'km', isNum(report.odometer?.km) ? fmt(report.odometer.km, 0) : NA(1));
   if (client.name) row('Client (carte grise)', '', client.name);
@@ -600,6 +642,216 @@ function draw(doc, report, opts) {
   gap(3);
   note('Carré gris : objectif défini mais valeur non disponible sur la période.', C.muted, 7);
 
+  // ═══ Fiche technique : roue, transmission, moteur (page Moteur & Boîte) ════
+  function chartBlock(title, h, drawFn) {
+    ensure(15 + h + 2);
+    sub(title);
+    strip(h);
+    drawFn(ML + STRIP, y, W - STRIP, h);
+    y += h;
+  }
+
+  gap(14);
+  section = null;
+  sectionBar('Roue et pneumatiques');
+  if (!tire) {
+    row('Référence du pneu (flanc)', '', !tech
+      ? 'Connue seulement pour la voiture branchée (véhicule actif)'
+      : tech.tireText ? `Référence illisible : ${tech.tireText}` : 'Non renseignée (page Moteur & Boîte, « Pneu, roue et vitesse optimale »)');
+  } else {
+    {
+      const bh = 238;
+      ensure(bh);
+      strip(bh);
+      cellBorder(ML + STRIP, W - STRIP, bh);
+      drawWheel(doc, ML + STRIP, y, W - STRIP, bh, tire);
+      y += bh;
+    }
+    sub('Dimensions de la roue (normes ETRTO / ISO 4000)', tire.ref);
+    row('Structure du pneu', '', tire.construction.charAt(0).toUpperCase() + tire.construction.slice(1));
+    row('Largeur de la bande de roulement', 'mm', fmt(tire.widthMm, 0));
+    row(`Hauteur du flanc (série ${fmt(tire.aspect, 0)} : ${fmt(tire.aspect, 0)} % de la largeur)`, 'mm', fmt(tire.sidewallMm, 1));
+    row('Diamètre de la jante', 'pouces / mm', `${fmt(tire.rimIn, 1)}" = ${fmt(tire.rimMm, 1)}`);
+    row('Diamètre extérieur (jante + 2 × flanc)', 'mm', fmt(tire.diameterMm, 1));
+    row('Rayon libre (pneu gonflé, sans charge)', 'mm', fmt(tire.radiusMm, 1));
+    row('Rayon de roulement (pneu chargé, en roulant) : sert aux calculs de vitesse', 'mm', fmt(tire.rollingRadiusMm, 1));
+    row('Circonférence de roulement (3,05 × diamètre extérieur)', 'mm', fmt(tire.circumferenceMm, 0));
+    row('Tours de roue par kilomètre', 'tr/km', fmt(tire.revPerKm, 0));
+    row('Rotation de la roue à 100 km/h', 'tr/min', fmt((100 * tire.revPerKm) / 60, 0));
+    if (tire.loadIndex) row(`Indice de charge ${tire.loadIndex} : charge maxi par pneu`, 'kg', tire.loadKg ? fmt(tire.loadKg, 0) : 'hors table');
+    if (tire.loadKg) row('Charge maxi admissible sur les 4 pneus', 'kg', fmt(4 * tire.loadKg, 0));
+    if (tire.speedKmh) row(`Vitesse maxi du pneu${tire.speedSymbol ? ` (symbole ${tire.speedSymbol})` : ''}`, 'km/h', `${tire.speedOver ? 'plus de ' : ''}${fmt(tire.speedKmh, 0)}`);
+    row('Coordonnées (centre O de la roue)', 'mm',
+      `sommet (0 ; +${fmt(tire.radiusMm, 0)}) · contact au sol (0 ; -${fmt(tire.rollingRadiusMm, 0)}) · bord de jante (±${fmt(tire.rimMm / 2, 0)} ; 0)`);
+  }
+
+  if (tech) {
+    const zone = tech.zone;
+    gap(10);
+    sectionBar('Transmission et vitesses par rapport');
+    row('Type de boîte', '', `${GEARBOX_LABEL[tech.gearbox] || 'Manuelle'}${tech.gearsSetting && tech.gearbox !== 'cvt' ? ` ${tech.gearsSetting} rapports` : ''}`);
+    row(tech.gearbox === 'cvt' ? 'Rapports simulés saisis (1er en premier)' : 'Rapports de boîte saisis (1re en premier)', '',
+      tech.ratios.length ? tech.ratios.map(ratioText).join('   ') : 'Non renseignés (fiche technique constructeur)');
+    row(tech.two ? `Ponts : pont 1 (rapports 1 à ${tech.split}) / pont 2` : 'Rapport de pont', '',
+      tech.finalDrive ? (tech.two ? `${ratioText(tech.finalDrive)} / ${ratioText(tech.finalDrive2)}` : ratioText(tech.finalDrive)) : 'Non renseigné');
+    if (!tech.noGears) {
+      row('Rapports appris en roulant (régime ÷ vitesse)', 'nb',
+        `${fmt(tech.learned.seen, 0)}${tech.learned.total ? ` / ${fmt(tech.learned.total, 0)}` : ''} (${CONFIDENCE[tech.learned.confidence] || tech.learned.confidence})`);
+    }
+    row(`Plage d'utilisation du moteur (${zone.spec ? 'couple maxi -> puissance maxi' : 'plage économique'})`, 'tr/min', `${fmt(zone.lo, 0)}-${fmt(zone.hi, 0)}`);
+    row('Régime maxi retenu pour les calculs', 'tr/min', fmt(tech.redline, 0));
+
+    const gears = tech.gears || [];
+    if (gears.length) {
+      const compare = gears.some((g) => isNum(g.gapPct));
+      sub(`Démultiplication et vitesses par rapport (${tech.source === 'constructeur' ? 'rapports constructeur saisis' : 'déduites des rapports appris'})`);
+      table(
+        [{ title: 'Rapport', w: 52 }, { title: tech.source === 'constructeur' ? (tech.two ? 'Boîte × pont 1 ou 2' : 'Boîte × pont') : 'Démultiplication', w: compare ? 135 : 160 },
+          { title: `Plage d'utilisation (km/h)`, w: compare ? 118 : 143 }, { title: `Vitesse à ${fmt(tech.redline, 0)} tr/min`, w: compare ? 120 : 150 },
+          ...(compare ? [{ title: 'Écart vitesse OBD', w: 80 }] : [])],
+        gears.map((g) => [
+          { text: `${gearName(g.gear)}${g.learned ? '' : ' (estimé)'}`, bold: true },
+          tech.source === 'constructeur'
+            ? `${ratioText(g.box)} × ${ratioText(g.fdv)}${tech.two ? ` (pont ${g.pont})` : ''} = ${fmt(g.total, 2)}`
+            : fmt(g.total, 2),
+          { text: `${fmt(g.vFrom, 0)} -> ${fmt(g.vTo, 0)}`, bold: true },
+          { text: `${fmt(g.vmax, 0)} km/h${g.overTire ? ` (au-delà du pneu : ${fmt(tire.speedKmh, 0)})` : ''}`, color: g.overTire ? C.red : C.text },
+          ...(compare ? [isNum(g.gapPct) ? `${g.gapPct > 0 ? '+' : ''}${fmt(g.gapPct, 1)} %` : '—'] : [])
+        ]),
+        { size: 7.6, minH: 14 }
+      );
+      gap(4);
+      note(`Vitesse (km/h) = régime × ${fmt(tire.circumferenceMm / 1000, 3)} m (circonférence de roulement) × 60 ÷ (1 000 × démultiplication). `
+        + `Plage d'utilisation : vitesse du véhicule quand le moteur est entre ${fmt(zone.lo, 0)} et ${fmt(zone.hi, 0)} tr/min dans ce rapport.`
+        + (compare ? ' Écart vitesse OBD : vitesse lue par la voiture comparée à la vitesse calculée ; plus de 5 % = pneu d\'une autre taille ou rapports à vérifier.' : ''));
+
+      if (tech.shifts.length) {
+        sub(`Passage optimal des rapports : V et N optimales (couple maxi à ${fmt(tech.nCmax, 0)} tr/min)`);
+        table(
+          [{ title: 'Passage', w: 75 }, { title: 't i', w: 70 }, { title: 't i+1', w: 70 }, { title: 'V optimale (km/h)', w: 140 }, { title: 'N optimale dans le rapport i (tr/min)', w: 150 }],
+          tech.shifts.map((x) => [
+            { text: `${gearName(x.from)} -> ${gearName(x.to)}`, bold: true },
+            fmt(x.tI, 4),
+            fmt(x.tN, 4),
+            { text: fmt(x.v, 1), bold: true },
+            { text: `${fmt(x.n, 0)}${x.overRedline ? ' (au-delà du régime maxi)' : ''}`, bold: true, color: x.overRedline ? C.red : C.text }
+          ]),
+          { size: 7.6, minH: 14 }
+        );
+        gap(4);
+        note(`V optimale i->i+1 = 2 × pi × R roue × t(i+1) × N couple maxi × 60 ÷ 1 000 ; N optimale = V optimale × 1 000 ÷ (2 × pi × R roue × t(i) × 60). `
+          + `t = 1 ÷ (boîte × pont) = tours de roue par tour moteur ; R roue = ${fmt(tech.Rm, 4)} m (rayon de roulement). `
+          + 'Passé à cette vitesse, le moteur retombe au régime de couple maxi dans le rapport suivant : meilleure reprise et consommation contenue.');
+      } else if (gears.length >= 2) {
+        note('Régime de couple maxi non renseigné (onglet Véhicule) : V et N optimales de passage non calculées.');
+      }
+
+      chartBlock('Vitesse selon le régime dans chaque rapport (calculée avec le pneu)', 262, (cx, cy, cw, ch) => {
+        const R = tech.redline;
+        const kMin = Math.min(...gears.map((g) => g.k));
+        const yMax = niceMax(Math.min(R / kMin, 300));
+        const limit = tire.speedKmh && !tire.speedOver && tire.speedKmh < yMax ? tire.speedKmh : null;
+        const path = [];
+        if (tech.shifts.length) {
+          path.push({ x: tech.nCmax, y: tech.nCmax / gears[0].k });
+          tech.shifts.forEach((x) => { path.push({ x: x.n, y: x.v }); path.push({ x: tech.nCmax, y: x.v }); });
+        }
+        xyChart(doc, cx, cy, cw, ch, {
+          xDomain: [0, R], yDomain: [0, yMax],
+          xTicks: ticks(0, R, 1000), yTicks: ticks(0, yMax, niceStep(yMax, 6)),
+          xLabel: 'Régime moteur (tr/min)', yLabel: 'Vitesse (km/h)',
+          xBands: [{ from: zone.lo, to: zone.hi, color: '#dcfce7' }],
+          yBands: limit ? [{ from: limit, to: yMax, color: '#fee2e2', label: `Au-delà de la vitesse maxi du pneu (${fmt(limit, 0)} km/h)` }] : [],
+          legend: [
+            { label: 'Rapport (pointillés : estimé)', color: '#475569' },
+            { label: `Plage d'utilisation ${fmt(zone.lo, 0)}-${fmt(zone.hi, 0)} tr/min`, color: C.green, width: 3 },
+            ...(path.length ? [{ label: 'Passage optimal (V et N optimales)', color: C.orange, dot: true }] : [])
+          ],
+          series: [
+            ...gears.map((g) => {
+              const xEnd = Math.min(R, yMax * g.k);
+              return { points: [{ x: 0, y: 0 }, { x: xEnd, y: xEnd / g.k }], color: '#475569', width: 1.1, dash: g.learned ? null : [4, 3],
+                endLabel: { text: gearName(g.gear), at: { x: xEnd, y: xEnd / g.k } } };
+            }),
+            ...gears.map((g) => ({ points: [{ x: zone.lo, y: zone.lo / g.k }, { x: zone.hi, y: zone.hi / g.k }], color: C.green, width: 3 })),
+            ...(path.length ? [{ points: path, color: C.orange, width: 1.6, dots: true }] : [])
+          ]
+        });
+      });
+    } else {
+      gap(4);
+      note(!tire
+        ? 'Pneu non renseigné : vitesses par rapport et passages optimaux non calculés.'
+        : tech.noGears && !tech.ratios.length
+          ? 'Voiture sans rapports à apprendre : saisissez son rapport de réduction (rapports : 1, pont : réduction) pour la courbe de vitesse.'
+          : 'Saisissez les rapports de boîte et de pont (fiche technique), ou roulez quelques secondes à allure stable dans chaque rapport pour que la boîte soit apprise : '
+            + 'le rapport donnera alors les vitesses par rapport et les passages optimaux.');
+    }
+
+    // Moteur : couple et puissance
+    const sp = tech.specs || {};
+    const curve = tech.specCurve;
+    const meas = tech.measuredCurve || [];
+    const peak = tech.peak;
+    gap(10);
+    sectionBar('Moteur : couple et puissance');
+    const rpmTxt = (r) => (r ? String(r).split('-').map((x) => fmt(Number(x), 0)).join('-') : '');
+    row('Couple maxi constructeur', 'N·m', sp.torqueNm ? fmt(sp.torqueNm, 0) : 'Non renseigné');
+    row('Régime de couple maxi', 'tr/min', sp.torqueRpm ? rpmTxt(sp.torqueRpm) : 'Non renseigné');
+    row('Puissance maxi constructeur', 'kW (ch)', sp.powerKw ? `${fmt(sp.powerKw, 1)} (${fmt(sp.powerKw / KW_PER_CH, 0)})` : 'Non renseignée');
+    row('Régime de puissance maxi', 'tr/min', sp.powerRpm ? rpmTxt(sp.powerRpm) : 'Non renseigné');
+    if (peak && isNum(peak.torqueNm)) {
+      row(`Couple maxi mesuré par le calculateur (à ${fmt(peak.torqueRpm, 0)} tr/min)`, 'N·m', fmt(peak.torqueNm, 0));
+      if (sp.torqueNm) row('Couple mesuré / couple constructeur', '%', fmt((100 * peak.torqueNm) / sp.torqueNm, 0));
+    }
+    if (peak && isNum(peak.powerKw)) {
+      row(`Puissance maxi mesurée (à ${fmt(peak.powerRpm, 0)} tr/min)`, 'kW (ch)', `${fmt(peak.powerKw, 1)} (${fmt(peak.powerKw / KW_PER_CH, 0)})`);
+      if (sp.powerKw) row('Puissance mesurée / puissance constructeur', '%', fmt((100 * peak.powerKw) / sp.powerKw, 0));
+    }
+    row('Couple de référence du calculateur (PID 63)', 'N·m', tech.refTorqueNm ? fmt(tech.refTorqueNm, 0) : NA(1));
+    if (peak?.at || curve?.adjusted) gap(4);
+    if (peak?.at) note(`Pics mesurés : valeurs les plus hautes calculées par le calculateur moteur (PID 62 × PID 63), dernière mise à jour le ${dfmt(peak.at, false)}. `
+      + 'Ils n\'atteignent les valeurs constructeur que pied au plancher, moteur chaud.');
+    if (curve?.adjusted) note('Puissance maxi impossible au régime saisi avec ce couple maxi : courbe recalée, fiche du véhicule à vérifier.', C.orange);
+
+    if (curve || meas.length) {
+      chartBlock(`Courbe caractéristique du moteur${curve ? ' (forme approchée passant par les valeurs constructeur)' : ' (mesurée)'}`, 262, (cx, cy, cw, ch) => {
+        const pts = curve?.points || [];
+        const R = curve?.redline || tech.redline;
+        const maxT = Math.max(1, ...pts.map((p) => p.torqueNm), ...meas.map((p) => p.torqueNm));
+        const maxP = Math.max(1, ...pts.map((p) => p.powerKw), ...meas.map((p) => p.powerKw));
+        const stepT = niceStepUp((maxT * 1.08) / 5), stepP = niceStepUp((maxP * 1.08) / 5);
+        const markers = [];
+        if (curve) {
+          markers.push({ x: (curve.torqueRpm[0] + curve.torqueRpm[1]) / 2, y: curve.torqueNm, color: '#2563eb', label: `Couple maxi ${fmt(curve.torqueNm, 0)} N·m` });
+          markers.push({ x: curve.powerRpm[0], y: curve.powerKw, axis: 'y2', color: C.orange, label: `Puissance maxi ${fmt(curve.powerKw, 0)} kW` });
+        }
+        xyChart(doc, cx, cy, cw, ch, {
+          xDomain: [0, R], yDomain: [0, stepT * 5], y2Domain: [0, stepP * 5],
+          xTicks: ticks(0, R, 1000), yTicks: ticks(0, stepT * 5, stepT), y2Ticks: ticks(0, stepP * 5, stepP),
+          xLabel: 'Régime moteur (tr/min)', yLabel: 'Couple (N·m)', y2Label: 'Puissance (kW)',
+          xBands: tech.band ? [{ from: tech.band.lo, to: tech.band.hi, color: '#dcfce7' }] : [],
+          legend: [
+            ...(curve ? [{ label: 'Couple (constructeur)', color: '#2563eb' }, { label: 'Puissance (constructeur)', color: C.orange }] : []),
+            ...(meas.length ? [{ label: 'Couple mesuré', color: '#1e3a8a', dot: true, noLine: true }, { label: 'Puissance mesurée', color: '#b45309', dot: true, noLine: true }] : []),
+            ...(tech.band ? [{ label: `Zone verte ${fmt(tech.band.lo, 0)}-${fmt(tech.band.hi, 0)} tr/min`, color: '#bbf7d0', box: true }] : [])
+          ],
+          series: [
+            ...(pts.length ? [
+              { points: pts.map((p) => ({ x: p.rpm, y: p.torqueNm })), color: '#2563eb', width: 1.8 },
+              { points: pts.map((p) => ({ x: p.rpm, y: p.powerKw })), color: C.orange, width: 1.8, axis: 'y2' }
+            ] : []),
+            ...(meas.length ? [
+              { points: meas.map((p) => ({ x: p.rpm, y: p.torqueNm })), color: '#1e3a8a', dots: true, line: false, dotR: 1.8 },
+              { points: meas.map((p) => ({ x: p.rpm, y: p.powerKw })), color: '#b45309', dots: true, line: false, dotR: 1.8, axis: 'y2' }
+            ] : [])
+          ],
+          markers
+        });
+      });
+    }
+  }
+
   // ═══ 5. Diagnostic atelier ═════════════════════════════════════════════════
   gap(14);
   const h = report.health || {};
@@ -630,6 +882,96 @@ function draw(doc, report, opts) {
     { size: 7.6 }
   );
 
+  // ─── Données lues par le boîtier ───────────────────────────────────────────
+  const snap = report.telemetrySnapshot || null;
+  const pidStats = s?.pids || {};
+  gap(10);
+  sectionBar('Données lues par le boîtier OBD-II');
+  sub('Liaison et identification', snap ? `Dernière lecture : ${dfmt(snap.capturedAt) || ''}` : '');
+  if (!snap) {
+    table([{ title: '', w: W - STRIP }], [[{ text: 'Aucune lecture du boîtier pour ce véhicule.', color: C.muted, align: 'left' }]], { header: false });
+  } else {
+    row('Source de la lecture', '', snap.simulated ? 'SIMULATEUR DU SITE (pas une vraie voiture)' : (snap.conn_mode || snap.source || NA(1)));
+    row('Protocole OBD-II', '', snap.proto || NA(1));
+    row('Interface de diagnostic', '', snap.elm || NA(1));
+    row('Calculateurs OBD qui répondent', 'nb', isNum(snap.ecus) && snap.ecus > 0 ? fmt(snap.ecus, 0) : NA(1));
+    row('VIN lu dans la voiture (mode 09)', '', snap.ecu_vin || NA(1),
+      snap.ecu_vin ? (v.vin && snap.ecu_vin !== v.vin ? 'orange' : 'green') : null);
+    if (snap.vin_make) row('Décodage du VIN par le boîtier (sans internet)', '', [snap.vin_make, snap.vin_country, snap.vin_year].filter(Boolean).join(' · '));
+    row('Moteur tournant à la lecture', '', snap.engine_running == null ? NA(1) : snap.engine_running ? 'Oui' : 'Non');
+    row('Voyant moteur (MIL)', '', snap.mil == null ? NA(1) : snap.mil ? 'Allumé' : 'Éteint', snap.mil == null ? null : snap.mil ? 'red' : 'green');
+  }
+
+  {
+    const pv = (x, d) => (isNum(x) ? fmt(x, d) : '—');
+    const shown = READ_PIDS.filter(([k]) => isNum(snap?.[k]) || pidStats[k]);
+    const missing = READ_PIDS.filter(([k]) => !(isNum(snap?.[k]) || pidStats[k])).map(([, label]) => label.split(' (')[0]);
+    sub('Valeurs lues', s ? `Période : ${s.tripCount > 1 ? `${s.tripCount} parcours` : '1 parcours'}, ${fmt(s.frames, 0)} trames` : '');
+    table(
+      [{ title: 'Paramètre', w: 150, align: 'left' }, { title: 'PID 01', w: 42 }, { title: 'Unité', w: 42 }, { title: 'Dernière lecture', w: 71 },
+        { title: 'Mini', w: 50 }, { title: 'Moyenne', w: 50 }, { title: 'Maxi', w: 50 }, { title: 'Lectures', w: 50 }],
+      shown.length
+        ? shown.map(([k, label, pid, unit, d]) => {
+          const st = pidStats[k];
+          return [{ text: label, align: 'left' }, pid, unit, { text: pv(snap?.[k], d), bold: true }, pv(st?.min, d), pv(st?.avg, d), pv(st?.max, d), st ? fmt(st.n, 0) : '—'];
+        })
+        : [[{ text: 'Aucune valeur lue pour ce véhicule.', color: C.muted, align: 'left' }, '', '', '', '', '', '', '']],
+      { size: 7.3, minH: 13 }
+    );
+    if (missing.length && missing.length < READ_PIDS.length) {
+      gap(4);
+      note(`Non lus par le boîtier sur ce véhicule (signal absent ou non annoncé par la voiture) : ${missing.join(', ')}. Une valeur non lue n'est jamais comptée comme 0.`);
+    }
+  }
+
+  if (snap && (snap.ff_dtc || isNum(snap.ff_rpm))) {
+    sub('Image figée (freeze frame) : conditions au moment du défaut', snap.ff_dtc ? `Code ${snap.ff_dtc}` : '');
+    row('Régime moteur', 'tr/min', isNum(snap.ff_rpm) ? fmt(snap.ff_rpm, 0) : NA(1));
+    row('Vitesse du véhicule', 'km/h', isNum(snap.ff_spd) ? fmt(snap.ff_spd, 0) : NA(1));
+    row('Température du liquide de refroidissement', '°C', isNum(snap.ff_tmp) ? fmt(snap.ff_tmp, 0) : NA(1));
+    row('Charge moteur', '%', isNum(snap.ff_load) ? fmt(snap.ff_load, 0) : NA(1));
+  }
+
+  if (snap) {
+    sub('Moniteurs de disponibilité (readiness)', snap.readiness_known ? (snap.diesel ? 'Moteur diesel' : 'Moteur essence') : '');
+    if (!snap.readiness_known || !snap.sys) {
+      table([{ title: '', w: W - STRIP }], [[{ text: 'Moniteurs non lus (voiture non branchée ou réponse absente).', color: C.muted, align: 'left' }]], { header: false });
+    } else {
+      const cell = ([k, label]) => {
+        const okm = snap.sys[k] !== false;
+        return [{ text: label, align: 'left' }, { text: okm ? 'Prêt' : 'Non prêt', dot: okm ? 'green' : 'orange', align: 'left' }];
+      };
+      const rowsR = [];
+      for (let i = 0; i < READINESS.length; i += 2) rowsR.push([...cell(READINESS[i]), ...(READINESS[i + 1] ? cell(READINESS[i + 1]) : ['', ''])]);
+      table([{ title: 'Moniteur', w: 165, align: 'left' }, { title: 'État', w: 87.5 }, { title: 'Moniteur', w: 165, align: 'left' }, { title: 'État', w: 87.5 }], rowsR, { size: 7.5, minH: 14 });
+      gap(4);
+      note('Prêt : autotest du calculateur terminé depuis le dernier effacement des codes. Non prêt : autotest à refaire en roulant (contrôle technique refusé si plusieurs moniteurs ne sont pas prêts).');
+    }
+  }
+
+  const m06 = Array.isArray(snap?.mode06) ? snap.mode06 : [];
+  if (m06.length) {
+    const fails = m06.filter((t) => !t.pass);
+    sub('Autotests des moniteurs (mode 06)', `${m06.length} tests lus, ${fails.length} hors limites`);
+    const list = [...fails, ...m06.filter((t) => t.pass)].slice(0, 40);
+    const num06 = (x, t) => (isNum(x) ? `${fmt(x, Number.isInteger(x) ? 0 : 3)}${t.unit ? ` ${t.unit}` : ''}` : '');
+    table(
+      [{ title: 'Moniteur', w: 120, align: 'left' }, { title: 'Test', w: 150, align: 'left' }, { title: 'Valeur', w: 62 }, { title: 'Mini', w: 58 }, { title: 'Maxi', w: 58 }, { title: 'Résultat', w: 57 }],
+      list.map((t) => [
+        { text: t.monitor || '', align: 'left' },
+        { text: t.test || '', align: 'left' },
+        { text: num06(t.value, t), bold: true },
+        num06(t.min, t),
+        num06(t.max, t),
+        { text: t.pass ? 'Bon' : 'Hors limites', dot: t.pass ? 'green' : 'red', align: 'left' }
+      ]),
+      { size: 7, minH: 13 }
+    );
+    if (m06.length > list.length || m06.some((t) => !t.scaled)) gap(4);
+    if (m06.length > list.length) note(`${m06.length - list.length} autres tests dans les limites non affichés.`);
+    if (m06.some((t) => !t.scaled)) note('Valeur sans unité : valeur brute du calculateur (unité non définie par la norme pour ce test).');
+  }
+
   const dtcs = report.dtcs || [];
   gap(10);
   sectionBar(`Analyse détaillée des codes défaut (${dtcs.length})`);
@@ -659,6 +1001,48 @@ function draw(doc, report, opts) {
       }
       gap(4);
     }
+  }
+
+  // ─── Pré-diagnostic IA (dernière analyse gardée pour cette voiture) ───────
+  const ai = report.ai;
+  if (ai && ai.diagnosis) {
+    const dg = ai.diagnosis;
+    const grav = AI_GRAVITY[dg.gravite] || [dg.gravite || '', 'none'];
+    const drive = AI_DRIVE[dg.peut_rouler] || [dg.peut_rouler || '', 'none'];
+    gap(6);
+    sectionBar('Pré-diagnostic par intelligence artificielle (indicatif)');
+    row('Gravité estimée', '', grav[0], grav[1]);
+    row('Le véhicule peut rouler', '', drive[0], drive[1]);
+    row('Analyse du', '', `${dfmt(ai.created_at, false) || ''}${ai.dtc_codes?.length ? ` — codes ${ai.dtc_codes.join(', ')}` : ' — aucun code défaut'}`);
+    if (dg.resume) {
+      table([{ title: '', w: W - STRIP }], [[{ text: dg.resume, align: 'left' }]], { header: false, size: 7.8 });
+    }
+    const causes = (dg.causes || []).slice(0, 6);
+    if (causes.length) {
+      sub('Causes probables');
+      table(
+        [{ title: 'Cause', w: 135, align: 'left' }, { title: 'Probabilité', w: 70 }, { title: 'Explication, vérifications et pièces', w: 300, align: 'left' }],
+        causes.map((c) => [
+          { text: c.titre || '', bold: true, align: 'left' },
+          { text: (c.probabilite || '').charAt(0).toUpperCase() + (c.probabilite || '').slice(1), dot: AI_PROB[c.probabilite] || 'none', align: 'left' },
+          { text: [c.explication, c.verifications?.length ? `Vérifier : ${c.verifications.join(' • ')}` : '', c.pieces?.length ? `Pièces : ${c.pieces.join(', ')}` : '']
+            .filter(Boolean).join('\n'), align: 'left' }
+        ]),
+        { size: 7.3, minH: 14 }
+      );
+    }
+    const extra = [
+      ['Actions immédiates', (dg.actions_immediates || []).join(' • ')],
+      ['Conseils de conduite', dg.conseils_conduite || ''],
+      ['Données à vérifier', (dg.donnees_a_verifier || []).join(' • ')]
+    ].filter(([, t]) => t);
+    if (extra.length) {
+      table([{ title: '', w: 120, align: 'left' }, { title: '', w: 385, align: 'left' }],
+        extra.map(([k, t]) => [{ text: k, bold: true, color: C.brand, align: 'left' }, { text: t, align: 'left' }]),
+        { header: false, size: 7.3, minH: 13 });
+    }
+    gap(4);
+    note(`Analyse générée automatiquement par un modèle d'IA${ai.model ? ` (${ai.model})` : ''} à partir des données lues par le boîtier : à confirmer par le technicien, elle ne remplace pas un contrôle.`);
   }
 
   const mods = report.modules;
@@ -719,12 +1103,14 @@ function draw(doc, report, opts) {
   );
 
   gap(10);
-  sectionBar('Observations et visa');
   {
     const notes = String(opts.notes || '').trim();
     doc.font('Helvetica').fontSize(8.5);
     const nh = Math.max(56, notes ? doc.heightOfString(safe(notes), { width: W - 20 }) + 14 : 56);
-    ensure(nh + 90);
+    section = null;
+    ensure(17 + nh + 110);   // bandeau, observations et signatures sur la même page
+    sectionBar('Observations et visa');
+    doc.font('Helvetica').fontSize(8.5);
     doc.rect(ML, y, W, nh).lineWidth(0.6).strokeColor(C.border).stroke();
     doc.fillColor(notes ? C.text : C.faint).text(safe(notes || 'Observations du technicien :'), ML + 10, y + 7, { width: W - 20 });
     y += nh + 10;
@@ -1016,6 +1402,303 @@ function barChart(doc, x, y, w, h, items, o) {
   if (o.empty) {
     doc.font('Helvetica').fontSize(9).fillColor(C.muted).text(safe(o.empty), x, y + h / 2 - 20, { width: w, align: 'center', lineBreak: false });
   }
+}
+
+// ─── Graduations ──────────────────────────────────────────────────────────────
+function ticks(lo, hi, step) {
+  const out = [];
+  if (!(step > 0)) return out;
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(Math.round(v * 1000) / 1000);
+  return out;
+}
+// Pas « rond » pour environ n graduations sur [0, range]
+function niceStep(range, n) {
+  return niceStepUp(range / Math.max(1, n));
+}
+// Plus petit pas rond (1, 2, 2,5, 5 × 10^p) supérieur ou égal à v
+function niceStepUp(v) {
+  if (!(v > 0)) return 1;
+  const p = 10 ** Math.floor(Math.log10(v));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v - 1e-9) return m * p;
+  return 10 * p;
+}
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// ─── Courbes x / y (un ou deux axes verticaux) ────────────────────────────────
+// o : xDomain, yDomain, y2Domain?, xTicks, yTicks, y2Ticks?, xLabel, yLabel, y2Label?,
+//     xBands / yBands [{ from, to, color, label? }], legend [{ label, color, width?, dot?, box?, noLine? }],
+//     series [{ points [{x,y}], color, width?, dash? [on, off], axis? 'y2', dots?, dotR?, line? false, endLabel? { text, at } }],
+//     markers [{ x, y, axis?, color, label }]
+function xyChart(doc, x, y, w, h, o) {
+  doc.rect(x, y, w, h).lineWidth(0.6).strokeColor(C.border).stroke();
+  // Légende (en haut, sur une ou plusieurs lignes)
+  let lx = x + 10, ly = y + 7;
+  doc.font('Helvetica').fontSize(6.8);
+  for (const l of o.legend || []) {
+    const label = safe(l.label);
+    const tw = doc.widthOfString(label);
+    if (lx + 22 + tw > x + w - 10) { lx = x + 10; ly += 11; }
+    if (l.box) {
+      doc.rect(lx, ly - 0.5, 16, 7).fill(l.color);
+    } else {
+      if (!l.noLine) {
+        if (l.dash) doc.dash(l.dash[0], { space: l.dash[1] });
+        doc.moveTo(lx, ly + 3).lineTo(lx + 16, ly + 3).lineWidth(l.width || 1.6).strokeColor(l.color).stroke();
+        doc.undash();
+      }
+      if (l.dot) doc.circle(lx + 8, ly + 3, 2.2).fill(l.color);
+    }
+    doc.font('Helvetica').fontSize(6.8).fillColor(C.text).text(label, lx + 20, ly, { lineBreak: false });
+    lx += 20 + tw + 14;
+  }
+  const left = x + 48;
+  const right = x + w - (o.y2Domain ? 48 : 18);
+  const top = ly + 18;
+  const bottom = y + h - 30;
+  const [x0, x1] = o.xDomain;
+  const scaleY = (dom) => (v) => bottom - ((v - dom[0]) / (dom[1] - dom[0])) * (bottom - top);
+  const X = (v) => left + ((v - x0) / (x1 - x0)) * (right - left);
+  const Y = scaleY(o.yDomain);
+  const Y2 = o.y2Domain ? scaleY(o.y2Domain) : Y;
+  const yOf = (axis) => (axis === 'y2' ? Y2 : Y);
+
+  // Bandes
+  for (const b of o.xBands || []) {
+    const a = X(Math.max(x0, b.from)), c = X(Math.min(x1, b.to));
+    if (c > a) doc.rect(a, top, c - a, bottom - top).fill(b.color);
+  }
+  for (const b of o.yBands || []) {
+    const a = Y(Math.min(o.yDomain[1], b.to)), c = Y(Math.max(o.yDomain[0], b.from));
+    if (c > a) {
+      doc.rect(left, a, right - left, c - a).fill(b.color);
+      doc.moveTo(left, c).lineTo(right, c).lineWidth(0.6).strokeColor('#f87171').stroke();
+      if (b.label) doc.font('Helvetica').fontSize(6.3).fillColor(C.red).text(safe(b.label), left + 4, a + 3, { lineBreak: false });
+    }
+  }
+  // Grille et graduations
+  doc.font('Helvetica').fontSize(6.6);
+  for (const t of o.xTicks || []) {
+    const px = X(t);
+    doc.moveTo(px, top).lineTo(px, bottom).lineWidth(0.3).strokeColor('#dde3ea').stroke();
+    doc.fillColor(C.text).text(fmt(t, 0), px - 20, bottom + 4, { width: 40, align: 'center', lineBreak: false });
+  }
+  for (const t of o.yTicks || []) {
+    const py = Y(t);
+    doc.moveTo(left, py).lineTo(right, py).lineWidth(0.3).strokeColor('#dde3ea').stroke();
+    doc.fillColor(C.text).text(fmt(t, Number.isInteger(t) ? 0 : 1), x + 4, py - 3, { width: left - x - 8, align: 'right', lineBreak: false });
+  }
+  for (const t of o.y2Ticks || []) {
+    doc.fillColor(C.text).text(fmt(t, Number.isInteger(t) ? 0 : 1), right + 4, Y2(t) - 3, { width: x + w - right - 8, align: 'left', lineBreak: false });
+  }
+  doc.moveTo(left, top).lineTo(left, bottom).lineTo(right, bottom).lineWidth(0.9).strokeColor(C.text).stroke();
+  if (o.y2Domain) doc.moveTo(right, top).lineTo(right, bottom).lineWidth(0.9).strokeColor(C.text).stroke();
+
+  // Courbes, limitées à la zone du graphique
+  doc.save();
+  doc.rect(left, top, right - left, bottom - top).clip();
+  for (const sr of o.series || []) {
+    const P = yOf(sr.axis);
+    const pts = (sr.points || []).filter((p) => isNum(p.x) && isNum(p.y));
+    if (sr.line !== false && pts.length >= 2) {
+      if (sr.dash) doc.dash(sr.dash[0], { space: sr.dash[1] });
+      doc.moveTo(X(pts[0].x), P(pts[0].y));
+      for (const p of pts.slice(1)) doc.lineTo(X(p.x), P(p.y));
+      doc.lineWidth(sr.width || 1.4).lineJoin('round').strokeColor(sr.color).stroke();
+      doc.undash();
+    }
+    if (sr.dots) for (const p of pts) doc.circle(X(p.x), P(p.y), sr.dotR || 2.2).fill(sr.color);
+  }
+  doc.restore();
+
+  // Libellés de fin de courbe et points annotés
+  for (const sr of o.series || []) {
+    if (!sr.endLabel) continue;
+    const P = yOf(sr.axis);
+    const { at, text } = sr.endLabel;
+    doc.font('Helvetica-Bold').fontSize(6.8).fillColor(C.text)
+      .text(safe(text), clamp(X(at.x) + 3, left + 2, right - 16), clamp(P(at.y) - 9, top - 4, bottom - 9), { lineBreak: false });
+  }
+  for (const m of o.markers || []) {
+    const P = yOf(m.axis);
+    const px = X(m.x), py = P(m.y);
+    doc.circle(px, py, 3).lineWidth(1).fillAndStroke(C.white, m.color);
+    const label = safe(m.label);
+    doc.font('Helvetica-Bold').fontSize(6.6);
+    const tw = doc.widthOfString(label);
+    const tx = clamp(px - tw / 2, left + 2, right - tw - 2);
+    doc.fillColor(m.color).text(label, tx, clamp(py - 12, top - 6, bottom - 10), { lineBreak: false });
+  }
+
+  // Titres des axes
+  doc.font('Helvetica-Bold').fontSize(7).fillColor(C.text)
+    .text(safe(o.xLabel || ''), left, y + h - 13, { width: right - left, align: 'center', lineBreak: false });
+  const vTitle = (text, cx) => {
+    doc.save();
+    doc.rotate(-90, { origin: [cx, (top + bottom) / 2] });
+    doc.text(safe(text), cx - 80, (top + bottom) / 2 - 4, { width: 160, align: 'center', lineBreak: false });
+    doc.restore();
+  };
+  if (o.yLabel) vTitle(o.yLabel, x + 9);
+  if (o.y2Label) vTitle(o.y2Label, x + w - 9);
+}
+
+// ─── Dessin de la roue, à l'échelle (vue de côté, coupe, lecture du flanc) ─────
+function arrowHead(doc, x, y, dir, color, s = 4.5) {
+  const pts = {
+    up: [[x, y], [x - s / 2, y + s], [x + s / 2, y + s]],
+    down: [[x, y], [x - s / 2, y - s], [x + s / 2, y - s]],
+    left: [[x, y], [x + s, y - s / 2], [x + s, y + s / 2]],
+    right: [[x, y], [x - s, y - s / 2], [x - s, y + s / 2]]
+  }[dir];
+  doc.polygon(...pts).fill(color);
+}
+
+function badge(doc, text, x, y, color, align = 'left') {
+  const t = safe(text);
+  doc.font('Helvetica-Bold').fontSize(6.8);
+  const tw = doc.widthOfString(t);
+  const bx = align === 'right' ? x - tw - 6 : x;
+  doc.roundedRect(bx, y, tw + 6, 10, 2).lineWidth(0.6).fillAndStroke(C.white, color);
+  doc.fillColor(color).text(t, bx + 3, y + 2, { lineBreak: false });
+}
+
+function drawWheel(doc, x, y, w, h, t) {
+  const ink = '#1f2933', blue = '#2563eb', green = C.green;
+  const tread = '#374151', side = '#4b5563', rimFill = '#e5e9ee', rimEdge = '#6b7280';
+  const R0 = 84;
+  const cx = x + 48 + R0, cy = y + 22 + R0;
+  const s = R0 / t.radiusMm;
+  const rRim = (t.rimMm / 2) * s;
+  const rRoll = t.rollingRadiusMm * s;
+  const ground = cy + rRoll;
+  const n = (v) => fmt(v, 0);
+
+  doc.font('Helvetica-Bold').fontSize(7.5).fillColor(C.brand).text('VUE DE CÔTÉ (À L\'ÉCHELLE)', x + 10, y + 7, { lineBreak: false });
+
+  // Sol hachuré
+  doc.moveTo(x + 22, ground).lineTo(cx + R0 + 18, ground).lineWidth(1.2).strokeColor(ink).stroke();
+  for (let gx = x + 28; gx < cx + R0 + 18; gx += 7) {
+    doc.moveTo(gx, ground + 0.8).lineTo(gx - 5, ground + 6).lineWidth(0.5).strokeColor(C.muted).stroke();
+  }
+
+  // Pneu écrasé au contact du sol : disque coupé à la ligne de sol
+  doc.save();
+  doc.rect(x, y, w, ground - y).clip();
+  doc.circle(cx, cy, R0).fill(tread);
+  for (let a = 0; a < 360; a += 6) {
+    const r = (Math.PI * a) / 180;
+    doc.moveTo(cx + Math.cos(r) * (R0 - 6), cy + Math.sin(r) * (R0 - 6))
+      .lineTo(cx + Math.cos(r) * R0, cy + Math.sin(r) * R0).lineWidth(1.1).strokeColor('#111827').stroke();
+  }
+  doc.circle(cx, cy, R0).lineWidth(1).strokeColor('#111827').stroke();
+  doc.restore();
+  doc.circle(cx, cy, R0 - 7).fill(side);
+  doc.circle(cx, cy, (R0 - 7 + rRim) / 2).lineWidth(0.4).strokeColor('#6b7280').stroke();
+
+  // Jante, 5 branches, moyeu et écrous
+  doc.circle(cx, cy, rRim).lineWidth(1).fillAndStroke(rimFill, rimEdge);
+  doc.circle(cx, cy, rRim * 0.88).lineWidth(0.6).fillAndStroke('#f3f5f7', '#9ca3af');
+  for (let i = 0; i < 5; i += 1) {
+    const a = -Math.PI / 2 + Math.PI / 10 + (i * 2 * Math.PI) / 5;
+    const r1 = rRim * 0.3, r2 = rRim * 0.86;
+    const P = (ang, r) => [cx + Math.cos(ang) * r, cy + Math.sin(ang) * r];
+    doc.polygon(P(a - 0.2, r1), P(a - 0.1, r2), P(a + 0.1, r2), P(a + 0.2, r1)).lineWidth(0.5).fillAndStroke('#c3cad3', '#9ca3af');
+  }
+  doc.circle(cx, cy, rRim * 0.3).lineWidth(0.6).fillAndStroke('#d1d5db', rimEdge);
+  for (let i = 0; i < 5; i += 1) {
+    const a = -Math.PI / 2 + (i * 2 * Math.PI) / 5;
+    doc.circle(cx + Math.cos(a) * rRim * 0.19, cy + Math.sin(a) * rRim * 0.19, 1.5).fill(rimEdge);
+  }
+  doc.circle(cx, cy, 2.4).fill(ink);
+  doc.font('Helvetica-Bold').fontSize(7.5).fillColor(ink).text('O', cx - 11, cy - 11, { lineBreak: false });
+
+  // Rayon libre (haut, bleu) et rayon de roulement (bas, vert)
+  doc.moveTo(cx, cy).lineTo(cx, cy - R0 + 4).lineWidth(1.4).strokeColor(blue).stroke();
+  arrowHead(doc, cx, cy - R0, 'up', blue);
+  doc.moveTo(cx, cy).lineTo(cx, ground - 4).lineWidth(1.4).strokeColor(green).stroke();
+  arrowHead(doc, cx, ground, 'down', green);
+  doc.circle(cx, ground, 2.4).fill(green);
+  badge(doc, `r libre ${n(t.radiusMm)}`, cx + 4, cy - R0 * 0.62, blue);
+  badge(doc, `r roulement ${n(t.rollingRadiusMm)}`, cx + 4, cy + rRoll * 0.42, green);
+  // Diamètre de jante (pointillé)
+  doc.dash(3, { space: 2 });
+  doc.moveTo(cx - rRim, cy).lineTo(cx + rRim, cy).lineWidth(0.8).strokeColor(ink).stroke();
+  doc.undash();
+  badge(doc, `Ø jante ${n(t.rimMm)}`, cx - 6, cy + 4, ink, 'right');
+
+  // Cote du diamètre extérieur, à gauche
+  const xd = cx - R0 - 16;
+  doc.moveTo(xd - 4, cy - R0).lineTo(cx - 6, cy - R0).lineWidth(0.4).strokeColor(C.muted).stroke();
+  doc.moveTo(xd - 4, cy + R0).lineTo(cx - 20, cy + R0).lineWidth(0.4).strokeColor(C.muted).stroke();
+  doc.moveTo(xd, cy - R0 + 4).lineTo(xd, cy + R0 - 4).lineWidth(0.8).strokeColor(ink).stroke();
+  arrowHead(doc, xd, cy - R0, 'up', ink, 4);
+  arrowHead(doc, xd, cy + R0, 'down', ink, 4);
+  doc.save();
+  doc.rotate(-90, { origin: [xd - 4, cy] });
+  doc.font('Helvetica-Bold').fontSize(7).fillColor(ink).text(safe(`Ø extérieur ${n(t.diameterMm)} mm`), xd - 4 - 60, cy - 8, { width: 120, align: 'center', lineBreak: false });
+  doc.restore();
+  doc.font('Helvetica').fontSize(6.6).fillColor(C.text)
+    .text(safe(`Contact au sol (0 ; -${n(t.rollingRadiusMm)} mm) : pneu écrasé sous la charge`), x + 22, ground + 9, { lineBreak: false });
+
+  // Coupe : largeur et hauteur du flanc, même échelle
+  const sx = x + 268;
+  const secW = t.widthMm * s, sw = t.sidewallMm * s;
+  const top = y + 50, rimTop = top + sw;
+  doc.font('Helvetica-Bold').fontSize(7.5).fillColor(C.brand).text('COUPE', sx - 40, y + 7, { width: 80, align: 'center', lineBreak: false });
+  doc.roundedRect(sx - secW / 2, top, secW, sw, Math.min(9, sw / 3)).fill(tread);
+  doc.roundedRect(sx - secW / 2 + 5, top + 6, secW - 10, sw - 6, Math.min(6, sw / 4)).fill(side);
+  for (let i = 1; i < 6; i += 1) {
+    const gx = sx - secW / 2 + (secW * i) / 6;
+    doc.moveTo(gx, top).lineTo(gx, top + 4).lineWidth(1).strokeColor('#111827').stroke();
+  }
+  doc.rect(sx - secW / 2 - 4, rimTop, secW + 8, 9).lineWidth(0.8).fillAndStroke(rimFill, rimEdge);
+  // Cote de largeur (au-dessus)
+  doc.moveTo(sx - secW / 2, top - 4).lineTo(sx - secW / 2, top - 14).moveTo(sx + secW / 2, top - 4).lineTo(sx + secW / 2, top - 14)
+    .lineWidth(0.4).strokeColor(C.muted).stroke();
+  doc.moveTo(sx - secW / 2 + 4, top - 10).lineTo(sx + secW / 2 - 4, top - 10).lineWidth(0.8).strokeColor(ink).stroke();
+  arrowHead(doc, sx - secW / 2, top - 10, 'left', ink, 4);
+  arrowHead(doc, sx + secW / 2, top - 10, 'right', ink, 4);
+  doc.font('Helvetica-Bold').fontSize(7).fillColor(ink).text(`${n(t.widthMm)} mm`, sx - 30, top - 21, { width: 60, align: 'center', lineBreak: false });
+  // Cote du flanc (à droite)
+  const xr = sx + secW / 2 + 9;
+  doc.moveTo(xr, top + 4).lineTo(xr, rimTop - 4).lineWidth(0.8).strokeColor(ink).stroke();
+  arrowHead(doc, xr, top, 'up', ink, 4);
+  arrowHead(doc, xr, rimTop, 'down', ink, 4);
+  doc.font('Helvetica').fontSize(6.4).fillColor(C.muted).text('flanc', xr + 3, (top + rimTop) / 2 - 8, { lineBreak: false });
+  doc.font('Helvetica-Bold').fontSize(7).fillColor(ink).text(`${n(t.sidewallMm)} mm`, xr + 3, (top + rimTop) / 2, { lineBreak: false });
+  doc.font('Helvetica').fontSize(6.3).fillColor(C.text)
+    .text(safe(`Ø extérieur = jante + 2 × flanc\n= ${fmt(t.rimMm, 1)} + 2 × ${fmt(t.sidewallMm, 1)}\n= ${fmt(t.diameterMm, 1)} mm`), sx - 46, rimTop + 18, { width: 92, align: 'center' });
+  doc.font('Helvetica').fontSize(6.3).fillColor(C.text)
+    .text(safe(`Circonférence de roulement\n= 3,05 × ${fmt(t.diameterMm, 1)}\n= ${fmt(t.circumferenceMm, 0)} mm`), sx - 46, rimTop + 54, { width: 92, align: 'center' });
+
+  // Lecture du flanc
+  const fx = x + 346, fw = w - 346 - 10;
+  doc.font('Helvetica-Bold').fontSize(7.5).fillColor(C.brand).text('LECTURE DU FLANC', fx, y + 7, { lineBreak: false });
+  const ref = safe(t.ref);
+  const size = Math.min(12, (fw - 14) / (ref.length * 0.6));
+  doc.roundedRect(fx, y + 20, fw, 22, 4).fill(tread);
+  doc.font('Courier-Bold').fontSize(size).fillColor(C.white).text(ref, fx, y + 31 - size * 0.36, { width: fw, align: 'center', lineBreak: false });
+  let py = y + 50;
+  for (const p of t.parts || []) {
+    const code = safe(p.code);
+    doc.font('Courier-Bold').fontSize(7.5);
+    const cw = Math.max(26, doc.widthOfString(code) + 8);
+    doc.font('Helvetica').fontSize(6.9);
+    const lh = doc.heightOfString(safe(p.label), { width: fw - cw - 6 });
+    const rh = Math.max(12, lh + 2);
+    if (py + rh > y + h - 22) break;
+    doc.roundedRect(fx, py + (rh - 11) / 2, cw, 11, 2).fill(C.brand);
+    doc.font('Courier-Bold').fontSize(7.5).fillColor(C.white).text(code, fx, py + (rh - 11) / 2 + 2.2, { width: cw, align: 'center', lineBreak: false });
+    doc.font('Helvetica').fontSize(6.9).fillColor(C.text).text(safe(p.label), fx + cw + 6, py + (rh - lh) / 2 + 0.5, { width: fw - cw - 6 });
+    py += rh + 3;
+  }
+
+  // Légende du dessin
+  const ly = y + h - 13;
+  doc.moveTo(x + 10, ly + 3).lineTo(x + 24, ly + 3).lineWidth(1.6).strokeColor(blue).stroke();
+  doc.font('Helvetica').fontSize(6.6).fillColor(C.text).text('Rayon libre : pneu gonflé, sans charge', x + 28, ly, { lineBreak: false });
+  doc.moveTo(x + 190, ly + 3).lineTo(x + 204, ly + 3).lineWidth(1.6).strokeColor(green).stroke();
+  doc.text(safe('Rayon de roulement : pneu chargé, en roulant (circonférence ÷ 2 pi), sert aux vitesses'), x + 208, ly, { lineBreak: false });
 }
 
 module.exports = { renderReportPdf, safe };

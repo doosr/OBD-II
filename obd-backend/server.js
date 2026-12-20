@@ -25,6 +25,7 @@ const pedals = require('./pedals');
 const tripStats = require('./trip_stats');
 const { renderReportPdf } = require('./report_pdf');
 const brandLogos = require('./brand_logos');
+const { techSheet } = require('./tech_sheet');
 
 const PORT = process.env.PORT || 3001;
 const app = express();
@@ -2393,7 +2394,36 @@ async function buildVehicleReport(q = {}) {
       ff_rpm: liveSnap.ff_rpm,
       ff_spd: liveSnap.ff_spd,
       ff_tmp: liveSnap.ff_tmp,
-      ff_load: liveSnap.ff_load
+      ff_load: liveSnap.ff_load,
+      // Données lues complètes (rapport PDF) : absentes d'une session enregistrée (undefined)
+      map: liveSnap.map,
+      tps: liveSnap.tps,
+      ign: liveSnap.ign,
+      amb_temp: liveSnap.amb_temp,
+      odometer: liveSnap.odometer,
+      torque_nm: liveSnap.drive?.torque_nm ?? null,
+      power_kw: liveSnap.drive?.power_kw ?? null,
+      gear: liveSnap.drive?.gear ?? null,
+      ff_dtc: liveSnap.ff_dtc || '',
+      mil: liveSnap.mil,
+      diesel: liveSnap.diesel,
+      readiness_known: liveSnap.readiness_known,
+      sys: liveSnap.readiness_known ? {
+        mis: liveSnap.sys_mis, cat: liveSnap.sys_cat, o2: liveSnap.sys_o2,
+        egr: liveSnap.sys_egr, evap: liveSnap.sys_evap, air: liveSnap.sys_air
+      } : null,
+      proto: liveSnap.proto || liveSnap.protocol || '',
+      elm: liveSnap.elm || '',
+      baud: liveSnap.baud,
+      ecus: liveSnap.ecus,
+      conn_mode: liveSnap.conn_mode || '',
+      engine_running: liveSnap.engine_running,
+      ecu_vin: liveSnap.ecu_vin || '',
+      vin_make: liveSnap.vin_make || '',
+      vin_country: liveSnap.vin_country || '',
+      vin_year: liveSnap.vin_year || null,
+      mode06: Array.isArray(liveSnap.mode06) ? liveSnap.mode06 : [],
+      simulated: liveSnap.source === 'simulator'
     } : null,
     dtcs: aggregatedDtcs,
     // Calculateurs du véhicule (dernière lecture du boîtier), null si jamais lus
@@ -2412,9 +2442,23 @@ async function buildVehicleReport(q = {}) {
       ? { type: validGearbox(store.activeVehicle.gearbox), gears: validGears(store.activeVehicle.gears) }
       : null,
     logoKey: brandLogos.logoKey(baseMake),
-    driving: drivingFor(targetVin, targetMakeLc, targetModelLc, q.trip)
+    driving: drivingFor(targetVin, targetMakeLc, targetModelLc, q.trip),
+    // Pneu, rapports, courbe moteur (page Moteur & Boîte) : saisis pour la voiture active seulement
+    tech: activeMatches ? techSheet(driveProfile.profileView(store, store.activeVehicle)) : null,
+    ai: aiDiagnosisFor(targetVin, targetMakeLc, targetModelLc)
   };
   return report;
+}
+
+// Dernière analyse IA gardée pour cette voiture (même VIN, sinon même marque et modèle), null sinon
+function aiDiagnosisFor(targetVin, targetMakeLc, targetModelLc) {
+  const list = Array.isArray(store.aiDiagnoses) ? store.aiDiagnoses : [];
+  const hit = list.find(r => targetVin && String(r.vin || '').toUpperCase() === targetVin)
+    || (!targetVin && targetMakeLc && targetModelLc
+      ? list.find(r => String(r.vehicle || '').toLowerCase().includes(`${targetMakeLc} ${targetModelLc}`))
+      : null);
+  if (!hit || !hit.diagnosis) return null;
+  return { created_at: hit.created_at, model: hit.model, dtc_codes: hit.dtc_codes || [], diagnosis: hit.diagnosis };
 }
 
 // Parcours enregistrés de cette voiture (trip_stats.js) : vrais d'abord ; le simulateur

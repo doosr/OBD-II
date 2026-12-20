@@ -145,6 +145,36 @@ struct ClearTarget {
   uint8_t  nrc = 0;          // motif du refus (0x31 : code seul non effaçable, 0x22 : conditions…)
 };
 
+// Lecture constructeur réglée par le site (contacteur de frein, d'embrayage) : réponse brute
+// décodée par le backend. st : 0 non lu, 1 lu, 2 refusé, 3 pas de réponse, 4 impossible.
+struct DidSignal {
+  String   sig;                 // « 7E0:221940 », « 241/641:1A90 » ; vide = aucune lecture
+  uint32_t tx = 0;              // en-tête CAN du calculateur
+  uint32_t rx = 0;              // adresse de réponse (CAN 11 bits) ; 0 = tx + 8
+  std::vector<uint8_t> req;     // requête (services 1A, 21, 22 seulement)
+  uint8_t  st = 0;
+  String   data;                // octets après l'écho de la requête, en hexadécimal
+  uint32_t readAt = 0;          // millis() de la dernière lecture, 0 = jamais
+};
+
+// Recherche d'adresse (commande SCAN_IDS du site) : une plage d'identifiants lue sur un calculateur,
+// par petits morceaux entre les autres lectures. Le site compare deux passes (pédale relâchée,
+// pédale enfoncée) pour trouver l'octet qui change. Lecture seule (services 1A, 21, 22).
+struct IdScan {
+  uint16_t seq = 0;             // +1 à chaque recherche : le backend enregistre le résultat
+  String   req;                 // « 7E0/7E8:22:1900:256 » (rappel de la demande)
+  String   tag;                 // étiquette du site (« off » pédale relâchée, « on » enfoncée…)
+  uint32_t tx = 0, rx = 0;
+  uint8_t  svc = 0;
+  uint16_t from = 0, count = 0, done = 0;
+  uint16_t ok = 0, refused = 0, silent = 0;   // réponses positives, refus (7F), sans réponse
+  bool     running = false;
+  bool     more = false;        // résultats tronqués (trop de réponses) : plage à réduire
+  String   results;             // « 1900=0A01,1905=FF… » : identifiants qui ont répondu
+  String   err;                 // recherche impossible ou arrêtée, vide sinon
+  unsigned long doneAt = 0;     // fin de la recherche (résultats effacés 60 s plus tard)
+};
+
 struct OBDState {
   LiveData      live;
   FreezeFrame   freeze;
@@ -187,7 +217,59 @@ struct OBDState {
   String        leverSig;
   uint32_t      leverTx = 0;                   // en-tête CAN du calculateur de boîte
   std::vector<uint8_t> leverReq;               // requête de lecture (services 21, 22 seulement)
+  // Contacteurs de frein et d'embrayage (SET_VEHICLE « bsig » / « csig », réglés sur le site).
+  // Gardés en mémoire permanente avec le VIN de la voiture (pedalVin) : le backend les reprend
+  // s'il les a perdus (données du site effacées à chaque redémarrage sur Render).
+  DidSignal     brakeSig;
+  DidSignal     clutchSig;
+  String        pedalVin;
+  IdScan        idScan;                        // recherche d'adresse demandée par le site (SCAN_IDS)
 };
+
+// Règle une lecture de contacteur : « 7E0:221940:00:01:01 » ou « 241/641:1A90 » = en-tête (3 ou 8
+// chiffres hexadécimaux), adresse de réponse facultative (3 chiffres, CAN 11 bits), requête de 2 à
+// 8 octets, lecture seule (services 1A, 21, 22), puis octet, masque et valeur « appuyé » du site
+// (gardés tels quels pour lui, le boîtier ne décode rien). Vide ou invalide = plus de lecture.
+// true si le réglage a changé.
+inline bool setDidSignal(DidSignal& d, const String& s) {
+  String sig = s;
+  sig.trim();
+  sig.toUpperCase();
+  if (sig == d.sig) return false;   // inchangé : la dernière lecture reste valable
+  d = DidSignal();
+  const int colon = sig.indexOf(':');
+  if (colon < 3) return true;
+  String head = sig.substring(0, colon), rx;
+  String req = sig.substring(colon + 1);
+  const int extra = req.indexOf(':');   // « :00:01:01 » : réglage du site, 3 octets hexadécimaux
+  if (extra >= 0) {
+    const String tail = req.substring(extra);
+    req = req.substring(0, extra);
+    if (tail.length() != 9 || tail[3] != ':' || tail[6] != ':') return true;
+    for (unsigned i = 0; i < tail.length(); i++) {
+      if (i % 3 && !isHexadecimalDigit(tail[i])) return true;
+    }
+  }
+  const int slash = head.indexOf('/');
+  if (slash >= 0) {
+    rx = head.substring(slash + 1);
+    head = head.substring(0, slash);
+    if (rx.length() != 3 || head.length() != 3) return true;
+  }
+  if ((head.length() != 3 && head.length() != 8) || req.length() < 4 || req.length() > 16 || req.length() % 2) return true;
+  const String hex = head + rx + req;
+  for (unsigned i = 0; i < hex.length(); i++) {
+    if (!isHexadecimalDigit(hex[i])) return true;
+  }
+  std::vector<uint8_t> bytes;
+  for (unsigned i = 0; i < req.length(); i += 2) bytes.push_back((uint8_t)strtoul(req.substring(i, i + 2).c_str(), nullptr, 16));
+  if (bytes[0] != 0x1A && bytes[0] != 0x21 && bytes[0] != 0x22) return true;   // lecture seule
+  d.tx  = strtoul(head.c_str(), nullptr, 16);
+  d.rx  = rx.length() ? strtoul(rx.c_str(), nullptr, 16) : 0;
+  d.req = bytes;
+  d.sig = sig;
+  return true;
+}
 
 // Règle la lecture du levier : « 7E1:223815 » = en-tête (3 ou 8 chiffres hexadécimaux) et requête
 // de 2 à 8 octets, lecture seule (services 21 et 22). Vide ou invalide = plus de lecture.

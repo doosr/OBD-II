@@ -159,22 +159,40 @@ bool DtcScanner::_target(uint32_t tx, uint32_t rx) {
   return _elm.send(cra, 300).indexOf('?') < 0;
 }
 
-// Identifiant constructeur (levier de boîte) : requête physique, réponse positive = service + 0x40
-// suivi de l'écho de la requête, puis les données. Lecture seule : tout autre service est refusé
-// ici aussi (le backend n'envoie que ceux-là).
-uint8_t DtcScanner::readDid(uint32_t tx, const std::vector<uint8_t>& req, std::vector<uint8_t>& data) {
+// Identifiant constructeur (levier, contacteurs de pédales) : requête physique, réponse positive =
+// service + 0x40 suivi de l'écho de la requête, puis les données. Lecture seule : tout autre
+// service que 1A, 21, 22 est refusé ici aussi (le backend n'envoie que ceux-là).
+uint8_t DtcScanner::readDid(uint32_t tx, const std::vector<uint8_t>& req, std::vector<uint8_t>& data, uint32_t rx) {
   data.clear();
+  if (!beginRead(tx, rx)) return 4;
+  uint8_t nrc = 0;
+  const uint8_t st = queryDid(req, data, nrc);
+  endRead();
+  return st;
+}
+
+bool DtcScanner::beginRead(uint32_t tx, uint32_t rx) {
+  if (!_elm.isCan() || !_adapterSupportsFilter) return false;
+  if ((_elm.bus() == obd::Bus::CAN29) != (tx > 0x7FF)) return false;   // en-tête d'un autre bus
+  if (!_target(tx, rx)) {
+    _adapterSupportsFilter = false;
+    endRead();
+    return false;
+  }
+  return true;
+}
+
+void DtcScanner::endRead() {
+  _restoreFunctionalHeader();
+  _elm.setHeaders(false);
+}
+
+uint8_t DtcScanner::queryDid(const std::vector<uint8_t>& req, std::vector<uint8_t>& data, uint8_t& nrc) {
+  data.clear();
+  nrc = 0;
   if (req.size() < 2 || req.size() > 8) return 4;
   const uint8_t svc = req[0];
-  if (svc != 0x21 && svc != 0x22) return 4;
-  if (!_elm.isCan() || !_adapterSupportsFilter) return 4;
-  if ((_elm.bus() == obd::Bus::CAN29) != (tx > 0x7FF)) return 4;   // en-tête d'un autre bus
-  if (!_target(tx)) {
-    _adapterSupportsFilter = false;
-    _restoreFunctionalHeader();
-    _elm.setHeaders(false);
-    return 4;
-  }
+  if (svc != 0x1A && svc != 0x21 && svc != 0x22) return 4;
   String cmd;
   char h[3];
   for (uint8_t b : req) {
@@ -185,7 +203,10 @@ uint8_t DtcScanner::readDid(uint32_t tx, const std::vector<uint8_t>& req, std::v
   for (const auto& m : _elm.query(cmd, 800)) {
     const auto& d = m.data;
     if (d.size() >= 3 && d[0] == 0x7F && d[1] == svc) {
-      if (d[2] != 0x78) st = 2;               // 78 = réponse en attente, pas un refus
+      if (d[2] != 0x78) {                     // 78 = réponse en attente, pas un refus
+        st = 2;
+        nrc = d[2];
+      }
       continue;
     }
     if (d.size() < req.size() || d[0] != (uint8_t)(svc + 0x40)) continue;
@@ -196,8 +217,6 @@ uint8_t DtcScanner::readDid(uint32_t tx, const std::vector<uint8_t>& req, std::v
     st = 1;
     break;
   }
-  _restoreFunctionalHeader();
-  _elm.setHeaders(false);
   return st;
 }
 

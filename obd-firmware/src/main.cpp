@@ -177,6 +177,15 @@ static void stopEngineSession(bool carAnswers) {
                 carAnswers ? "régime 0" : "plus de réponse");
 }
 
+// Lectures de pédales oubliées (voiture perdue ou rebranchée) : pas d'ancien état affiché
+static void forgetPedalReads() {
+  for (DidSignal* d : {&state.brakeSig, &state.clutchSig}) {
+    d->st = 0;
+    d->data = "";
+    d->readAt = 0;
+  }
+}
+
 // ─── Communication perdue (contact coupé, prise débranchée) ──
 static void onObdLost() {
   Serial.println("[OBD] ✗ Communication perdue — reconnexion automatique");
@@ -185,6 +194,7 @@ static void onObdLost() {
   state.engineRunning = false;
   state.ecuCount = 0;
   state.live = LiveData();
+  forgetPedalReads();
   lastObdRetry = millis();
   dtcChanged = true;
 }
@@ -263,6 +273,132 @@ static void runModuleScan(const String& payload) {
   webServer.broadcastState(state);
 }
 
+// Octets en hexadécimal (au plus max octets)
+static String bytesHex(const std::vector<uint8_t>& data, size_t max) {
+  String s;
+  char h[3];
+  for (size_t i = 0; i < data.size() && i < max; i++) {
+    snprintf(h, sizeof(h), "%02X", data[i]);
+    s += h;
+  }
+  return s;
+}
+
+// ─── Recherche d'adresse (contacteurs de pédales) ────────────
+// Le site demande une plage d'identifiants d'un calculateur : {"tx":"7E0","rx":"7E8","svc":"22",
+// "from":"1900","n":256,"tag":"off"}. Lecture seule (services 1A, 21, 22), au plus 256 identifiants,
+// par morceaux dans loop() (idScanSlice) : la page, le backend et Warsha continuent de vivre.
+// Le site compare deux passes (pédale relâchée, pédale enfoncée). Jamais envoyé à Warsha.
+static void finishIdScan(const String& err) {
+  IdScan& s = state.idScan;
+  s.running = false;
+  s.err = err;
+  s.doneAt = millis();
+  if (!s.doneAt) s.doneAt = 1;
+  Serial.printf("[IDS] Recherche n°%u terminée : %u/%u lus, %u réponses, %u refus, %u sans réponse%s%s\n",
+                (unsigned)s.seq, (unsigned)s.done, (unsigned)s.count, (unsigned)s.ok, (unsigned)s.refused,
+                (unsigned)s.silent, err.length() ? " — " : "", err.c_str());
+  dtcChanged = true;   // résultat envoyé tout de suite au backend
+}
+
+static void startIdScan(const String& payload) {
+  IdScan& s = state.idScan;
+  const uint16_t seq = s.seq + 1;
+  s = IdScan();        // libère les résultats précédents
+  s.seq = seq;
+  JsonDocument doc;
+  if (deserializeJson(doc, payload) != DeserializationError::Ok) return finishIdScan("Demande illisible");
+  for (const char* p = doc["tag"] | ""; *p && s.tag.length() < 8; p++) {
+    if (isalnum((unsigned char)*p)) s.tag += *p;   // texte sûr pour le JSON
+  }
+  String tx = doc["tx"] | "", rx = doc["rx"] | "", from = doc["from"] | "";
+  tx.toUpperCase();
+  rx.toUpperCase();
+  from.toUpperCase();
+  const String hex = tx + rx + from;
+  bool ok = (tx.length() == 3 || tx.length() == 8) && (rx.length() == 0 || (rx.length() == 3 && tx.length() == 3)) &&
+            from.length() >= 1 && from.length() <= 4;
+  for (unsigned i = 0; ok && i < hex.length(); i++) ok = isHexadecimalDigit(hex[i]);
+  s.svc   = (uint8_t)strtoul(doc["svc"] | "0", nullptr, 16);
+  s.tx    = strtoul(tx.c_str(), nullptr, 16);
+  s.rx    = rx.length() ? strtoul(rx.c_str(), nullptr, 16) : 0;
+  s.from  = (uint16_t)strtoul(from.c_str(), nullptr, 16);
+  const long n = doc["n"] | 0L;
+  const long top = (s.svc == 0x22) ? 0x10000L : 0x100L;   // 22 : identifiant sur 2 octets, sinon 1
+  ok = ok && (s.svc == 0x1A || s.svc == 0x21 || s.svc == 0x22) && n >= 1 && n <= 256 && (long)s.from + n <= top;
+  s.count = ok ? (uint16_t)n : 0;
+  char req[48];
+  snprintf(req, sizeof(req), "%s%s%s:%02X:%0*X:%u", tx.c_str(), rx.length() ? "/" : "", rx.c_str(),
+           (unsigned)s.svc, s.svc == 0x22 ? 4 : 2, (unsigned)s.from, (unsigned)s.count);
+  s.req = ok ? String(req) : String();
+  if (!ok) return finishIdScan("Demande invalide (calculateur, service 1A/21/22 ou plage)");
+  if (!state.obdReady) return finishIdScan("Véhicule non connecté (contact mis ?)");
+  s.running = true;
+  Serial.printf("[IDS] Recherche n°%u : %s (%s)\n", (unsigned)s.seq, s.req.c_str(), s.tag.c_str());
+}
+
+static void idScanSlice() {
+  IdScan& s = state.idScan;
+  if (!s.running) {
+    if (s.doneAt && s.results.length() && millis() - s.doneAt > IDS_KEEP_MS) s.results = String();   // RAM rendue
+    return;
+  }
+  if (!state.obdReady) return finishIdScan("Voiture déconnectée pendant la recherche");
+  // Moteur tournant : un seul morceau par cycle rapide, juste après l'envoi Warsha
+  static unsigned long sliceFast = 0;
+  if (state.engineRunning) {
+    if (sliceFast == lastFast) return;
+    sliceFast = lastFast;
+  }
+  if (!scanner.beginRead(s.tx, s.rx)) {
+    return finishIdScan("Lecture impossible : bus K-Line, adaptateur sans filtre de réception (ATCRA) "
+                        "ou en-tête d'un autre bus CAN");
+  }
+  String err;
+  std::vector<uint8_t> req, data;
+  const uint8_t slice = state.engineRunning ? IDS_SLICE_RUN : IDS_SLICE_IDLE;
+  for (uint8_t k = 0; k < slice && s.done < s.count; k++) {
+    const uint32_t id = (uint32_t)s.from + s.done;
+    req.clear();
+    req.push_back(s.svc);
+    if (s.svc == 0x22) req.push_back((uint8_t)(id >> 8));
+    req.push_back((uint8_t)(id & 0xFF));
+    uint8_t nrc = 0;
+    const uint8_t st = scanner.queryDid(req, data, nrc);
+    s.done++;
+    if (st == 1) {
+      s.ok++;
+      char e[8];
+      snprintf(e, sizeof(e), "%0*X=", s.svc == 0x22 ? 4 : 2, (unsigned)id);
+      const String entry = String(e) + bytesHex(data, 40);
+      if (s.results.length() + entry.length() + 1 > IDS_MAX_CHARS) {
+        s.more = true;   // trop de réponses : le site demande une plage plus petite
+      } else {
+        if (s.results.length()) s.results += ',';
+        s.results += entry;
+      }
+    } else if (st == 2) {
+      s.refused++;
+      // Service inconnu du calculateur (11) ou pas dans cette session (7F) : inutile de continuer
+      if (nrc == 0x11 || nrc == 0x7F) {
+        char m[96];
+        snprintf(m, sizeof(m), "Le calculateur refuse le service %02X (motif %02X) : essayer un autre service", (unsigned)s.svc, (unsigned)nrc);
+        err = m;
+        break;
+      }
+    } else {
+      s.silent++;
+    }
+    // Calculateur muet : arrêt après 4 identifiants sans aucune réponse (adresse fausse ?)
+    if (s.done >= 4 && s.ok + s.refused == 0) {
+      err = "Aucune réponse de ce calculateur (adresse de requête ou de réponse fausse ?)";
+      break;
+    }
+  }
+  scanner.endRead();
+  if (err.length() || s.done >= s.count) finishIdScan(err);
+}
+
 // ─── VIN lu dans la voiture ──────────────────────────────────
 // Autre voiture que la précédente : on oublie sa marque et son modèle. Le backend
 // renvoie ceux du nouveau VIN (SET_VEHICLE) après l'avoir décodé.
@@ -289,6 +425,7 @@ static void onObdConnected() {
   state.engineRunning = false;
   state.live = LiveData();
   state.live.battVolt = voltOrNan(elm.status().voltage);
+  forgetPedalReads();
 
   state.ecuCount = scanner.discoverEcus();
   reader.detectSupportedPids();
@@ -369,6 +506,23 @@ static void applyVehicle(const String& json) {
   if (state.vehicle.vin.length() != 17 && doc["vin"].is<const char*>()) state.vehicle.vin = doc["vin"].as<String>();
   if (doc["lsig"].is<const char*>() && setLeverSignal(state, doc["lsig"].as<String>())) {
     Serial.printf("[LEV] Levier de boîte : %s\n", state.leverSig.length() ? state.leverSig.c_str() : "pas de lecture");
+  }
+  bool pedalsChanged = false;
+  if (doc["bsig"].is<const char*>() && setDidSignal(state.brakeSig, doc["bsig"].as<String>())) {
+    Serial.printf("[PED] Contacteur de frein : %s\n", state.brakeSig.sig.length() ? state.brakeSig.sig.c_str() : "pas de lecture");
+    pedalsChanged = true;
+  }
+  if (doc["csig"].is<const char*>() && setDidSignal(state.clutchSig, doc["csig"].as<String>())) {
+    Serial.printf("[PED] Contacteur d'embrayage : %s\n", state.clutchSig.sig.length() ? state.clutchSig.sig.c_str() : "pas de lecture");
+    pedalsChanged = true;
+  }
+  // Mémoire permanente, avec le VIN de la voiture : le backend les reprend s'il les a perdus
+  if (pedalsChanged) {
+    state.pedalVin = (state.brakeSig.sig.length() || state.clutchSig.sig.length())
+                     ? (state.ecuVin.length() == 17 ? state.ecuVin : state.vehicle.vin) : String();
+    prefs.putString("bsig", state.brakeSig.sig);
+    prefs.putString("csig", state.clutchSig.sig);
+    prefs.putString("pvin", state.pedalVin);
   }
   Serial.printf("[VEH] %s %s %s\n", state.vehicle.make.c_str(), state.vehicle.model.c_str(), state.vehicle.year.c_str());
 }
@@ -469,6 +623,8 @@ static void runBackendCommands(const std::vector<BackendCommand>& commands) {
       }
     } else if (cmd == "SCAN_MODULES") {
       runModuleScan(c.payload);
+    } else if (cmd == "SCAN_IDS") {
+      startIdScan(c.payload);
     } else if (cmd == "REBOOT") {
       delay(200);
       ESP.restart();
@@ -537,6 +693,52 @@ static void readLever() {
   }
 }
 
+// ─── Contacteurs de frein et d'embrayage (lectures réglées sur le site) ───
+// À chaque cycle (au plus toutes les PEDAL_PERIOD_MS), contact mis ou moteur tournant (après
+// l'envoi Warsha) ; refusé ou sans réponse : nouvel essai toutes les LEVER_RETRY_MS. Même requête
+// pour les deux pédales (octets différents) : une seule lecture. Réponse brute décodée par le
+// backend, jamais envoyée à Warsha. Pas pendant une recherche d'adresse (même calculateur).
+static void logPedal(const char* name, const DidSignal& d, String& last) {
+  const String now = String(d.st) + ":" + d.data;
+  if (now == last) return;
+  last = now;
+  Serial.printf("[PED] %s %s → %s\n", name, d.sig.c_str(),
+                d.st == 1 ? d.data.c_str() : d.st == 2 ? "refusé" : d.st == 3 ? "pas de réponse" : "impossible");
+}
+
+static bool pedalDue(const DidSignal& d) {
+  if (!d.tx || d.req.empty()) return false;
+  const unsigned long wait = (d.st <= 1) ? PEDAL_PERIOD_MS : LEVER_RETRY_MS;
+  return !d.readAt || millis() - d.readAt >= wait;
+}
+
+static void readPedals() {
+  static String lastBrake, lastClutch;
+  DidSignal& b = state.brakeSig;
+  DidSignal& c = state.clutchSig;
+  if (state.idScan.running) return;
+  std::vector<uint8_t> data;
+  if (pedalDue(b)) {
+    b.st = scanner.readDid(b.tx, b.req, data, b.rx);
+    b.data = bytesHex(data, 40);
+    b.readAt = millis();
+    if (!b.readAt) b.readAt = 1;
+    if (c.tx == b.tx && c.rx == b.rx && c.req == b.req) {
+      c.st = b.st;
+      c.data = b.data;
+      c.readAt = b.readAt;
+    }
+    logPedal("Frein", b, lastBrake);
+  }
+  if (pedalDue(c)) {
+    c.st = scanner.readDid(c.tx, c.req, data, c.rx);
+    c.data = bytesHex(data, 40);
+    c.readAt = millis();
+    if (!c.readAt) c.readAt = 1;
+  }
+  if (c.tx) logPedal("Embrayage", c, lastClutch);
+}
+
 // ─── Contact mis, moteur arrêté : lecture sans envoi Warsha ──
 // Mêmes valeurs que moteur tournant (groupe rapide, groupe lent toutes les 10 s),
 // pour la page locale et le backend. Régime > 0 = démarrage ; deux lectures sans
@@ -577,6 +779,7 @@ static void runIdleRead() {
       if (reader.readVIN(state.ecuVin)) applyEcuVin();
     }
     readLever();   // contact mis, pied sur le frein : levier P, R, N, D, S, M
+    readPedals();  // contacteurs de frein et d'embrayage (réglés sur le site)
     logAllValues("contact");
   }
   webServer.broadcastState(state);
@@ -632,6 +835,7 @@ static void runFastCycle() {
   const unsigned long gap = pushToWarsha(true);
   reader.readGear(state.live);   // après l’envoi Warsha : ne le retarde pas
   readLever();
+  readPedals();
 
   // Groupe lent : un tour toutes les 10 s (le suivant ne commence qu'une fois le précédent
   // fini), lu dans le temps qui reste avant le cycle suivant. Au moins un élément par cycle
@@ -695,6 +899,14 @@ void setup() {
     Serial.println("[OBD] ⚠ " + state.btError);
   }
   Serial.printf("[RAM] Libre au démarrage : %u o\n", (unsigned)ESP.getFreeHeap());
+  // Contacteurs de pédales réglés sur le site (relus jusqu'à ce que le site en envoie d'autres)
+  if (prefs.isKey("bsig")) setDidSignal(state.brakeSig, prefs.getString("bsig", ""));
+  if (prefs.isKey("csig")) setDidSignal(state.clutchSig, prefs.getString("csig", ""));
+  if (prefs.isKey("pvin")) state.pedalVin = prefs.getString("pvin", "");
+  if (state.brakeSig.sig.length() || state.clutchSig.sig.length()) {
+    Serial.printf("[PED] Mémorisés : frein %s, embrayage %s (VIN %s)\n", state.brakeSig.sig.c_str(),
+                  state.clutchSig.sig.c_str(), state.pedalVin.c_str());
+  }
   state.connSetting = savedMode;
   scanner.setUdsEnabled(OBD_UDS_SCAN != 0);
   webServer.begin();
@@ -772,6 +984,9 @@ void loop() {
   if (state.obdReady && state.engineRunning && millis() - lastFast >= LIVE_REFRESH_MS) {
     runFastCycle();
   }
+
+  // Recherche d'adresse demandée par le site : un morceau de la plage à chaque tour
+  if (state.idScan.running || state.idScan.results.length()) idScanSlice();
 
   // Relecture complète des défauts (bloque jusqu'à ~15 s, aucun envoi pendant ce temps)
   if (state.obdReady && millis() - lastDtcScan >= DTC_RESCAN_MS) {

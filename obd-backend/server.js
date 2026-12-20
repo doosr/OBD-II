@@ -21,6 +21,7 @@ const ecuModules = require('./ecu_modules');
 const dtcClear = require('./dtc_clear');
 const driveProfile = require('./drive_profile');
 const moduleTables = require('./module_tables');
+const pedals = require('./pedals');
 
 const PORT = process.env.PORT || 3001;
 const app = express();
@@ -201,6 +202,26 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     lsig: typeof payload.lsig === 'string' ? payload.lsig.toUpperCase().slice(0, 30) : null,
     lv_st: [1, 2, 3, 4].includes(Number(payload.lv_st)) ? Number(payload.lv_st) : 0,
     lv_raw: /^[0-9A-F]{2,32}$/i.test(String(payload.lv || '')) ? String(payload.lv).toUpperCase() : '',
+    // Contacteurs de frein et d'embrayage (pedals.js) : même principe que le levier
+    bsig: typeof payload.bsig === 'string' ? payload.bsig.toUpperCase().slice(0, 30) : null,
+    csig: typeof payload.csig === 'string' ? payload.csig.toUpperCase().slice(0, 30) : null,
+    brk_st: [1, 2, 3, 4].includes(Number(payload.brk_st)) ? Number(payload.brk_st) : 0,
+    brk_raw: /^[0-9A-F]{2,80}$/i.test(String(payload.brk || '')) ? String(payload.brk).toUpperCase() : '',
+    clu_st: [1, 2, 3, 4].includes(Number(payload.clu_st)) ? Number(payload.clu_st) : 0,
+    clu_raw: /^[0-9A-F]{2,80}$/i.test(String(payload.clu || '')) ? String(payload.clu).toUpperCase() : '',
+    // Recherche d'adresse (SCAN_IDS) : avancement, puis identifiants qui ont répondu
+    ids_seq: Number.isInteger(payload.ids_seq) ? payload.ids_seq : null,
+    ids_req: typeof payload.ids_req === 'string' ? payload.ids_req.toUpperCase().slice(0, 40) : '',
+    ids_tag: typeof payload.ids_tag === 'string' ? payload.ids_tag.slice(0, 8) : '',
+    ids_run: payload.ids_run === true,
+    ids_done: Number.isInteger(payload.ids_done) ? payload.ids_done : null,
+    ids_n: Number.isInteger(payload.ids_n) ? payload.ids_n : null,
+    ids_ok: Number.isInteger(payload.ids_ok) ? payload.ids_ok : null,
+    ids_ref: Number.isInteger(payload.ids_ref) ? payload.ids_ref : null,
+    ids_none: Number.isInteger(payload.ids_none) ? payload.ids_none : null,
+    ids_more: payload.ids_more === true,
+    ids_err: String(payload.ids_err || '').slice(0, 200),
+    ids: typeof payload.ids === 'string' && payload.ids.length <= 4000 && /^[0-9A-F=,]*$/i.test(payload.ids) ? payload.ids.toUpperCase() : null,
     ff_rpm: numOrNull(payload.ff_rpm),
     ff_spd: numOrNull(payload.ff_spd),
     ff_tmp: numOrNull(payload.ff_tmp),
@@ -397,6 +418,7 @@ function vehicleForBox() {
   Object.keys(driveProfile.cleanTransmission()).forEach((k) => delete rest[k]);
   rest.gearbox = boxGearbox(rest.gearbox);   // CVT : « auto » pour le boîtier (conseil sur l'accélérateur)
   rest.lsig = driveProfile.leverSignalFor(store.activeVehicle);   // levier de boîte à lire, '' = aucun
+  Object.assign(rest, pedals.boxSignals(store, store.activeVehicle));   // contacteurs de frein / embrayage
   return rest;
 }
 
@@ -524,7 +546,19 @@ async function syncVehicleWithBox(rawBody, frame) {
   const gearboxDiffers = (['auto', 'manual'].includes(p.gearbox) && p.gearbox !== boxGearbox(store.activeVehicle.gearbox))
     || (p.gears !== undefined && validGears(p.gears) !== Math.min(validGears(store.activeVehicle.gears), 7))   // boîtier : 7 au plus
     // Lecture du levier différente (boîtier redémarré) ; absente = ancien firmware, rien à renvoyer
-    || (typeof p.lsig === 'string' && p.lsig.toUpperCase() !== driveProfile.leverSignalFor(store.activeVehicle));
+    || (typeof p.lsig === 'string' && p.lsig.toUpperCase() !== driveProfile.leverSignalFor(store.activeVehicle))
+    // Contacteurs de frein / embrayage : même principe (repris du boîtier si le site les a perdus)
+    || (() => {
+      if (sameCar && pedals.adoptFromBox(store, store.activeVehicle, p)) {
+        console.log(`[PÉDALES] Réglages repris du boîtier : frein ${p.bsig || '—'}, embrayage ${p.csig || '—'}`);
+        // SET_VEHICLE déjà en attente (voiture décodée à l'instant, sans réglage) : refait avec ceux-ci
+        if (store.pendingCommands.some(c => c.action === 'SET_VEHICLE')) queueVehicleForBox();
+        saveStore(store);
+      }
+      const want = pedals.boxSignals(store, store.activeVehicle);
+      return (typeof p.bsig === 'string' && p.bsig.toUpperCase() !== want.bsig)
+        || (typeof p.csig === 'string' && p.csig.toUpperCase() !== want.csig);
+    })();
   if (sameCar && (!knownValue(boxMake) || gearboxDiffers) && knownValue(store.activeVehicle.make) && now - autoVehicle.syncedAt > 60000) {
     autoVehicle.syncedAt = now;
     queueVehicleForBox();
@@ -596,6 +630,73 @@ function recordModuleScan(frame) {
   const sum = ecuModules.summarize(scan.modules);
   console.log(`[MODULES] Lecture n°${seq} : ${scan.error || `${sum.answering}/${sum.total} répondent, ${sum.faulty} en défaut`}`);
   broadcastWs({ type: 'modules_updated', scan });
+}
+
+// ─── Recherche d'adresse des contacteurs de pédales (pedals.js) ───────────────
+// Demande du site : passe demandée → remise au boîtier → passe reçue (ids_seq)
+let lastIdsSeq = null;
+let pedalScanRequest = null;   // { key, tag, requestedAt, deliveredAt, doneAt, error }
+
+function queuePedalScan(scan) {
+  const cmd = { id: Date.now(), action: 'SCAN_IDS', payload: scan.payload, createdAt: new Date().toISOString() };
+  store.pendingCommands = store.pendingCommands.filter(c => c.action !== 'SCAN_IDS');
+  store.pendingCommands.push(cmd);
+  pedalScanRequest = { key: scan.key, tag: scan.tag, requestedAt: cmd.createdAt, deliveredAt: null, doneAt: null, error: '' };
+  saveStore(store);
+  return cmd;
+}
+
+// Avancement pour la page : demande + passe en cours sur le boîtier
+function pedalScanProgress() {
+  const f = latestTelemetry || {};
+  const req = pedalScanRequest
+    ? { ...pedalScanRequest, expired: !pedalScanRequest.deliveredAt && Date.now() - Date.parse(pedalScanRequest.requestedAt) > COMMAND_TTL_MS }
+    : null;
+  const box = Number.isInteger(f.ids_seq) && f.ids_seq > 0
+    ? { seq: f.ids_seq, key: f.ids_req, tag: f.ids_tag, running: f.ids_run, done: f.ids_done, n: f.ids_n, ok: f.ids_ok, err: f.ids_err }
+    : null;
+  return { request: req, box };
+}
+
+function recordPedalScan(frame) {
+  const seq = frame.ids_seq;
+  if (!Number.isInteger(seq) || seq <= 0 || frame.ids_run) return;
+  if (seq === lastIdsSeq) return;
+  lastIdsSeq = seq;
+  const pass = pedals.recordScan(store, store.activeVehicle, frame);
+  if (pedalScanRequest && !pedalScanRequest.doneAt && pedalScanRequest.key === frame.ids_req && pedalScanRequest.tag === frame.ids_tag) {
+    pedalScanRequest.doneAt = frame.isoTime;
+    pedalScanRequest.error = frame.ids_err || '';
+  }
+  if (!pass) return;
+  saveStore(store);
+  console.log(`[PÉDALES] Passe ${frame.ids_tag} ${frame.ids_req} : ${pass.err || `${Object.keys(pass.results).length} identifiant(s) lus, ${pass.refused} refus, ${pass.none} sans réponse`}`);
+  broadcastWs({ type: 'pedals_updated' });
+}
+
+function pedalsView() {
+  const v = store.activeVehicle;
+  const f = latestTelemetry || {};
+  const s = pedals.signalsFor(store, v);
+  return {
+    vehicle: { key: moduleTables.vehicleKey(v), make: v.make, model: v.model, year: v.year, vin: v.vin || '' },
+    signals: { brake: s.brake, clutch: s.clutch },
+    live: pedals.liveState(store, v, f),
+    box: {
+      online: Boolean(lastBoxTimestamp) && Date.now() - lastBoxTimestamp < 30000,
+      obdReady: f.obd_ready === true,
+      engineRunning: f.engine_running === true,
+      firmware: f.bsig != null,
+      brake: { st: f.brk_st || 0, raw: f.brk_raw || '' },
+      clutch: { st: f.clu_st || 0, raw: f.clu_raw || '' }
+    },
+    scan: pedalScanProgress(),
+    ranges: pedals.scansView(store, v),
+    services: pedals.SERVICES,
+    passes: pedals.PASSES,
+    maxIds: pedals.MAX_SCAN_IDS,
+    suggestions: pedals.suggestions(v, store)
+  };
 }
 
 // Dernière lecture des calculateurs pour un véhicule (VIN, sinon marque / modèle)
@@ -755,6 +856,8 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     stopSimulator();
   }
   const frame = normalizeObdFrame(rawBody, source);
+  // Contacteurs de frein / embrayage (réglés sur le site) : appuyé, relâché ou pourquoi pas lu
+  if (source !== 'simulator') frame.pedals = pedals.liveState(store, store.activeVehicle, frame);
   // Rapport engagé / optimal, couple, puissance (frame.drive) ; le simulateur n'apprend rien
   if (driveProfile.onFrame(frame, store, { learn: source !== 'simulator' }) && Date.now() - lastDriveSave > 30000) {
     lastDriveSave = Date.now();
@@ -791,7 +894,10 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     tq_nm: frame.drive?.torque_nm ?? null,
     // Rapport engagé et levier lu (boîte auto) : changements de rapport du jumeau numérique
     gear: frame.drive?.gear_state === 'gear' && frame.drive.gear > 0 ? frame.drive.gear : null,
-    lv: frame.drive?.lever?.state === 'read' ? frame.drive.lever.pos || null : null
+    lv: frame.drive?.lever?.state === 'read' ? frame.drive.lever.pos || null : null,
+    // Pédales : true appuyée, false relâchée, null pas lue
+    brk: frame.pedals ? pedals.pressedOf(frame.pedals).brake : null,
+    clu: frame.pedals ? pedals.pressedOf(frame.pedals).clutch : null
   });
   if (telemetryStream.length > MAX_STREAM_POINTS) {
     telemetryStream.shift();
@@ -807,6 +913,7 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     ai.onFrame(frame);
     recordModuleScan(frame);
     recordClearResult(frame);
+    recordPedalScan(frame);
   }
 
   // Enregistrement auto si nouveaux DTC détectés (hors doublons consécutifs)
@@ -1108,6 +1215,9 @@ app.post('/api/obd/ingest', (req, res) => {
   if (modScanRequest && !modScanRequest.deliveredAt && commandsToDeliver.some(c => c.action === 'SCAN_MODULES')) {
     modScanRequest.deliveredAt = new Date().toISOString();
   }
+  if (pedalScanRequest && !pedalScanRequest.deliveredAt && commandsToDeliver.some(c => c.action === 'SCAN_IDS')) {
+    pedalScanRequest.deliveredAt = new Date().toISOString();
+  }
   if (store.clearPending && commandsToDeliver.some(c => c.action === 'CLEAR_DTC')) {
     store.clearPending.deliveredAt = new Date().toISOString();
     broadcastWs({ type: 'clear_state', clear: clearView() });
@@ -1395,6 +1505,44 @@ app.post('/api/obd/modules/table', requireAdmin, (req, res) => {
 });
 
 // 4 quater. Conduite : rapports appris, rapport optimal, puissance et couple de la voiture active
+// ─── Contacteurs de frein et d'embrayage (pedals.js) ─────────────────────────
+app.get('/api/obd/pedals', (req, res) => {
+  res.json({ success: true, ...pedalsView() });
+});
+
+// Réglage d'une pédale : { pedal: 'brake' | 'clutch', signal: { tx, rx, req, byte, mask, on } | null }
+app.post('/api/obd/pedals', requireAdmin, (req, res) => {
+  try {
+    const { pedal, signal } = req.body || {};
+    pedals.setSignal(store, store.activeVehicle, pedal, signal || null);
+    queueVehicleForBox();   // le boîtier lit la nouvelle adresse au prochain envoi
+    saveStore(store);
+    res.json({ success: true, ...pedalsView() });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, error: err.message });
+  }
+});
+
+// Passe de recherche : { tx, rx, svc, from, n, tag: 'off' | 'on' | 'off2' }
+app.post('/api/obd/pedals/scan', requireAdmin, (req, res) => {
+  try {
+    const scan = pedals.cleanScan(req.body || {});
+    queuePedalScan(scan);
+    console.log(`[PÉDALES] Passe ${scan.tag} demandée au boîtier : ${scan.key}`);
+    res.json({ success: true, ...pedalsView() });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, error: err.message });
+  }
+});
+
+// Passes effacées : une plage ({ key }) ou toutes celles de la voiture
+app.delete('/api/obd/pedals/scan', requireAdmin, (req, res) => {
+  const key = typeof req.body?.key === 'string' ? req.body.key : '';
+  pedals.clearScans(store, store.activeVehicle, key);
+  saveStore(store);
+  res.json({ success: true, ...pedalsView() });
+});
+
 app.get('/api/obd/drive', (req, res) => {
   res.json({ success: true, data: driveProfile.profileView(store) });
 });

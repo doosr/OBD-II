@@ -38,6 +38,9 @@ const DEFAULT_STORE = {
   // Lectures des calculateurs envoyées par le boîtier (ecu_modules.js), la plus récente en premier
   moduleScans: [],
   moduleTables: {},     // adresses des calculateurs corrigées à l'atelier, par voiture (module_tables.js)
+  // Contacteurs de frein et d'embrayage (pedals.js) : lecture réglée par voiture, passes de recherche
+  pedalSignals: {},
+  pedalScans: {},
   // Test en cours (voiture diagnostiquée) ; nouveau test automatique quand la voiture change
   currentTest: null,
   autoNewTest: true,

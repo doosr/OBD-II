@@ -168,6 +168,16 @@ static const char* const OBD_PROTO_NAMES[OBD_PROTO_COUNT] = {
 // LEVER_PERIOD_MS ; refusé ou sans réponse, nouvel essai toutes les LEVER_RETRY_MS seulement
 #define LEVER_PERIOD_MS 2000UL
 #define LEVER_RETRY_MS  30000UL
+// Contacteurs de frein et d'embrayage (lectures réglées sur le site) : relus à chaque cycle, au plus
+// toutes les PEDAL_PERIOD_MS ; refusé ou sans réponse, nouvel essai toutes les LEVER_RETRY_MS
+#define PEDAL_PERIOD_MS 1000UL
+// Recherche d'adresse (SCAN_IDS) : identifiants lus par morceau, moteur arrêté / moteur tournant
+// (un morceau par cycle rapide : l'envoi Warsha garde son rythme), taille maximale des résultats
+// et durée pendant laquelle ils restent envoyés au backend
+#define IDS_SLICE_IDLE  12
+#define IDS_SLICE_RUN   4
+#define IDS_MAX_CHARS   3000
+#define IDS_KEEP_MS     60000UL
 // 1 = une ligne par cycle sur le port série (durée de lecture, écart entre envois)
 #define LOG_CYCLES      1
 // 1 = toutes les valeurs lues dans la voiture sur le port série : chaque seconde moteur

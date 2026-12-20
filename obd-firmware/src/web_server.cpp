@@ -1283,6 +1283,27 @@ String OBDWebServer::_buildJson() {
   // Levier de boîte : lecture réglée par le backend, état et réponse brute (backend seulement)
   j += "\"lsig\":\"" + _state.leverSig + "\",";
   if (l.leverSt) j += "\"lv_st\":" + String(l.leverSt) + ",\"lv\":\"" + l.leverData + "\",";
+  // Contacteurs de frein et d'embrayage : lectures réglées sur le site, état et réponse brute
+  {
+    const DidSignal& b = _state.brakeSig;
+    const DidSignal& c = _state.clutchSig;
+    j += "\"bsig\":\"" + b.sig + "\",\"csig\":\"" + c.sig + "\",";
+    if (b.sig.length() || c.sig.length()) j += "\"psig_vin\":\"" + _state.pedalVin + "\",";   // voiture de ces réglages
+    if (b.st) j += "\"brk_st\":" + String(b.st) + ",\"brk\":\"" + b.data + "\",";
+    if (c.st) j += "\"clu_st\":" + String(c.st) + ",\"clu\":\"" + c.data + "\",";
+  }
+  // Recherche d'adresse (SCAN_IDS) : avancement, puis identifiants qui ont répondu (gardés IDS_KEEP_MS)
+  {
+    const IdScan& sc = _state.idScan;
+    if (sc.seq) {
+      j += "\"ids_seq\":" + String(sc.seq) + ",\"ids_req\":\"" + sc.req + "\",\"ids_tag\":\"" + sc.tag + "\",";
+      j += "\"ids_run\":" + String(sc.running ? "true" : "false") + ",\"ids_done\":" + String(sc.done) +
+           ",\"ids_n\":" + String(sc.count) + ",\"ids_ok\":" + String(sc.ok) + ",\"ids_ref\":" + String(sc.refused) +
+           ",\"ids_none\":" + String(sc.silent) + ",\"ids_more\":" + String(sc.more ? "true" : "false") + ",";
+      j += "\"ids_err\":\"" + sc.err + "\",";
+      if (!sc.running && sc.doneAt && millis() - sc.doneAt <= IDS_KEEP_MS) j += "\"ids\":\"" + sc.results + "\",";
+    }
+  }
   j += "\"ff_rpm\":"    + jsonNum(f.rpm)             + ",";
   j += "\"ff_spd\":"    + jsonNum(f.speed)           + ",";
   j += "\"ff_tmp\":"    + jsonNum(f.temp)            + ",";

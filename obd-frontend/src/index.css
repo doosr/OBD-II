@@ -596,6 +596,19 @@ code, .mono {
 .tire-form-2 { grid-template-columns: minmax(240px, 1.4fr) repeat(3, minmax(120px, 1fr)) auto; margin-top: 10px; }
 .tire-error { color: var(--orange); font-size: 0.76rem; margin-top: 6px; }
 .tire-rmode { max-width: 560px; margin: 0 0 10px; }
+/* Contacteurs de frein et d'embrayage (PedalCard) */
+.pedal-tile.on { border-color: var(--orange); background: rgba(255, 145, 0, 0.10); }
+.pedal-tile.on .perf-live-value { color: var(--orange); }
+.pedal-form { display: grid; grid-template-columns: minmax(200px, 1.4fr) minmax(150px, 1fr) minmax(200px, 1.3fr) minmax(90px, 0.6fr) minmax(80px, 0.5fr); gap: 10px; align-items: end; }
+.pedal-form-manual { grid-template-columns: minmax(110px, 0.8fr) minmax(150px, 1fr) minmax(140px, 1fr) repeat(3, minmax(70px, 0.5fr)) auto; margin-top: 8px; }
+.pedal-chip { cursor: pointer; color: var(--text); }
+.pedal-steps { display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 10px; margin-top: 12px; }
+.pedal-step { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius2); padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.pedal-step.done { border-color: rgba(0, 230, 118, 0.45); }
+.pedal-step .action-btn { justify-self: start; align-self: flex-start; }
+@media (max-width: 760px) {
+  .pedal-form, .pedal-form-manual, .pedal-steps { grid-template-columns: 1fr; }
+}
 .formula-box { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius2); padding: 8px 12px; font-size: 0.86rem; line-height: 1.9; margin: 4px 0 8px; }
 .formula-box sub, .perf-table sub { font-size: 0.68em; }
 .formula-calc { font-size: 0.7rem; color: var(--text3); font-variant-numeric: tabular-nums; }

@@ -7,12 +7,14 @@ import XYChart, { CHART_COLORS } from './XYChart';
 import { GEAR_SPEEDS, gearsOf } from './EcoDriveCard';
 import PowerMapCard from './PowerMapCard';
 import TireSpeedCard from './TireSpeedCard';
+import PedalCard from './PedalCard';
 import { ECO_BAND_FILL, fmt, interp, nearest, niceMax, niceStep, ticks } from '../lib/scale';
 
 // Moteur & boîte : quel rapport mettre (tableau des vitesses), diagramme des vitesses
 // (régime selon la vitesse dans chaque rapport), pneu et vitesse optimale, courbe
 // caractéristique du moteur (couple et puissance selon le régime) et puissance en temps réel
-// (nuage couple × régime). Données : GET /api/obd/drive (drive_profile.js).
+// (nuage couple × régime), contacteurs de frein et d'embrayage (PedalCard). Données : GET
+// /api/obd/drive (drive_profile.js), /api/obd/pedals (pedals.js).
 const KW_PER_CH = 0.7355;
 
 export default function PerformanceSection({ liveData, streamData, notify }) {
@@ -39,6 +41,7 @@ export default function PerformanceSection({ liveData, streamData, notify }) {
       <TireSpeedCard liveData={liveData} profile={profile} notify={notify} onSaved={(p) => p && setProfile(p)} />
       <EngineCurveCard liveData={liveData} profile={profile} hover={engineHover} setHover={setEngineHover} />
       <PowerMapCard liveData={liveData} streamData={streamData} profile={profile} />
+      <PedalCard liveData={liveData} notify={notify} />
     </div>
   );
 }

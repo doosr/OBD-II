@@ -16,6 +16,8 @@ import { isSpeaking, phraseFor, setLastSpoken, speakMessage, stopSpeaking, useVo
 //  - boîte automatique : « Accélération trop forte. Levez le pied », « Levez le pied : passage en
 //    quatrième » ;
 //  - rapport engagé (« Troisième. »), seulement si l'annonce est demandée.
+//  - levier de boîte automatique : « Véhicule à l'arrêt : passez en P », « Position D »,
+//    « Point mort en roulant : passez en D ».
 const STABLE_FRAMES = 2;      // même conseil sur 2 trames de suite : pas de parole pendant un changement
 const STABLE_OPTIMAL = 3;     // conseil tiré de la vitesse optimale (bouge avec la vitesse) : 3 trames
 const MIN_GAP_MS = 3000;      // silence minimum entre deux messages
@@ -28,7 +30,15 @@ const RPM_HIGH = { petrol: 3500, diesel: 2800 };   // régime trop élevé (seui
 const HARSH_ACCEL_KMH_S = 11;   // ≈ 3,0 m/s²
 const HARSH_BRAKE_KMH_S = 13;   // ≈ 3,6 m/s²
 const HOT_COOLANT_C = 110;      // liquide de refroidissement
-const EVENT_REPEAT_MS = { harsh_accel: 20000, harsh_brake: 20000, hot: 300000 };
+// Boîte automatique, levier lu (P R N D S M, obd-backend/drive_profile.js leverState) :
+//  - à l'arrêt, moteur tournant, levier en D / S / M / N depuis parkAfter s (réglage de la voix) :
+//    « Véhicule à l'arrêt : passez en P », redit toutes les 2 min ;
+//  - changement de position annoncé (« Position D ») si leverCalls ;
+//  - alerte : point mort en roulant (≥ 15 km/h).
+const LEVER_HOLD = ['D', 'S', 'M', 'N'];
+export const PARK_AFTER_CHOICES = [0, 30, 60, 120];   // secondes, 0 = pas de rappel
+const NEUTRAL_MOVING_KMH = 15;
+const EVENT_REPEAT_MS = { harsh_accel: 20000, harsh_brake: 20000, hot: 300000, park: 120000, neutral_moving: 30000, lever: 0 };
 const EVENT_KEEP_MS = 4000;     // une alerte pas encore dite (voix occupée) reste valable 4 s
 
 function topGearOf(d) {
@@ -95,7 +105,8 @@ export function voiceAdvice(d) {
 export function newVoiceState() {
   return {
     lastTs: 0, cand: '', candN: 0, handledKey: '', spokenAt: 0, lastGear: null, recent: {},
-    prevV: null, prevTs: 0, pendingEvent: null
+    prevV: null, prevTs: 0, pendingEvent: null,
+    leverCand: null, leverCandN: 0, leverStable: null, stopSince: null
   };
 }
 
@@ -120,14 +131,46 @@ function eventOf(r, d, now) {
   return ev;
 }
 
+// Levier de boîte automatique : changement de position, rappel P à l'arrêt, point mort en roulant.
+function leverEventOf(r, d, settings, now) {
+  const pos = leverPos(d);
+  if (!pos || d?.source === 'simulator') return null;
+  const ts = Number(d.ts) || now;
+  // Position retenue quand elle est lue 2 fois de suite (pas d'annonce sur une lecture isolée)
+  if (pos === r.leverCand) r.leverCandN += 1;
+  else { r.leverCand = pos; r.leverCandN = 1; }
+  let ev = null;
+  if (r.leverCandN >= 2 && pos !== r.leverStable) {
+    const first = r.leverStable === null;   // 1re lecture (page ouverte) : rien à annoncer
+    r.leverStable = pos;
+    r.stopSince = null;
+    if (!first && settings.leverCalls !== false) ev = { kind: 'lever', pos, key: `lever:${pos}` };
+  }
+  const lever = r.leverStable;
+  const speed = hasNum(d.speed) ? Number(d.speed) : null;
+  const running = d.engine_running === true || (d.engine_running !== false && hasNum(d.rpm) && Number(d.rpm) > 300);
+  if (running && speed !== null && speed < 1 && LEVER_HOLD.includes(lever)) {
+    if (!r.stopSince) r.stopSince = ts;
+    const after = Number(settings.parkAfter) || 0;
+    if (!ev && after > 0 && ts - r.stopSince >= after * 1000) ev = { kind: 'park', pos: lever, key: 'park' };
+  } else {
+    r.stopSince = null;
+  }
+  if (!ev && settings.alerts !== false && lever === 'N' && speed !== null && speed >= NEUTRAL_MOVING_KMH) {
+    ev = { kind: 'neutral_moving', key: 'neutral_moving' };
+  }
+  return ev;
+}
+
 // Pour une nouvelle trame : message à dire maintenant, ou null. r garde la mémoire du guidage ;
 // l'appelant appelle markSpoken() quand la phrase est lancée.
 export function nextVoiceAdvice(r, d, settings, now, speaking = false) {
-  // 1. Alertes ponctuelles : tout de suite (ou dans les 4 s si la voix est occupée)
+  // 1. Alertes et levier : tout de suite (ou dans les 4 s si la voix est occupée)
   const ev = eventOf(r, d, now);
-  if (settings.alerts !== false && ev && now - (r.recent[ev.key] || -Infinity) > EVENT_REPEAT_MS[ev.kind]) {
-    r.pendingEvent = { ev, at: now };
-  }
+  const lv = leverEventOf(r, d, settings, now);
+  const due = (e) => e && now - (r.recent[e.key] ?? -Infinity) > EVENT_REPEAT_MS[e.kind];
+  if (settings.alerts !== false && due(ev)) r.pendingEvent = { ev, at: now };
+  else if (due(lv)) r.pendingEvent = { ev: lv, at: now };
   // 2. Conseil de conduite (compté à chaque trame, même quand une alerte passe avant)
   const a = voiceAdvice(d);
   const key = a ? a.key : '';

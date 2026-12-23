@@ -9,7 +9,11 @@ export const ECO_MODE_KEY = 'ecoMode';   // mode économique affiché (EcoDriveC
 const KEY = 'ecoVoice';
 // v2 (guidage professionnel) : rapport engagé non annoncé par défaut, alertes de conduite actives
 const SETTINGS_VERSION = 2;
-const DEFAULTS = { v: SETTINGS_VERSION, on: false, lang: 'both', gearCalls: false, alerts: true, voiceFr: '', voiceAr: '' };
+// leverCalls / parkAfter (s) : boîte automatique à levier lu (annonce de la position, rappel P à l'arrêt)
+const DEFAULTS = {
+  v: SETTINGS_VERSION, on: false, lang: 'both', gearCalls: false, alerts: true,
+  leverCalls: true, parkAfter: 60, voiceFr: '', voiceAr: ''
+};
 export const LANG_CHOICES = [
   ['fr', 'Français'],
   ['ar', 'العربية'],
@@ -83,6 +87,8 @@ export const VOICE_EXAMPLES = {
     { kind: 'hot' }
   ],
   auto: [
+    { kind: 'park', pos: 'D' },
+    { kind: 'lever', pos: 'D' },
     { kind: 'auto_lift', cur: 3, target: 4 },
     { kind: 'softer' },
     { kind: 'harsh_accel' },
@@ -160,6 +166,8 @@ const AR_ORD = ['', 'الأولى', 'الثانية', 'الثالثة', 'الر�
 
 // Guidage professionnel : phrases courtes, l'essentiel seulement (constat éventuel + action).
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+// Positions du levier en arabe : nom de la position + lettre (lue comme un mot par la voix arabe)
+const AR_LEVER = { P: 'الوقوف بي', R: 'الرجوع آر', N: 'الحياد إن', D: 'القيادة دي', S: 'الرياضة إس', M: 'التحكم اليدوي إم' };
 
 /**
  * Message à dire pour { kind, cur, target, reason } :
@@ -171,6 +179,8 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
  *  - harsh_accel / harsh_brake : accélération / freinage brusque
  *  - hot         : température moteur élevée
  *  - gear        : rapport engagé (si l'annonce est demandée)
+ *  - lever       : nouvelle position du levier (pos) ; park : à l'arrêt en D / N, passer en P ;
+ *    neutral_moving : point mort en roulant
  *  - on          : guidage activé
  */
 export function phraseFor(a) {
@@ -205,6 +215,12 @@ export function phraseFor(a) {
       return { fr: 'Attention : température moteur élevée.', ar: 'تنبيه: حرارة المحرك مرتفعة.' };
     case 'gear':
       return { fr: `${cap(C.fr)}.`, ar: `السرعة ${C.ar}.` };
+    case 'lever':
+      return { fr: `Position ${a.pos}.`, ar: `وضع ${AR_LEVER[a.pos] || a.pos}.` };
+    case 'park':
+      return { fr: 'Véhicule à l’arrêt : passez en P.', ar: 'السيارة متوقفة: ضع ناقل الحركة على وضع الوقوف بي.' };
+    case 'neutral_moving':
+      return { fr: 'Point mort en roulant : passez en D.', ar: 'لا تسر على الوضع المحايد: ضع ناقل الحركة على وضع القيادة دي.' };
     case 'on':
       return { fr: 'Guidage vocal activé.', ar: 'تم تفعيل التوجيه الصوتي.' };
     default:

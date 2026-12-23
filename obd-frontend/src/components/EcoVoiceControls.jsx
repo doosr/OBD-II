@@ -4,6 +4,7 @@ import {
   LANG_CHOICES, VOICE_EXAMPLES, isFemaleVoice, phraseFor, pickVoice, setLastSpoken, speakMessage,
   useLastSpoken, useVoiceSettings, useVoices, voiceSupported, voicesFor
 } from '../lib/voice';
+import { PARK_AFTER_CHOICES } from '../hooks/useEcoVoice';
 
 // Réglages du guidage vocal, partagés par les cartes Mode économique (complet) et Rapport engagé &
 // performances (compact : activer, tester, langue). La lecture tourne dans hooks/useEcoVoice.js,
@@ -68,6 +69,20 @@ export default function EcoVoiceControls({ automatic, compact = false }) {
     </select>
   );
 
+  // Boîte automatique : rappel « passez en P » à l'arrêt en D / N (levier lu), et annonce du levier
+  const parkLabel = (sec) => (sec === 0 ? 'Désactivé' : sec < 60 ? `après ${sec} s` : `après ${sec / 60} min`);
+  const parkSelect = (
+    <select
+      className="field-control"
+      style={compact ? { width: 'auto', padding: '6px 10px' } : { width: 'auto' }}
+      value={Number(s.parkAfter) || 0}
+      onChange={(e) => set({ parkAfter: Number(e.target.value) })}
+      title="Voiture arrêtée, moteur en marche, levier en D ou N : la voix dit « Véhicule à l’arrêt : passez en P »"
+    >
+      {PARK_AFTER_CHOICES.map((sec) => <option key={sec} value={sec}>{compact ? `Rappel P : ${parkLabel(sec).toLowerCase()}` : parkLabel(sec)}</option>)}
+    </select>
+  );
+
   const lastLine = last && (last.fr || last.ar) && (
     <div style={{ ...note, marginTop: 8, color: 'var(--text2)' }}>
       🔊 {s.lang !== 'ar' && last.fr ? `« ${last.fr} »` : ''}
@@ -84,6 +99,7 @@ export default function EcoVoiceControls({ automatic, compact = false }) {
           Guidage vocal
         </div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+          {compact && automatic && parkSelect}
           {compact && langSelect}
           <button className="topbar-btn" onClick={test} title="Écouter un exemple (un différent à chaque clic)">
             <Play size={13} style={{ verticalAlign: '-2px' }} /> Tester
@@ -100,6 +116,7 @@ export default function EcoVoiceControls({ automatic, compact = false }) {
           {automatic
             ? ' « Levez le pied : passage en quatrième », « Accélération trop forte », conduite brusque, température moteur.'
             : ' « Passez de troisième en quatrième », « Saut de rapport : de deuxième en quatrième », « Régime trop bas / trop élevé », conduite brusque, température moteur.'}
+          {automatic ? ' Levier : « Position D », et « Véhicule à l’arrêt : passez en P » à l’arrêt prolongé en D ou N.' : ''}
           {' '}Mêmes réglages que la carte Mode économique (Vue d’ensemble), où se choisit la voix.
         </div>
       ) : (
@@ -131,6 +148,23 @@ export default function EcoVoiceControls({ automatic, compact = false }) {
             <input type="checkbox" checked={Boolean(s.gearCalls)} onChange={(e) => set({ gearCalls: e.target.checked })} />
             Annoncer aussi le rapport engagé à chaque changement (« Troisième. »)
           </label>
+
+          {automatic && (
+            <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--border)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: '0.84rem' }}>
+                <span>Arrêt prolongé en D ou N, moteur en marche — « Véhicule à l’arrêt : passez en P » :</span>
+                {parkSelect}
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, fontSize: '0.84rem', cursor: 'pointer' }}>
+                <input type="checkbox" checked={s.leverCalls !== false} onChange={(e) => set({ leverCalls: e.target.checked })} />
+                Annoncer la position du levier à chaque changement (« Position D », « Position P »)
+              </label>
+              <div style={{ ...note, marginTop: 4 }}>
+                Avec la lecture du levier (VW / Audi / Škoda / Seat DSG : ligne « Levier » de la carte Rapport engagé).
+                Alerte aussi « Point mort en roulant : passez en D ».
+              </div>
+            </div>
+          )}
 
           <div style={{ ...note, marginTop: 8 }}>
             Guidage professionnel, l’essentiel seulement.{' '}

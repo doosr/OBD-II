@@ -96,9 +96,11 @@ export default function EcoVoiceControls({ automatic, compact = false }) {
 
       {compact ? (
         <div style={{ ...note, marginTop: 8 }}>
-          La voix dit le rapport engagé, la vitesse optimale, le rapport à prendre et le saut de rapport
-          {automatic ? ' (boîte automatique : quand lever le pied pour qu’elle monte)' : ''}.
-          Même guidage que la carte Mode économique (Vue d’ensemble), où se choisit la voix.
+          Guidage court, l’essentiel seulement :
+          {automatic
+            ? ' « Levez le pied : passage en quatrième », « Accélération trop forte », conduite brusque, température moteur.'
+            : ' « Passez de troisième en quatrième », « Saut de rapport : de deuxième en quatrième », « Régime trop bas / trop élevé », conduite brusque, température moteur.'}
+          {' '}Mêmes réglages que la carte Mode économique (Vue d’ensemble), où se choisit la voix.
         </div>
       ) : (
         <>
@@ -122,27 +124,32 @@ export default function EcoVoiceControls({ automatic, compact = false }) {
           </div>
 
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, fontSize: '0.84rem', cursor: 'pointer' }}>
-            <input type="checkbox" checked={s.gearCalls} onChange={(e) => set({ gearCalls: e.target.checked })} />
-            Dire aussi le rapport engagé à chaque changement (« Vous êtes en quatrième. C’est la vitesse optimale. »)
+            <input type="checkbox" checked={s.alerts !== false} onChange={(e) => set({ alerts: e.target.checked })} />
+            Alertes : accélération / freinage brusque, température moteur élevée
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, fontSize: '0.84rem', cursor: 'pointer' }}>
+            <input type="checkbox" checked={Boolean(s.gearCalls)} onChange={(e) => set({ gearCalls: e.target.checked })} />
+            Annoncer aussi le rapport engagé à chaque changement (« Troisième. »)
           </label>
 
           <div style={{ ...note, marginTop: 8 }}>
+            Guidage professionnel, l’essentiel seulement.{' '}
             {automatic ? (
               <>
-                Boîte automatique : la voix dit le rapport engagé, « Levez légèrement le pied : la boîte peut passer
-                en quatrième » quand elle garde un rapport plus court que la vitesse optimale, et « Accélérez plus
-                doucement » quand le pied est trop lourd.
+                Boîte automatique : « Levez le pied : passage en quatrième » quand elle garde un rapport plus court
+                que la vitesse optimale, « Accélération trop forte. Levez le pied. »
               </>
             ) : (
               <>
-                Boîte manuelle : rapport engagé, rapport à prendre, saut de rapport et vitesse optimale :
-                « Vous êtes en deuxième. Passez directement en quatrième, sautez la troisième. »
+                Boîte manuelle : « Passez de troisième en quatrième », « Régime trop bas. Rétrogradez de troisième
+                en deuxième », « Saut de rapport : de deuxième en quatrième », « Régime trop élevé ».
                 <div dir="rtl" lang="ar" style={{ textAlign: 'left', margin: '2px 0' }}>
-                  « أنت في السرعة الثانية. غيّر مباشرة إلى السرعة الرابعة، وتجاوز السرعة الثالثة. »
+                  « تخطّي سرعة: من الثانية إلى الرابعة. » — « دوران المحرك منخفض. انزل من السرعة الثالثة إلى الثانية. »
                 </div>
               </>
             )}
-            {' '}Pas de saut de rapport en forte accélération. La voix parle sur toutes les pages tant que le site
+            {' '}Alertes : « Accélération brusque », « Freinage brusque », « Attention : température moteur élevée ».
+            Pas de saut de rapport en forte accélération. La voix parle sur toutes les pages tant que le site
             reste ouvert à l’écran (l’écran reste allumé pendant le guidage).
           </div>
         </>

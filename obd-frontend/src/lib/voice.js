@@ -7,7 +7,9 @@ import { useEffect, useState } from 'react';
 
 export const ECO_MODE_KEY = 'ecoMode';   // mode économique affiché (EcoDriveCard) : 'on' | 'off'
 const KEY = 'ecoVoice';
-const DEFAULTS = { on: false, lang: 'both', gearCalls: true, voiceFr: '', voiceAr: '' };
+// v2 (guidage professionnel) : rapport engagé non annoncé par défaut, alertes de conduite actives
+const SETTINGS_VERSION = 2;
+const DEFAULTS = { v: SETTINGS_VERSION, on: false, lang: 'both', gearCalls: false, alerts: true, voiceFr: '', voiceAr: '' };
 export const LANG_CHOICES = [
   ['fr', 'Français'],
   ['ar', 'العربية'],
@@ -23,12 +25,16 @@ const listeners = new Set();
 
 export function getVoiceSettings() {
   if (!cache) {
+    let saved = {};
     try {
-      cache = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
-    } catch {
-      cache = { ...DEFAULTS };
-    }
+      saved = JSON.parse(localStorage.getItem(KEY) || '{}') || {};
+    } catch { /* illisible : réglages par défaut */ }
+    cache = { ...DEFAULTS, ...saved };
     if (!LANG_CHOICES.some(([k]) => k === cache.lang)) cache.lang = DEFAULTS.lang;
+    if (Object.keys(saved).length && saved.v !== SETTINGS_VERSION) {
+      // Réglages de la 1re version (annonce du rapport à chaque changement) : passage au guidage court
+      cache = { ...cache, v: SETTINGS_VERSION, gearCalls: false, alerts: true };
+    }
   }
   return cache;
 }
@@ -66,20 +72,21 @@ export function useLastSpoken() {
   return m;
 }
 
-// Exemples du bouton « Tester » (un par clic) : rapport à prendre, saut de rapport, vitesse optimale
+// Exemples du bouton « Tester » (un par clic)
 export const VOICE_EXAMPLES = {
   manual: [
-    { kind: 'up', cur: 2, target: 3 },
+    { kind: 'up', cur: 3, target: 4 },
+    { kind: 'down', cur: 3, target: 2, reason: 'low' },
     { kind: 'up', cur: 2, target: 4 },
-    { kind: 'optimal', cur: 3, target: 5 },
-    { kind: 'gear', cur: 4, optimal: true },
-    { kind: 'down', cur: 5, target: 3 }
+    { kind: 'up', cur: 2, target: 3, reason: 'high' },
+    { kind: 'harsh_brake' },
+    { kind: 'hot' }
   ],
   auto: [
-    { kind: 'gear', cur: 3 },
-    { kind: 'auto_optimal', cur: 3, target: 4 },
+    { kind: 'auto_lift', cur: 3, target: 4 },
     { kind: 'softer' },
-    { kind: 'gear', cur: 5, optimal: true }
+    { kind: 'harsh_accel' },
+    { kind: 'hot' }
   ]
 };
 
@@ -151,62 +158,53 @@ export function useVoices() {
 const FR_ORD = ['', 'première', 'deuxième', 'troisième', 'quatrième', 'cinquième', 'sixième', 'septième', 'huitième'];
 const AR_ORD = ['', 'الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة', 'السادسة', 'السابعة', 'الثامنة'];
 
-// Rapports sautés entre cur et target (montée de 2 rapports ou plus) : « la troisième et la quatrième »
-function skipped(a) {
-  if (!a.cur || !a.target || a.target - a.cur < 2) return null;
-  const g = [];
-  for (let i = a.cur + 1; i < a.target; i += 1) g.push(i);
-  return {
-    fr: g.map((x) => `la ${FR_ORD[x]}`).join(' et '),
-    ar: `السرعة ${g.map((x) => AR_ORD[x]).join(' و')}`
-  };
-}
+// Guidage professionnel : phrases courtes, l'essentiel seulement (constat éventuel + action).
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
- * Message à dire pour un conseil { kind, cur, target, optimal } :
- *  - gear         : rapport engagé (cur), et « vitesse optimale » si c'en est une (optimal)
- *  - up           : monter (cur → target, saut de rapport si target ≥ cur + 2), ou sans numéro
- *  - down         : descendre (cur → target, directement si plusieurs rapports), ou sans numéro
- *  - optimal      : vitesse optimale (target) différente du rapport engagé
- *  - auto_optimal : boîte automatique sur un rapport plus court que l'optimal : lever le pied
- *  - softer       : accélérer plus doucement (boîte automatique, pied lourd)
- *  - ok           : régime / conduite économique, après un conseil suivi
- *  - on           : guidage activé
+ * Message à dire pour { kind, cur, target, reason } :
+ *  - up          : monter (cur → target) ; saut de rapport si target ≥ cur + 2 ; reason 'high' = régime trop élevé
+ *  - down        : descendre (cur → target), directement si plusieurs rapports ; reason 'low' = régime trop bas
+ *  - rpm_high    : régime trop élevé (dernier rapport, ou rapport inconnu)
+ *  - auto_lift   : boîte automatique sur un rapport plus court que l'optimal : lever le pied
+ *  - softer      : boîte automatique, pied trop lourd
+ *  - harsh_accel / harsh_brake : accélération / freinage brusque
+ *  - hot         : température moteur élevée
+ *  - gear        : rapport engagé (si l'annonce est demandée)
+ *  - on          : guidage activé
  */
 export function phraseFor(a) {
-  const now = (lang) => (a.cur ? (lang === 'fr' ? `Vous êtes en ${FR_ORD[a.cur]}. ` : `أنت في السرعة ${AR_ORD[a.cur]}. `) : '');
+  const C = { fr: FR_ORD[a.cur] || '', ar: AR_ORD[a.cur] || '' };
   const T = { fr: FR_ORD[a.target] || '', ar: AR_ORD[a.target] || '' };
-  const skip = skipped(a);
-  const jump = a.cur && a.target && Math.abs(a.target - a.cur) >= 2;
+  const both = a.cur && a.target;
+  const pre = a.reason === 'high'
+    ? { fr: 'Régime trop élevé. ', ar: 'دوران المحرك مرتفع. ' }
+    : a.reason === 'low' ? { fr: 'Régime trop bas. ', ar: 'دوران المحرك منخفض. ' } : { fr: '', ar: '' };
   switch (a.kind) {
-    case 'gear':
-      return a.optimal
-        ? { fr: `Vous êtes en ${FR_ORD[a.cur]}. C'est la vitesse optimale.`, ar: `أنت في السرعة ${AR_ORD[a.cur]}، وهي السرعة المثالية.` }
-        : { fr: `Vous êtes en ${FR_ORD[a.cur]}.`, ar: `أنت في السرعة ${AR_ORD[a.cur]}.` };
     case 'up':
-      if (!a.target) return { fr: 'Passez la vitesse supérieure.', ar: 'غيّر إلى سرعة أعلى.' };
-      return skip
-        ? { fr: `${now('fr')}Passez directement en ${T.fr}, sautez ${skip.fr}.`, ar: `${now('ar')}غيّر مباشرة إلى السرعة ${T.ar}، وتجاوز ${skip.ar}.` }
-        : { fr: `${now('fr')}Passez en ${T.fr}.`, ar: `${now('ar')}غيّر إلى السرعة ${T.ar}.` };
+      if (!both) return { fr: `${pre.fr}Passez le rapport supérieur.`, ar: `${pre.ar}انتقل إلى سرعة أعلى.` };
+      return a.target - a.cur >= 2
+        ? { fr: `${pre.fr}Saut de rapport : de ${C.fr} en ${T.fr}.`, ar: `${pre.ar}تخطّي سرعة: من ${C.ar} إلى ${T.ar}.` }
+        : { fr: `${pre.fr}Passez de ${C.fr} en ${T.fr}.`, ar: `${pre.ar}انتقل من السرعة ${C.ar} إلى ${T.ar}.` };
     case 'down':
-      if (!a.target) return { fr: 'Rétrogradez.', ar: 'غيّر إلى سرعة أدنى.' };
-      return jump
-        ? { fr: `${now('fr')}Rétrogradez directement en ${T.fr}.`, ar: `${now('ar')}غيّر مباشرة إلى السرعة ${T.ar}.` }
-        : { fr: `${now('fr')}Rétrogradez en ${T.fr}.`, ar: `${now('ar')}غيّر إلى السرعة ${T.ar}.` };
-    case 'optimal':
-      return {
-        fr: `${now('fr')}La vitesse optimale est la ${T.fr}.${skip ? ` Vous pouvez sauter ${skip.fr}.` : ''}`,
-        ar: `${now('ar')}السرعة المثالية هي ${T.ar}.${skip ? ` يمكنك تجاوز ${skip.ar}.` : ''}`
-      };
-    case 'auto_optimal':
-      return {
-        fr: `${now('fr')}Levez légèrement le pied : la boîte peut passer en ${T.fr}.`,
-        ar: `${now('ar')}خفّف الضغط قليلاً على دواسة الوقود، لتنتقل علبة السرعات إلى السرعة ${T.ar}.`
-      };
+      if (!both) return { fr: `${pre.fr}Rétrogradez.`, ar: `${pre.ar}انزل إلى سرعة أدنى.` };
+      return a.cur - a.target >= 2
+        ? { fr: `${pre.fr}Rétrogradez directement de ${C.fr} en ${T.fr}.`, ar: `${pre.ar}انزل مباشرة من السرعة ${C.ar} إلى ${T.ar}.` }
+        : { fr: `${pre.fr}Rétrogradez de ${C.fr} en ${T.fr}.`, ar: `${pre.ar}انزل من السرعة ${C.ar} إلى ${T.ar}.` };
+    case 'rpm_high':
+      return { fr: 'Régime trop élevé.', ar: 'دوران المحرك مرتفع.' };
+    case 'auto_lift':
+      return { fr: `Levez le pied : passage en ${T.fr}.`, ar: `ارفع قدمك قليلاً: الانتقال إلى السرعة ${T.ar}.` };
     case 'softer':
-      return { fr: 'Accélérez plus doucement.', ar: 'خفّف الضغط على دواسة الوقود.' };
-    case 'ok':
-      return { fr: 'Conduite économique, très bien.', ar: 'قيادة اقتصادية، ممتاز.' };
+      return { fr: 'Accélération trop forte. Levez le pied.', ar: 'تسارع قوي. ارفع قدمك قليلاً.' };
+    case 'harsh_accel':
+      return { fr: 'Accélération brusque.', ar: 'تسارع مفاجئ.' };
+    case 'harsh_brake':
+      return { fr: 'Freinage brusque.', ar: 'فرملة مفاجئة.' };
+    case 'hot':
+      return { fr: 'Attention : température moteur élevée.', ar: 'تنبيه: حرارة المحرك مرتفعة.' };
+    case 'gear':
+      return { fr: `${cap(C.fr)}.`, ar: `السرعة ${C.ar}.` };
     case 'on':
       return { fr: 'Guidage vocal activé.', ar: 'تم تفعيل التوجيه الصوتي.' };
     default:
@@ -245,7 +243,7 @@ export function speakMessage(msg, s = getVoiceSettings()) {
     if (v) u.voice = v;
     // Voix choisie automatiquement mais pas reconnue comme féminine : un peu plus aiguë
     u.pitch = !v || preferred || isFemaleVoice(v) ? 1 : 1.15;
-    u.rate = lang === 'ar' ? 0.95 : 1;
+    u.rate = lang === 'ar' ? 0.9 : 0.95;   // débit posé, voix de guidage professionnelle
     u.onend = done;
     u.onerror = done;
     left += 1;

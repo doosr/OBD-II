@@ -10,6 +10,8 @@ import {
   useVoiceSettings, voiceSupported
 } from '../lib/voice';
 import { SpeedSign } from './RoadBadge';
+import WeatherLine from './WeatherLine';
+import { classifyWeather, ensureWeather, useWeatherRaw, wetLimit } from '../lib/weather';
 
 // Page « Carte & trajets » : position du téléphone du conducteur (lib/phoneGps.js), route suivie
 // avec sa limitation, panneaux et dangers devant (lib/roadInfo.js, OpenStreetMap), guidage vocal
@@ -197,6 +199,7 @@ export default function MapSection({ notify }) {
   const gps = usePhoneGps();
   const roadLive = useRoadLive();
   const road = useRoadData();
+  const wxRaw = useWeatherRaw();
   const [vs, setVs] = useVoiceSettings();
   const last = useLastSpoken();
   const [auth, setAuth] = useState(getAdminToken() ? 'checking' : 'need');
@@ -259,7 +262,9 @@ export default function MapSection({ notify }) {
 
   // Route et panneaux autour de la position lue sur le serveur (affichage seulement)
   useEffect(() => {
-    if (serverLast) ensureRoadData(serverLast.lat, serverLast.lon, serverSpeed, serverSpeed >= 5 ? serverLast.heading : null);
+    if (!serverLast) return;
+    ensureRoadData(serverLast.lat, serverLast.lon, serverSpeed, serverSpeed >= 5 ? serverLast.heading : null);
+    ensureWeather(serverLast.lat, serverLast.lon);
   }, [serverLast?.lat, serverLast?.lon]);
   const serverRoad = useMemo(
     () => (serverLast && road.data ? roadState(road.data, serverLast, serverSpeed >= 5 ? serverLast.heading : null) : null),
@@ -272,10 +277,18 @@ export default function MapSection({ notify }) {
   const track = selected ? selected.track : sending ? gps.track : serverTrack.points;
 
   // Ce que montre le panneau Route
+  const serverWx = serverLast && wxRaw.cur ? { ...classifyWeather(wxRaw.cur), at: wxRaw.at } : null;
+  const serverLimit = serverRoad ? wetLimit(serverRoad.limit, serverRoad.country, Boolean(serverWx?.wet)) : null;
   const panel = sending && roadLive
-    ? { limit: roadLive.limit, src: roadLive.limitSrc, speed: roadLive.speed, speedSrc: roadLive.speedSrc, rs: roadLive.rs, level: roadLive.level }
+    ? {
+      limit: roadLive.limit, limitBase: roadLive.limitBase, wetLowered: roadLive.wetLowered, src: roadLive.limitSrc,
+      speed: roadLive.speed, speedSrc: roadLive.speedSrc, rs: roadLive.rs, level: roadLive.level, weather: roadLive.weather
+    }
     : serverRoad
-      ? { limit: serverRoad.limit, src: serverRoad.limitSrc, speed: serverSpeed, speedSrc: serverLast.box ? 'box' : 'gps', rs: serverRoad, level: '' }
+      ? {
+        limit: serverLimit, limitBase: serverRoad.limit, wetLowered: Boolean(serverLimit && serverLimit < serverRoad.limit), src: serverRoad.limitSrc,
+        speed: serverSpeed, speedSrc: serverLast.box ? 'box' : 'gps', rs: serverRoad, level: '', weather: serverWx
+      }
       : null;
   if (panel && !panel.level && panel.limit) {
     panel.level = panel.speed > panel.limit + (panel.src === 'est' ? 10 : 5) ? 'over' : panel.speed > panel.limit ? 'near' : 'ok';
@@ -366,7 +379,7 @@ export default function MapSection({ notify }) {
           {panel ? (
             <>
               <div className="gps-road-top">
-                <SpeedSign limit={panel.limit} estimated={panel.src === 'est'} size={78} />
+                <SpeedSign limit={panel.limit} estimated={panel.src === 'est'} wet={panel.wetLowered} size={78} />
                 <div className={`gps-speed ${panel.level}`}>
                   <b>{Math.round(panel.speed || 0)}</b><small>km/h</small>
                   <div style={note}>{panel.speedSrc === 'box' ? 'Vitesse lue par le boîtier' : panel.speedSrc === 'gps' ? 'Vitesse GPS' : ''}</div>
@@ -378,6 +391,7 @@ export default function MapSection({ notify }) {
                   : <span style={note}>{road.data ? 'Route non reconnue à cette position' : road.error ? `Panneaux non lus : ${road.error}` : 'Lecture des routes autour de la voiture…'}</span>}
               </div>
               {panel.level === 'over' && <div className="gps-over">Vitesse excessive : ralentissez</div>}
+              <WeatherLine w={panel.weather} error={wxRaw.error} limit={panel.limit} limitBase={panel.limitBase} wetLowered={panel.wetLowered} />
               {panel.src === 'est' && (
                 <div style={{ ...note, marginTop: 4 }}>
                   ≈ limitation estimée (route sans limitation connue d’OpenStreetMap) : alerte seulement au-delà de 10 km/h de plus.
@@ -433,6 +447,10 @@ export default function MapSection({ notify }) {
                 <input type="checkbox" checked={vs.roadHazards !== false} onChange={(e) => setVs({ roadHazards: e.target.checked })} />
                 Dangers : « Radar dans 300 mètres », stop, passage à niveau, ralentisseur, virage dangereux, école
               </label>
+              <label className="gps-check">
+                <input type="checkbox" checked={vs.weather !== false} onChange={(e) => setVs({ weather: e.target.checked })} />
+                Météo : « Pluie détectée : allumez les feux… », forte pluie, orage, neige, brouillard, verglas, vent fort, « Chaussée mouillée : réduisez votre vitesse »
+              </label>
               {last && (last.fr || last.ar) && (
                 <div style={{ ...note, marginTop: 6, color: 'var(--text2)' }}>
                   🔊 {vs.lang !== 'ar' && last.fr ? `« ${last.fr} »` : ''}
@@ -448,8 +466,10 @@ export default function MapSection({ notify }) {
           )}
           <div style={{ ...note, marginTop: 10 }}>
             Panneaux et limitations : OpenStreetMap (données collaboratives, parfois incomplètes : les panneaux
-            sur la route priment). La position est envoyée au service Overpass d’OpenStreetMap pour lire les
-            routes autour de la voiture.
+            sur la route priment). Seule la zone d’environ 1 km est envoyée au service Overpass d’OpenStreetMap,
+            et la position arrondie à 1 km au service météo Open-Meteo. La voiture ne donne ni son capteur de
+            pluie ni ses essuie-glaces par l’OBD : la pluie vient de la météo du lieu (mise à jour toutes les
+            10 min) ; la température extérieure de la voiture, si elle est lue, sert au risque de verglas.
           </div>
         </div>
 

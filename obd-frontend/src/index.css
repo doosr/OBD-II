@@ -1258,3 +1258,27 @@ code, .mono {
 .twin-road-list li.k-camera { border-color: rgba(255, 23, 68, 0.45); }
 .twin-road-empty { font-size: 0.74rem; color: var(--text3); line-height: 1.5; display: flex; flex-direction: column; align-items: flex-start; }
 @media (max-width: 640px) { .twin-road { top: 104px; left: 8px; } .twin-road .speed-sign { width: 42px !important; height: 42px !important; font-size: 15px !important; } }
+
+/* Météo (lib/weather.js) */
+.speed-sign { position: relative; }
+.speed-sign-wet { position: absolute; right: -6px; top: -6px; font-size: 14px; font-style: normal; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4)); }
+.road-badge-wx { font-size: 1.5rem; }
+.wx-line { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 8px 10px; border-radius: var(--radius2); background: var(--bg3); border: 1px solid var(--border); font-size: 0.82rem; }
+.wx-line .wx-ico { font-size: 1.4rem; }
+.wx-line small { display: block; color: var(--text3); font-size: 0.72rem; margin-top: 2px; }
+.wx-line.warn { border-color: rgba(255, 145, 0, 0.45); }
+.wx-line.danger { border-color: rgba(255, 23, 68, 0.5); background: rgba(255, 23, 68, 0.08); }
+.twin-road-wx { display: flex; align-items: center; gap: 6px; padding: 5px 12px 5px 8px; border-radius: 12px; font-size: 0.78rem; font-weight: 700; color: var(--text);
+  background: rgba(8, 14, 26, 0.7); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(255, 145, 0, 0.55); }
+.twin-road-wx.danger { border-color: rgba(255, 23, 68, 0.65); }
+/* Pluie / neige sur la scène du jumeau */
+.twin-wx { position: absolute; inset: 0; z-index: 1; pointer-events: none; border-radius: inherit; overflow: hidden; }
+.twin-wx.rain { background-image: repeating-linear-gradient(105deg, transparent 0 22px, rgba(170, 215, 255, 0.28) 22px 23px, transparent 23px 47px);
+  background-size: 120px 120px; animation: twinRain 0.45s linear infinite; }
+.twin-wx.rain.heavy { background-image: repeating-linear-gradient(105deg, transparent 0 9px, rgba(170, 215, 255, 0.34) 9px 10px, transparent 10px 19px); animation-duration: 0.3s; }
+.twin-wx.snow { background-image: radial-gradient(circle, rgba(255, 255, 255, 0.85) 1.5px, transparent 2px), radial-gradient(circle, rgba(255, 255, 255, 0.6) 1px, transparent 1.5px);
+  background-size: 60px 60px, 37px 37px; animation: twinSnow 4s linear infinite; }
+.twin-wx.fog { background: linear-gradient(180deg, rgba(200, 210, 225, 0.05), rgba(200, 210, 225, 0.28)); }
+@keyframes twinRain { from { background-position: 0 0; } to { background-position: -32px 120px; } }
+@keyframes twinSnow { from { background-position: 0 0, 0 0; } to { background-position: 30px 240px, -20px 148px; } }
+@media (prefers-reduced-motion: reduce) { .twin-wx { animation: none !important; } }

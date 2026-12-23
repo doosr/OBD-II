@@ -12,9 +12,10 @@ const SETTINGS_VERSION = 2;
 // leverCalls / parkAfter (s) : boîte automatique à levier lu (annonce de la position, rappel P à l'arrêt)
 // roadLimit / roadHazards : limitation de vitesse et dangers sur la route (GPS du téléphone,
 // hooks/useRoadGuide.js) : nouvelle limitation, dépassement, vitesse trop basse, radar, stop…
+// weather : pluie, orage, neige, brouillard, verglas, vent à la position de la voiture (lib/weather.js)
 const DEFAULTS = {
   v: SETTINGS_VERSION, on: false, lang: 'both', gearCalls: false, alerts: true,
-  leverCalls: true, parkAfter: 60, roadLimit: true, roadHazards: true, voiceFr: '', voiceAr: ''
+  leverCalls: true, parkAfter: 60, roadLimit: true, roadHazards: true, weather: true, voiceFr: '', voiceAr: ''
 };
 export const LANG_CHOICES = [
   ['fr', 'Français'],
@@ -102,6 +103,9 @@ export const VOICE_EXAMPLES = {
     { kind: 'hazard', hazard: 'camera', dist: 300, limit: 90 },
     { kind: 'hazard', hazard: 'stop', dist: 100 },
     { kind: 'hazard', hazard: 'bump', dist: 100 },
+    { kind: 'weather', sub: 'rain' },
+    { kind: 'wet_speed', limit: 110 },
+    { kind: 'weather', sub: 'fog' },
     { kind: 'slow' }
   ]
 };
@@ -213,6 +217,17 @@ const HAZARD_LABEL = {
   intersection: ['Intersection dangereuse', 'تقاطع خطير'],
   hazard: ['Danger', 'خطر']
 };
+// Conseils météo (lib/weather.js weatherAdviceKinds), du plus grave au moins grave
+const WEATHER_PHRASE = {
+  ice: ['Risque de verglas : prudence, freinez en douceur.', 'خطر الجليد على الطريق: احذر وفرمل بلطف.'],
+  storm: ['Orage : prudence, réduisez votre vitesse.', 'عاصفة رعدية: احذر وخفّف السرعة.'],
+  snow: ['Neige : roulez doucement et freinez en douceur.', 'ثلوج: قُد ببطء وفرمل بلطف.'],
+  rain_heavy: ['Forte pluie : réduisez votre vitesse, risque d’aquaplaning.', 'أمطار غزيرة: خفّف السرعة، خطر الانزلاق المائي.'],
+  fog: ['Brouillard : allumez les feux de brouillard et ralentissez.', 'ضباب: شغّل أضواء الضباب وخفّف السرعة.'],
+  rain: ['Pluie détectée : allumez les feux et augmentez les distances de sécurité.', 'تم رصد أمطار: شغّل الأضواء وزِد مسافة الأمان.'],
+  wind: ['Vent fort : tenez fermement le volant.', 'رياح قوية: أمسك المقود بثبات.']
+};
+
 export function hazardLabel(kind, sub) {
   const l = HAZARD_LABEL[kind === 'hazard' && sub ? sub : kind] || HAZARD_LABEL.hazard;
   return { fr: l[0], ar: l[1] };
@@ -257,7 +272,17 @@ export function phraseFor(a) {
     case 'neutral_moving':
       return { fr: 'Point mort en roulant : passez en D.', ar: 'لا تسر على الوضع المحايد: ضع ناقل الحركة على وضع القيادة دي.' };
     case 'limit':
-      return { fr: `Vitesse limitée à ${a.limit}.`, ar: `السرعة المحددة ${a.limit}.` };
+      return a.wet
+        ? { fr: `Pluie : vitesse limitée à ${a.limit}.`, ar: `أمطار: السرعة المحددة ${a.limit}.` }
+        : { fr: `Vitesse limitée à ${a.limit}.`, ar: `السرعة المحددة ${a.limit}.` };
+    case 'wet_speed':
+      return a.limit
+        ? { fr: `Chaussée mouillée : vitesse limitée à ${a.limit}. Ralentissez.`, ar: `الطريق مبلل: السرعة المحددة ${a.limit}. خفّف السرعة.` }
+        : { fr: 'Chaussée mouillée : réduisez votre vitesse.', ar: 'الطريق مبلل: خفّف السرعة.' };
+    case 'weather': {
+      const w = WEATHER_PHRASE[a.sub] || WEATHER_PHRASE.rain;
+      return { fr: w[0], ar: w[1] };
+    }
     case 'over':
       return { fr: `Vitesse excessive : limitée à ${a.limit}. Ralentissez.`, ar: `سرعة زائدة. السرعة المحددة ${a.limit}. خفّف السرعة.` };
     case 'slow':

@@ -4,23 +4,33 @@ import { ROAD_KIND_ICON, useRoadData, useRoadLive } from '../lib/roadInfo';
 import { hazardLabel } from '../lib/voice';
 import { setPhoneGpsOn, usePhoneGps } from '../lib/phoneGps';
 import { SpeedSign } from './RoadBadge';
+import WeatherLine from './WeatherLine';
+import { useWeatherRaw } from '../lib/weather';
 
 // Panneaux de signalisation dans le jumeau numérique : limitation de la route suivie et dangers
-// devant la voiture (GPS du téléphone + OpenStreetMap, hooks/useRoadGuide.js).
+// devant la voiture (GPS du téléphone + OpenStreetMap, hooks/useRoadGuide.js), météo du lieu
+// (pluie / neige animées sur la scène 3D, lib/weather.js).
 const FREQUENT = new Set(['signals', 'crossing', 'give_way']);
 const ahead = (live, n) => (live?.rs?.hazards || []).filter((h) => !FREQUENT.has(h.kind) || h.dist < 150).slice(0, n);
 // Sur la scène : un radar, stop, ralentisseur… devant passe avant le feu ou le passage piéton le plus proche
 const mainAhead = (live) => ahead(live, 8).find((h) => !FREQUENT.has(h.kind)) || ahead(live, 1)[0] || null;
 
-// Sur la scène 3D, sous le compte-tours : panneau de limitation + prochain danger
+// Sur la scène 3D, sous le compte-tours : panneau de limitation, météo, prochain danger ;
+// pluie, neige ou brouillard animés sur la voiture
 export function TwinRoadOverlay() {
   const live = useRoadLive();
   const next = mainAhead(live);
-  if (!live || (!live.limit && !next)) return null;
+  const w = live?.weather;
+  const bad = w && w.level !== 'ok';
+  const fx = !w ? '' : w.snow ? 'snow' : w.rain !== 'none' ? `rain${w.rain === 'heavy' || w.storm ? ' heavy' : ''}` : w.fog ? 'fog' : '';
+  if (!live || (!live.limit && !next && !bad)) return null;
   const l = next ? hazardLabel(next.kind, next.sub) : null;
   return (
+    <>
+    {fx && <div className={`twin-wx ${fx}`} aria-hidden="true" />}
     <div className={`twin-road ${live.level || ''}`}>
-      {live.limit ? <SpeedSign limit={live.limit} estimated={live.limitSrc === 'est'} size={54} /> : null}
+      {live.limit ? <SpeedSign limit={live.limit} estimated={live.limitSrc === 'est'} wet={live.wetLowered} size={54} /> : null}
+      {bad && <div className={`twin-road-wx ${w.level}`}>{w.icon} {w.label}</div>}
       {next && (
         <div className={`twin-road-next k-${next.kind}`}>
           <span className="twin-road-ico">{ROAD_KIND_ICON[next.kind] || '⚠️'}</span>
@@ -30,6 +40,7 @@ export function TwinRoadOverlay() {
       )}
       {live.level === 'over' && <div className="twin-road-over">Ralentissez</div>}
     </div>
+    </>
   );
 }
 
@@ -43,17 +54,18 @@ export function TwinRoadPanel({ onOpenMap }) {
   const live = useRoadLive();
   const gps = usePhoneGps();
   const road = useRoadData();
+  const wx = useWeatherRaw();
   const list = ahead(live, 4);
   return (
     <section className="twin-panel">
       <div className="twin-panel-head">
-        <span>Route & panneaux</span>
+        <span>Route, panneaux &amp; météo</span>
         {onOpenMap && <button type="button" className="twin-link" onClick={onOpenMap}><MapPin size={12} /> Carte</button>}
       </div>
       {live ? (
         <>
           <div className="twin-road-row">
-            <SpeedSign limit={live.limit} estimated={live.limitSrc === 'est'} size={50} />
+            <SpeedSign limit={live.limit} estimated={live.limitSrc === 'est'} wet={live.wetLowered} size={50} />
             <div>
               <div className={`twin-road-speed ${live.level || ''}`}>{Math.round(live.speed || 0)}<span>km/h</span></div>
               <div className="twin-road-name">
@@ -63,6 +75,7 @@ export function TwinRoadPanel({ onOpenMap }) {
               </div>
             </div>
           </div>
+          <WeatherLine w={live.weather} error={wx.error} limit={live.limit} limitBase={live.limitBase} wetLowered={live.wetLowered} compact />
           {list.length ? (
             <ul className="twin-road-list">
               {list.map((h) => (

@@ -18,9 +18,12 @@ import { isSpeaking, phraseFor, setLastSpoken, speakMessage, stopSpeaking, useVo
 //  - rapport engagé (« Troisième. »), seulement si l'annonce est demandée.
 //  - levier de boîte automatique : « Véhicule à l'arrêt : passez en P », « Position D »,
 //    « Point mort en roulant : passez en D ».
-const STABLE_FRAMES = 2;      // même conseil sur 2 trames de suite : pas de parole pendant un changement
-const STABLE_OPTIMAL = 3;     // conseil tiré de la vitesse optimale (bouge avec la vitesse) : 3 trames
-const MIN_GAP_MS = 3000;      // silence minimum entre deux messages
+// Réactivité : un changement est dit dès la trame qui l'apporte (le boîtier attend déjà 2 lectures
+// avant de changer son conseil). Un nouveau message coupe celui en cours : le plus récent compte.
+const STABLE_FRAMES = 1;      // dit dès la 1re trame
+const STABLE_OPTIMAL = 1;     // idem pour la vitesse optimale (pas de radotage : un même conseil pas avant 30 s)
+const MIN_GAP_MS = 1200;      // écart minimum entre deux messages
+const SETTLE_MS = 3000;       // juste après un changement de rapport, le conseil du boîtier dans le même sens est périmé
 const REPEAT_MS = 30000;      // un même conseil est redit au plus toutes les 30 s
 const BOX_ADVICE = ['up', 'down', 'softer', 'rpm_high'];   // redits toutes les 30 s s'ils ne sont pas suivis
 const STRONG_LOAD = 80;       // forte accélération : pas de saut de rapport ni de montée « optimale »
@@ -68,14 +71,18 @@ export function voiceAdvice(d) {
   const diesel = Boolean(d.diesel) || d.fuel === 'diesel';
   const rpmHigh = hasNum(d.rpm) && Number(d.rpm) >= (diesel ? RPM_HIGH.diesel : RPM_HIGH.petrol);
   const box = d.eco_shift;
+  // Embrayage enfoncé / changement en cours : le conducteur change déjà de rapport, rien à conseiller
+  const shifting = !automatic && ['slipping', 'neutral'].includes(d.drive?.gear_state);
 
   let a = null;
-  if (box === 'softer') {
+  if (shifting) {
+    a = null;
+  } else if (box === 'softer') {
     a = { kind: 'softer' };
   } else if (automatic) {
     // La boîte choisit le rapport : lever le pied quand elle garde un rapport plus court que l'optimal
     if (cur && opt && opt > cur && !(load !== null && load >= PULL_LOAD)) {
-      a = { kind: 'auto_lift', cur, target: opt, stable: STABLE_OPTIMAL };
+      a = { kind: 'auto_lift', cur, target: opt, stable: STABLE_OPTIMAL, fromOptimal: true };
     } else if (cur) a = { kind: 'gear', cur };
   } else if (box === 'up' && !(cur && cur >= top)) {
     // Régime haut : rapport suivant, ou directement la vitesse optimale (saut de rapport)
@@ -88,10 +95,10 @@ export function voiceAdvice(d) {
     a = { kind: 'down', cur, target, reason: 'low' };
   } else if (cur && opt && opt > cur && !strong) {
     // Régime correct, mais un rapport plus long suffit à cette vitesse
-    a = { kind: 'up', cur, target: opt, reason: '', stable: STABLE_OPTIMAL };
+    a = { kind: 'up', cur, target: opt, reason: '', stable: STABLE_OPTIMAL, fromOptimal: true };
   } else if (cur && opt && opt < cur && load !== null && load >= PULL_LOAD) {
     // Le moteur tire fort sous sa plage éco (à faible charge, un régime bas est économique)
-    a = { kind: 'down', cur, target: opt, reason: 'low', stable: STABLE_OPTIMAL };
+    a = { kind: 'down', cur, target: opt, reason: 'low', stable: STABLE_OPTIMAL, fromOptimal: true };
   } else if (rpmHigh) {
     // Dernier rapport, ou rapport inconnu : seulement l'alerte
     a = { kind: 'rpm_high' };
@@ -106,7 +113,8 @@ export function newVoiceState() {
   return {
     lastTs: 0, cand: '', candN: 0, handledKey: '', spokenAt: 0, lastGear: null, recent: {},
     prevV: null, prevTs: 0, pendingEvent: null,
-    leverCand: null, leverCandN: 0, leverStable: null, stopSince: null
+    leverCand: null, leverCandN: 0, leverStable: null, stopSince: null,
+    lastCur: null, shiftAt: 0, shiftDir: 0
   };
 }
 
@@ -140,7 +148,7 @@ function leverEventOf(r, d, settings, now) {
   if (pos === r.leverCand) r.leverCandN += 1;
   else { r.leverCand = pos; r.leverCandN = 1; }
   let ev = null;
-  if (r.leverCandN >= 2 && pos !== r.leverStable) {
+  if (r.leverCandN >= 1 && pos !== r.leverStable) {   // levier lu dans la boîte : annoncé tout de suite
     const first = r.leverStable === null;   // 1re lecture (page ouverte) : rien à annoncer
     r.leverStable = pos;
     r.stopSince = null;
@@ -165,7 +173,13 @@ function leverEventOf(r, d, settings, now) {
 // Pour une nouvelle trame : message à dire maintenant, ou null. r garde la mémoire du guidage ;
 // l'appelant appelle markSpoken() quand la phrase est lancée.
 export function nextVoiceAdvice(r, d, settings, now, speaking = false) {
-  // 1. Alertes et levier : tout de suite (ou dans les 4 s si la voix est occupée)
+  // Changement de rapport engagé : retenu pour écarter le conseil périmé du boîtier (2 s de retard)
+  const ts = Number(d?.ts) || now;
+  const curNow = engagedGear(d);
+  if (curNow && r.lastCur && curNow !== r.lastCur) { r.shiftAt = ts; r.shiftDir = Math.sign(curNow - r.lastCur); }
+  if (curNow) r.lastCur = curNow;
+
+  // 1. Alertes et levier : tout de suite
   const ev = eventOf(r, d, now);
   const lv = leverEventOf(r, d, settings, now);
   const due = (e) => e && now - (r.recent[e.key] ?? -Infinity) > EVENT_REPEAT_MS[e.kind];
@@ -177,7 +191,8 @@ export function nextVoiceAdvice(r, d, settings, now, speaking = false) {
   if (key === r.cand) r.candN += 1;
   else { r.cand = key; r.candN = 1; }
 
-  const canSpeak = !speaking && now - r.spokenAt >= MIN_GAP_MS;
+  // Un message nouveau coupe celui en cours (après MIN_GAP_MS) ; une simple répétition attend la fin
+  const canSpeak = now - r.spokenAt >= MIN_GAP_MS;
   if (r.pendingEvent) {
     if (now - r.pendingEvent.at > EVENT_KEEP_MS) r.pendingEvent = null;
     else if (canSpeak) {
@@ -195,14 +210,19 @@ export function nextVoiceAdvice(r, d, settings, now, speaking = false) {
     return null;
   }
   if (r.candN < (a.stable || STABLE_FRAMES) || !canSpeak) return null;
+  // Rapport juste changé : « monter » après une montée (ou « descendre » après une descente) est périmé
+  const stale = ts - r.shiftAt < SETTLE_MS
+    && ((a.kind === 'up' && r.shiftDir > 0) || (a.kind === 'down' && r.shiftDir < 0));
+  if (stale) return null;
   const boxAdvice = BOX_ADVICE.includes(a.kind);
   const lastSaid = r.recent[key] || 0;
-  if (key === r.handledKey && !(boxAdvice && lastSaid && now - lastSaid > REPEAT_MS)) return null;
+  const repeat = key === r.handledKey;
+  if (repeat && !(boxAdvice && lastSaid && now - lastSaid > REPEAT_MS && !speaking)) return null;
 
   r.handledKey = key;
   const say = a.kind === 'gear'
     ? settings.gearCalls && a.cur !== r.lastGear     // seulement quand le rapport change, si demandé
-    : !lastSaid || now - lastSaid > REPEAT_MS;        // pas de radotage à une vitesse limite
+    : !a.fromOptimal || !lastSaid || now - lastSaid > REPEAT_MS;   // vitesse optimale : pas de radotage à une vitesse limite
   return say ? a : null;
 }
 

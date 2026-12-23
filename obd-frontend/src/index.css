@@ -1184,3 +1184,77 @@ code, .mono {
   display: inline-grid; place-items: center; flex: none; border-radius: 12px; color: #fff;
   font-family: 'Orbitron', monospace; font-weight: 900; letter-spacing: 1px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
+
+/* ─── CARTE & TRAJETS (MapSection.jsx, RoadBadge.jsx) ───────────────── */
+.gps-layout { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 16px; align-items: start; }
+.gps-layout > .card { margin-bottom: 16px; }
+@media (max-width: 980px) { .gps-layout { grid-template-columns: 1fr; } .gps-map-card { order: -1; } }
+.gps-map { height: 520px; border-radius: var(--radius2); overflow: hidden; border: 1px solid var(--border); background: #dfe6ee; z-index: 0; }
+@media (max-width: 640px) { .gps-map { height: 380px; } }
+:root:not([data-theme='light']) .gps-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88) saturate(0.7); }
+.gps-map .leaflet-container { font-family: 'Inter', sans-serif; }
+.gps-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 0.7rem; color: var(--text3); margin-top: 8px; }
+.gps-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.gps-legend i { width: 14px; height: 4px; border-radius: 2px; display: inline-block; }
+.gps-me { width: 22px; height: 22px; border-radius: 50%; background: #00b8d4; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(0, 184, 212, 0.35), 0 2px 6px rgba(0, 0, 0, 0.4); position: relative; }
+.gps-me i { position: absolute; left: 50%; top: 50%; width: 0; height: 0; margin: -17px 0 0 -6px; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 9px solid #00b8d4; transform-origin: 6px 17px; }
+.road-ico { width: 26px; height: 26px; border-radius: 50%; background: #fff; border: 2px solid #334155; display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); position: relative; }
+.road-ico small { position: absolute; bottom: -10px; left: 50%; transform: translateX(-50%); background: #fff; color: #111; border: 2px solid #e11d48; border-radius: 9px; font-size: 9px; font-weight: 800; padding: 0 3px; }
+.road-ico.k-camera { border-color: #e11d48; }
+.road-ico.k-stop, .road-ico.k-event { border-color: #dc2626; }
+.road-ico.k-hazard, .road-ico.k-rail, .road-ico.k-bump { border-color: #f59e0b; }
+.road-ico.k-crossing { width: 20px; height: 20px; font-size: 11px; border-width: 1px; }
+.speed-sign { border-radius: 50%; background: #fff; border: 6px solid #e11d48; box-sizing: border-box; display: flex; align-items: center; justify-content: center; color: #111; font-weight: 800; font-family: 'Inter', sans-serif; flex-shrink: 0; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
+.speed-sign.est { border-style: dashed; color: #475569; }
+.speed-sign-none { color: #94a3b8; }
+.gps-road-top { display: flex; align-items: center; gap: 18px; }
+.gps-speed b { font-size: 2.6rem; font-weight: 800; line-height: 1; }
+.gps-speed small { font-size: 0.85rem; margin-left: 4px; color: var(--text3); }
+.gps-speed.near b { color: var(--orange); }
+.gps-speed.over b { color: var(--red); }
+.gps-over { margin-top: 10px; padding: 8px 12px; border-radius: var(--radius2); background: rgba(255, 23, 68, 0.15); border: 1px solid rgba(255, 23, 68, 0.4); color: var(--red); font-weight: 700; font-size: 0.86rem; animation: gpsBlink 1s ease-in-out infinite alternate; }
+@keyframes gpsBlink { from { opacity: 1; } to { opacity: 0.6; } }
+.gps-hazards { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.gps-hazards li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: var(--radius2); background: var(--bg3); border: 1px solid var(--border); font-size: 0.84rem; }
+.gps-hazards li b { margin-left: auto; }
+.gps-hazards li.k-camera { border-color: rgba(225, 29, 72, 0.5); }
+.road-ico-inline { width: 22px; text-align: center; }
+.gps-check { display: flex; gap: 8px; align-items: flex-start; font-size: 0.78rem; color: var(--text2); margin-top: 8px; line-height: 1.4; cursor: pointer; }
+.gps-check input { margin-top: 2px; }
+.gps-trips { display: flex; flex-direction: column; gap: 8px; }
+.gps-trip { display: flex; gap: 8px; align-items: stretch; }
+.gps-trip-main { flex: 1; display: grid; grid-template-columns: 120px 1fr auto; gap: 10px; align-items: center; text-align: left; background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius2); padding: 9px 12px; color: var(--text); cursor: pointer; font-size: 0.82rem; font-family: inherit; }
+.gps-trip.active .gps-trip-main, .gps-trip-main:hover { border-color: var(--cyan); }
+@media (max-width: 640px) { .gps-trip-main { grid-template-columns: 1fr; gap: 2px; } }
+.road-badge { position: fixed; right: 16px; bottom: 16px; z-index: 900; display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 8px; border-radius: 40px; background: var(--glass); backdrop-filter: blur(12px); border: 1px solid var(--border); box-shadow: var(--shadow); }
+.road-badge-speed b { font-size: 1.5rem; font-weight: 800; }
+.road-badge-speed small { font-size: 0.7rem; color: var(--text3); margin-left: 3px; }
+.road-badge.near .road-badge-speed b { color: var(--orange); }
+.road-badge.over { border-color: var(--red); box-shadow: 0 0 0 2px rgba(255, 23, 68, 0.35), var(--shadow); }
+.road-badge.over .road-badge-speed b { color: var(--red); }
+.gps-help { font-size: 0.74rem; color: var(--text3); line-height: 1.5; margin-top: 10px; }
+.gps-help summary { cursor: pointer; color: var(--text2); }
+@media (max-width: 980px) { .gps-road { order: -2; } }
+
+/* Panneaux de signalisation dans le jumeau numérique (TwinRoad.jsx) */
+.twin-road { position: absolute; left: 14px; top: 156px; z-index: 2; pointer-events: none; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.twin-road-next { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border-radius: 12px; font-size: 0.78rem; color: var(--text);
+  background: rgba(8, 14, 26, 0.7); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(0, 229, 255, 0.18); }
+.twin-road-next b { font-family: 'JetBrains Mono', monospace; margin-left: 4px; }
+.twin-road-next.k-camera, .twin-road-next.k-stop { border-color: rgba(255, 23, 68, 0.6); }
+.twin-road-next.k-hazard, .twin-road-next.k-rail, .twin-road-next.k-bump { border-color: rgba(255, 145, 0, 0.6); }
+.twin-road-ico { font-size: 1rem; }
+.twin-road-over { padding: 4px 10px; border-radius: 8px; background: var(--red); color: #fff; font-weight: 800; font-size: 0.78rem; animation: gpsBlink 0.8s ease-in-out infinite alternate; }
+.twin-road.over .speed-sign { box-shadow: 0 0 0 4px rgba(255, 23, 68, 0.45), 0 0 24px rgba(255, 23, 68, 0.6); }
+.twin-road-row { display: flex; align-items: center; gap: 12px; }
+.twin-road-speed { font: 800 1.5rem 'JetBrains Mono', monospace; line-height: 1; }
+.twin-road-speed span { font-size: 0.68rem; color: var(--text2); margin-left: 4px; }
+.twin-road-speed.near { color: var(--orange); }
+.twin-road-speed.over { color: var(--red); }
+.twin-road-name { font-size: 0.74rem; color: var(--text2); margin-top: 4px; }
+.twin-road-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.twin-road-list li { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; padding: 5px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.06); }
+.twin-road-list li b { margin-left: auto; font-family: 'JetBrains Mono', monospace; }
+.twin-road-list li.k-camera { border-color: rgba(255, 23, 68, 0.45); }
+.twin-road-empty { font-size: 0.74rem; color: var(--text3); line-height: 1.5; display: flex; flex-direction: column; align-items: flex-start; }
+@media (max-width: 640px) { .twin-road { top: 104px; left: 8px; } .twin-road .speed-sign { width: 42px !important; height: 42px !important; font-size: 15px !important; } }

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, CircleCheck, Crosshair, OctagonAlert, TriangleAlert, X } from 'lucide-react';
 import TwinView from './TwinView';
 import GearTimeline from './GearTimeline';
+import { TwinRoadOverlay, TwinRoadPanel } from './TwinRoad';
 import { GearStrip, ShiftBanner, SystemsGrid, TwinHud, TwinLegend, TwinToolbar } from './TwinOverlay';
 import { faultsByPart, partLabel } from '../lib/dtcLocation';
 import { shiftHistory } from '../lib/gearShifts';
@@ -66,7 +67,7 @@ function FaultCard({ p, selected, onClick }) {
   );
 }
 
-export default function TwinSection({ liveData, streamData, activeVehicle, onOpenDtc }) {
+export default function TwinSection({ liveData, streamData, activeVehicle, onOpenDtc, onOpenMap }) {
   const [selected, setSelected] = useState(null);
   const [mode, setMode] = useState('xray');
   const [view, setView] = useState('iso');
@@ -142,6 +143,7 @@ export default function TwinSection({ liveData, streamData, activeVehicle, onOpe
                 {...setup}
               />
               <TwinHud liveData={liveData} />
+              <TwinRoadOverlay />
               <ShiftBanner liveData={liveData} />
               <GearStrip liveData={liveData} autoBox={setup.autoBox} gearsTotal={setup.gearsTotal} />
               <TwinLegend />
@@ -156,6 +158,8 @@ export default function TwinSection({ liveData, streamData, activeVehicle, onOpe
               </div>
               <SystemsGrid systems={systems} liveData={liveData} onPick={(s) => setSelected(s.target)} />
             </section>
+
+            <TwinRoadPanel onOpenMap={onOpenMap} />
 
             <section className="twin-panel grow">
               <div className="twin-panel-head">

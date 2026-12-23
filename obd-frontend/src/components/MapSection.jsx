@@ -1,0 +1,534 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { Crosshair, Lock, MapPin, Play, RefreshCw, Route, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { API_BASE, apiFetch, getAdminToken } from '../api';
+import { GPS_STATUS_TEXT, gpsSecure, gpsSupported, setPhoneGpsOn, usePhoneGps } from '../lib/phoneGps';
+import { ROAD_KIND_ICON, ensureRoadData, roadState, useRoadData, useRoadLive } from '../lib/roadInfo';
+import {
+  LANG_CHOICES, VOICE_EXAMPLES, hazardLabel, phraseFor, setLastSpoken, speakMessage, useLastSpoken,
+  useVoiceSettings, voiceSupported
+} from '../lib/voice';
+import { SpeedSign } from './RoadBadge';
+
+// Page « Carte & trajets » : position du téléphone du conducteur (lib/phoneGps.js), route suivie
+// avec sa limitation, panneaux et dangers devant (lib/roadInfo.js, OpenStreetMap), guidage vocal
+// route (hooks/useRoadGuide.js), trajets enregistrés par le serveur (gps_track.js : lecture avec
+// le mot de passe atelier, la position d'une voiture est une donnée personnelle).
+
+const note = { fontSize: '0.74rem', color: 'var(--text3)', lineHeight: 1.5 };
+const SPEED_BANDS = [[30, '#38bdf8'], [50, '#22c55e'], [70, '#a3e635'], [90, '#facc15'], [110, '#fb923c'], [Infinity, '#ef4444']];
+const speedColor = (v) => (v === null || v === undefined ? '#94a3b8' : SPEED_BANDS.find(([max]) => v < max)[1]);
+const HIGHWAY_FR = {
+  motorway: 'Autoroute', trunk: 'Voie rapide', primary: 'Route principale', secondary: 'Route secondaire',
+  tertiary: 'Route locale', unclassified: 'Route', residential: 'Rue résidentielle', living_street: 'Zone de rencontre',
+  motorway_link: 'Bretelle', trunk_link: 'Bretelle', primary_link: 'Bretelle', secondary_link: 'Bretelle',
+  tertiary_link: 'Bretelle', road: 'Route'
+};
+const fmtDur = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}` : `${Math.max(1, Math.round(s / 60))} min`);
+const fmtDate = (iso) => new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const fmtTime = (sec) => new Date(sec * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const ago = (s) => (s === null || s === undefined ? '' : s < 60 ? `il y a ${s} s` : s < 3600 ? `il y a ${Math.round(s / 60)} min` : `il y a ${Math.round(s / 3600)} h`);
+const FREQUENT = new Set(['signals', 'crossing', 'give_way']);
+const GEAR = ['', '1re', '2e', '3e', '4e', '5e', '6e', '7e', '8e', '9e', '10e'];
+let exampleIndex = 0;
+
+async function rawGet(path) {
+  const token = getAdminToken();
+  const res = await fetch(`${API_BASE}${path}`, { headers: token ? { 'x-admin-token': token } : {} });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+
+// Morceaux de trace de même couleur (vitesse) ; coupure après 2 min sans point
+function speedRuns(points) {
+  const runs = [];
+  let cur = null;
+  let prev = null;
+  for (const p of points) {
+    const ll = [p[1], p[2]];
+    if (prev && p[0] - prev.t > 120) { cur = null; prev = null; }
+    const c = speedColor(p[3]);
+    if (!cur || cur.color !== c) {
+      cur = { color: c, pts: prev ? [prev.ll, ll] : [ll] };
+      runs.push(cur);
+    } else {
+      cur.pts.push(ll);
+    }
+    prev = { ll, t: p[0] };
+  }
+  return runs;
+}
+
+const signIcon = (n) => L.divIcon({
+  className: '',
+  html: `<div class="road-ico k-${n.kind}">${ROAD_KIND_ICON[n.kind] || '⚠️'}${n.kind === 'camera' && n.limit ? `<small>${n.limit}</small>` : ''}</div>`,
+  iconSize: [26, 26],
+  iconAnchor: [13, 13]
+});
+
+function GpsMap({ me, track, signs, road, events, fitKey, follow, onUserMove }) {
+  const el = useRef(null);
+  const mapRef = useRef(null);
+  const layers = useRef(null);
+  const moveRef = useRef(onUserMove);
+  moveRef.current = onUserMove;
+  const [zoom, setZoom] = useState(5);
+  const centered = useRef(false);
+
+  useEffect(() => {
+    const map = L.map(el.current, { zoomControl: true }).setView([38, 6], 5);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>'
+    }).addTo(map);
+    layers.current = {
+      road: L.layerGroup().addTo(map),
+      trace: L.layerGroup().addTo(map),
+      signs: L.layerGroup().addTo(map),
+      events: L.layerGroup().addTo(map),
+      me: L.layerGroup().addTo(map)
+    };
+    map.on('dragstart', () => moveRef.current?.());
+    map.on('zoomend', () => setZoom(map.getZoom()));
+    mapRef.current = map;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => map.invalidateSize()) : null;
+    ro?.observe(el.current);
+    return () => { ro?.disconnect(); map.remove(); mapRef.current = null; };
+  }, []);
+
+  // Trace colorée par la vitesse ; clic : heure, vitesse, rapport du point le plus proche
+  useEffect(() => {
+    const g = layers.current.trace;
+    g.clearLayers();
+    if (!track?.length) return;
+    for (const run of speedRuns(track)) {
+      const line = L.polyline(run.pts, { color: run.color, weight: 5, opacity: 0.9 });
+      line.on('click', (e) => {
+        let best = null;
+        for (const p of track) {
+          const d = (p[1] - e.latlng.lat) ** 2 + (p[2] - e.latlng.lng) ** 2;
+          if (!best || d < best.d) best = { p, d };
+        }
+        const p = best.p;
+        L.popup().setLatLng([p[1], p[2]])
+          .setContent(`<b>${fmtTime(p[0])}</b><br>${p[3] !== null && p[3] !== undefined ? `${Math.round(p[3])} km/h` : 'vitesse inconnue'}${p[4] ? ` · ${GEAR[p[4]] || `${p[4]}e`}` : ''}`)
+          .openOn(mapRef.current);
+      });
+      g.addLayer(line);
+    }
+    const first = track[0];
+    g.addLayer(L.circleMarker([first[1], first[2]], { radius: 6, color: '#fff', weight: 2, fillColor: '#22c55e', fillOpacity: 1 }).bindTooltip(`Départ ${fmtTime(first[0])}`));
+  }, [track]);
+
+  // Trajet choisi : la carte le montre en entier
+  useEffect(() => {
+    if (!fitKey || !track?.length) return;
+    const b = L.latLngBounds(track.map((p) => [p[1], p[2]]));
+    if (b.isValid()) mapRef.current.fitBounds(b, { padding: [30, 30], maxZoom: 17 });
+    const last = track[track.length - 1];
+    layers.current.trace.addLayer(L.circleMarker([last[1], last[2]], { radius: 6, color: '#fff', weight: 2, fillColor: '#ef4444', fillOpacity: 1 }).bindTooltip(`Arrivée ${fmtTime(last[0])}`));
+  }, [fitKey]);
+
+  useEffect(() => {
+    const g = layers.current.me;
+    g.clearLayers();
+    if (!me) return;
+    if (me.acc) g.addLayer(L.circle([me.lat, me.lon], { radius: me.acc, color: '#00e5ff', weight: 1, fillOpacity: 0.08 }));
+    const arrow = me.heading !== null && me.heading !== undefined
+      ? `<i style="transform: rotate(${Math.round(me.heading)}deg)"></i>` : '';
+    g.addLayer(L.marker([me.lat, me.lon], {
+      icon: L.divIcon({ className: '', html: `<div class="gps-me">${arrow}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] }),
+      zIndexOffset: 1000
+    }));
+    const map = mapRef.current;
+    if (follow) {
+      if (!centered.current || map.getZoom() < 14) map.setView([me.lat, me.lon], Math.max(map.getZoom(), 16));
+      else map.panTo([me.lat, me.lon], { animate: true });
+      centered.current = true;
+    }
+  }, [me?.lat, me?.lon, me?.acc, me?.heading, follow]);
+
+  // Panneaux et dangers (OpenStreetMap) ; passages piétons seulement de près
+  useEffect(() => {
+    const g = layers.current.signs;
+    g.clearLayers();
+    if (!signs?.length || zoom < 14) return;
+    for (const n of signs) {
+      if (FREQUENT.has(n.kind) && zoom < 17) continue;   // feux, passages piétons, cédez : de près seulement
+      const l = hazardLabel(n.kind, n.sub);
+      g.addLayer(L.marker([n.lat, n.lon], { icon: signIcon(n) })
+        .bindTooltip(`${l.fr}${n.limit ? ` · ${n.limit} km/h` : ''}`));
+    }
+  }, [signs, zoom]);
+
+  useEffect(() => {
+    const g = layers.current.road;
+    g.clearLayers();
+    if (road?.pts?.length) g.addLayer(L.polyline(road.pts, { color: '#00e5ff', weight: 11, opacity: 0.25, interactive: false }));
+  }, [road?.id]);
+
+  useEffect(() => {
+    const g = layers.current.events;
+    g.clearLayers();
+    for (const ev of events || []) {
+      g.addLayer(L.marker([ev.lat, ev.lon], {
+        icon: L.divIcon({ className: '', html: '<div class="road-ico k-event">❗</div>', iconSize: [26, 26], iconAnchor: [13, 13] })
+      }).bindPopup(`<b>${ev.label}</b>${ev.value !== '' ? ` · ${ev.value}` : ''}<br>${new Date(ev.at).toLocaleTimeString('fr-FR')}`));
+    }
+  }, [events]);
+
+  return <div ref={el} className="gps-map" />;
+}
+
+function SpeedLegend() {
+  const labels = ['< 30', '30–50', '50–70', '70–90', '90–110', '> 110'];
+  return (
+    <div className="gps-legend">
+      {SPEED_BANDS.map(([, c], i) => (
+        <span key={c}><i style={{ background: c }} />{labels[i]}</span>
+      ))}
+      <span>km/h</span>
+    </div>
+  );
+}
+
+export default function MapSection({ notify }) {
+  const gps = usePhoneGps();
+  const roadLive = useRoadLive();
+  const road = useRoadData();
+  const [vs, setVs] = useVoiceSettings();
+  const last = useLastSpoken();
+  const [auth, setAuth] = useState(getAdminToken() ? 'checking' : 'need');
+  const [trips, setTrips] = useState([]);
+  const [selected, setSelected] = useState(null);
+  const [server, setServer] = useState(null);
+  const [serverTrack, setServerTrack] = useState({ id: '', points: [] });
+  const [follow, setFollow] = useState(true);
+  const sending = gps.on && gps.status === 'active' && gps.fix;
+  const trackRef = useRef(serverTrack);
+  trackRef.current = serverTrack;
+
+  async function loadTrips(prompt = false) {
+    try {
+      if (prompt) {
+        const json = await apiFetch('/api/gps/trips');
+        setTrips(json.trips || []);
+        setAuth('ok');
+        return;
+      }
+      const { status, data } = await rawGet('/api/gps/trips');
+      if (status === 401 || status === 503) { setAuth('need'); return; }
+      if (status !== 200) throw new Error(data.error || `Erreur HTTP ${status}`);
+      setTrips(data.trips || []);
+      setAuth('ok');
+    } catch (e) {
+      if (prompt) notify?.(e.message, 'error');
+      else setAuth((a) => (a === 'checking' ? 'need' : a));
+    }
+  }
+
+  useEffect(() => { loadTrips(false); }, []);
+
+  // Position en direct lue sur le serveur (PC de l'atelier, téléphone qui n'envoie pas lui-même)
+  useEffect(() => {
+    if (auth !== 'ok' || sending || selected) return undefined;
+    let alive = true;
+    const tick = async () => {
+      const cur = trackRef.current;
+      const since = cur.points.length ? cur.points[cur.points.length - 1][0] : 0;
+      try {
+        const { status, data } = await rawGet(`/api/gps/live?since=${since}`);
+        if (!alive) return;
+        if (status === 401) { setAuth('need'); return; }
+        if (status !== 200) return;
+        setServer(data);
+        const id = data.trip?.id || '';
+        setServerTrack(id === cur.id
+          ? { id, points: [...cur.points, ...(data.newPoints || [])] }
+          : { id, points: data.newPoints || [] });
+      } catch { /* serveur injoignable : prochain essai */ }
+    };
+    tick();
+    const t = setInterval(tick, 3000);
+    return () => { alive = false; clearInterval(t); };
+  }, [auth, sending, selected]);
+
+  const serverLast = !sending && server?.last && server.ageS !== null && server.ageS < 3600 ? server.last : null;
+  const serverSpeed = serverLast ? (serverLast.box?.speed ?? serverLast.speed ?? 0) : 0;
+
+  // Route et panneaux autour de la position lue sur le serveur (affichage seulement)
+  useEffect(() => {
+    if (serverLast) ensureRoadData(serverLast.lat, serverLast.lon, serverSpeed, serverSpeed >= 5 ? serverLast.heading : null);
+  }, [serverLast?.lat, serverLast?.lon]);
+  const serverRoad = useMemo(
+    () => (serverLast && road.data ? roadState(road.data, serverLast, serverSpeed >= 5 ? serverLast.heading : null) : null),
+    [serverLast?.lat, serverLast?.lon, road.version]
+  );
+
+  const me = sending
+    ? { ...gps.fix, heading: roadLive?.heading ?? gps.fix.heading }
+    : serverLast ? { lat: serverLast.lat, lon: serverLast.lon, acc: serverLast.acc, heading: serverSpeed >= 5 ? serverLast.heading : null } : null;
+  const track = selected ? selected.track : sending ? gps.track : serverTrack.points;
+
+  // Ce que montre le panneau Route
+  const panel = sending && roadLive
+    ? { limit: roadLive.limit, src: roadLive.limitSrc, speed: roadLive.speed, speedSrc: roadLive.speedSrc, rs: roadLive.rs, level: roadLive.level }
+    : serverRoad
+      ? { limit: serverRoad.limit, src: serverRoad.limitSrc, speed: serverSpeed, speedSrc: serverLast.box ? 'box' : 'gps', rs: serverRoad, level: '' }
+      : null;
+  if (panel && !panel.level && panel.limit) {
+    panel.level = panel.speed > panel.limit + (panel.src === 'est' ? 10 : 5) ? 'over' : panel.speed > panel.limit ? 'near' : 'ok';
+  }
+
+  async function openTrip(id) {
+    try {
+      const json = await apiFetch(`/api/gps/trips/${encodeURIComponent(id)}`);
+      setSelected(json.trip);
+      setFollow(false);
+    } catch (e) {
+      notify?.(e.message, 'error');
+    }
+  }
+
+  async function deleteTrip(t) {
+    if (!window.confirm(`Supprimer le trajet du ${fmtDate(t.startedAt)} (${t.distanceKm} km) ?`)) return;
+    try {
+      const json = await apiFetch(`/api/gps/trips/${encodeURIComponent(t.id)}`, { method: 'DELETE' });
+      setTrips(json.trips || []);
+      if (selected?.id === t.id) setSelected(null);
+      notify?.('Trajet supprimé', 'ok');
+    } catch (e) {
+      notify?.(e.message, 'error');
+    }
+  }
+
+  function say(msg, settings = vs) {
+    if (speakMessage(msg, settings, 2)) setLastSpoken(msg);
+  }
+  function toggleVoice() {
+    const on = !vs.on;
+    setVs({ on });
+    if (on) say(phraseFor({ kind: 'on' }), { ...vs, on });   // dans le clic : iPhone
+  }
+  function testVoice() {
+    say(phraseFor(VOICE_EXAMPLES.road[exampleIndex % VOICE_EXAMPLES.road.length]));
+    exampleIndex += 1;
+  }
+
+  const statusBadge = { active: 'ok', asking: 'warn', unavailable: 'warn', off: '', denied: 'error', insecure: 'error', unsupported: 'error' }[gps.status] || '';
+  const hazards = (panel?.rs?.hazards || []).filter((h) => !FREQUENT.has(h.kind) || h.dist < 150).slice(0, 5);
+
+  return (
+    <div>
+      <div className="card">
+        <div className="card-header">
+          <div className="card-title"><MapPin size={16} />Position de ce téléphone</div>
+          {gps.on && <span className={`card-badge ${statusBadge}`}>{gps.status === 'active' ? 'GPS actif' : gps.status === 'asking' ? 'Autorisation…' : gps.status === 'unavailable' ? 'Recherche GPS' : 'Bloqué'}</span>}
+        </div>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            className={`action-btn${gps.on ? ' danger' : ''}`}
+            onClick={() => setPhoneGpsOn(!gps.on)}
+            disabled={!gps.on && (!gpsSupported() || !gpsSecure())}
+          >
+            <Crosshair size={15} />
+            {gps.on ? 'Arrêter l’envoi de la position' : 'Envoyer la position de ce téléphone'}
+          </button>
+          <div style={{ fontSize: '0.84rem' }}>
+            <div>{GPS_STATUS_TEXT[gps.status]}</div>
+            {gps.fix && gps.on && (
+              <div className="mono" style={{ ...note, marginTop: 2 }}>
+                {gps.fix.lat.toFixed(5)}, {gps.fix.lon.toFixed(5)}
+                {gps.fix.acc !== null ? ` · ± ${gps.fix.acc} m` : ''}
+                {gps.fix.speed !== null ? ` · ${Math.round(gps.fix.speed)} km/h` : ''}
+                {` · ${gps.sent} position${gps.sent > 1 ? 's' : ''} envoyée${gps.sent > 1 ? 's' : ''}`}
+              </div>
+            )}
+            {gps.on && gps.sendError && <div style={{ ...note, color: 'var(--orange)' }}>Envoi au serveur : {gps.sendError}</div>}
+          </div>
+        </div>
+        <details className="gps-help">
+          <summary>Comment ça marche</summary>
+          À faire sur le téléphone qui est dans la voiture (partage de connexion, guidage vocal) : le GPS du
+          téléphone remplace un module GPS dans le boîtier Diaginov. Le site doit rester ouvert à l’écran
+          (écran gardé allumé) et il faut accepter la demande « Autoriser la position ». Position envoyée
+          toutes les 2 s à votre serveur seulement ; les trajets ne se lisent qu’avec le mot de passe atelier.
+        </details>
+      </div>
+
+      <div className="gps-layout">
+        <div className="card gps-road">
+          <div className="card-header">
+            <div className="card-title"><Route size={16} />Route & limitations</div>
+            {road.loading && <span className="card-badge warn">Lecture des panneaux…</span>}
+          </div>
+          {panel ? (
+            <>
+              <div className="gps-road-top">
+                <SpeedSign limit={panel.limit} estimated={panel.src === 'est'} size={78} />
+                <div className={`gps-speed ${panel.level}`}>
+                  <b>{Math.round(panel.speed || 0)}</b><small>km/h</small>
+                  <div style={note}>{panel.speedSrc === 'box' ? 'Vitesse lue par le boîtier' : panel.speedSrc === 'gps' ? 'Vitesse GPS' : ''}</div>
+                </div>
+              </div>
+              <div style={{ marginTop: 10, fontSize: '0.86rem' }}>
+                {panel.rs?.road
+                  ? <><b>{panel.rs.road.name || 'Route sans nom'}</b> <span style={note}>· {HIGHWAY_FR[panel.rs.road.highway] || panel.rs.road.highway}{panel.rs.urban ? ' · en agglomération' : ''}</span></>
+                  : <span style={note}>{road.data ? 'Route non reconnue à cette position' : road.error ? `Panneaux non lus : ${road.error}` : 'Lecture des routes autour de la voiture…'}</span>}
+              </div>
+              {panel.level === 'over' && <div className="gps-over">Vitesse excessive : ralentissez</div>}
+              {panel.src === 'est' && (
+                <div style={{ ...note, marginTop: 4 }}>
+                  ≈ limitation estimée (route sans limitation connue d’OpenStreetMap) : alerte seulement au-delà de 10 km/h de plus.
+                </div>
+              )}
+              <div className="field-label" style={{ marginTop: 14 }}>Devant la voiture</div>
+              {hazards.length ? (
+                <ul className="gps-hazards">
+                  {hazards.map((h) => {
+                    const l = hazardLabel(h.kind, h.sub);
+                    return (
+                      <li key={h.id} className={`k-${h.kind}`}>
+                        <span className="road-ico-inline">{ROAD_KIND_ICON[h.kind] || '⚠️'}</span>
+                        <span>{l.fr}{h.limit ? ` · ${h.limit} km/h` : ''}</span>
+                        <b className="mono">{h.dist} m</b>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <div style={note}>{panel.rs ? (me && me.heading === null ? 'Roulez pour voir les panneaux devant (sens de la marche).' : 'Aucun panneau connu dans les 600 m.') : '—'}</div>
+              )}
+            </>
+          ) : (
+            <div style={note}>
+              Pas de position : activez « Envoyer la position de ce téléphone » ci-dessus, sur le téléphone qui est
+              dans la voiture{auth === 'ok' ? '' : ', ou entrez le mot de passe atelier pour voir sa position ici'}.
+            </div>
+          )}
+
+          {voiceSupported() && (
+            <div style={{ borderTop: '1px solid var(--border)', marginTop: 14, paddingTop: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>
+                  {vs.on ? <Volume2 size={15} style={{ verticalAlign: '-2px', marginRight: 6 }} /> : <VolumeX size={15} style={{ verticalAlign: '-2px', marginRight: 6 }} />}
+                  Guidage vocal route
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <select className="field-control" style={{ width: 'auto', padding: '6px 10px' }} value={vs.lang} onChange={(e) => setVs({ lang: e.target.value })}>
+                    {LANG_CHOICES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                  </select>
+                  <button className="topbar-btn" onClick={testVoice} title="Écouter un exemple (un différent à chaque clic)">
+                    <Play size={13} style={{ verticalAlign: '-2px' }} /> Tester
+                  </button>
+                  <button className={`topbar-btn${vs.on ? ' active' : ''}`} onClick={toggleVoice}>{vs.on ? 'Couper la voix' : 'Activer la voix'}</button>
+                </div>
+              </div>
+              <label className="gps-check">
+                <input type="checkbox" checked={vs.roadLimit !== false} onChange={(e) => setVs({ roadLimit: e.target.checked })} />
+                Limitation : « Vitesse limitée à 50 », « Vitesse excessive : limitée à 50. Ralentissez. », « Vitesse trop basse : accélérez »
+              </label>
+              <label className="gps-check">
+                <input type="checkbox" checked={vs.roadHazards !== false} onChange={(e) => setVs({ roadHazards: e.target.checked })} />
+                Dangers : « Radar dans 300 mètres », stop, passage à niveau, ralentisseur, virage dangereux, école
+              </label>
+              {last && (last.fr || last.ar) && (
+                <div style={{ ...note, marginTop: 6, color: 'var(--text2)' }}>
+                  🔊 {vs.lang !== 'ar' && last.fr ? `« ${last.fr} »` : ''}
+                  {vs.lang === 'both' && last.fr && last.ar ? ' / ' : ''}
+                  {vs.lang !== 'fr' && last.ar ? <bdi dir="rtl" lang="ar">« {last.ar} »</bdi> : ''}
+                </div>
+              )}
+              <div style={{ ...note, marginTop: 6 }}>
+                Même voix que le guidage éco (choix de la voix : carte Mode économique). Une alerte de vitesse ou de
+                danger n’est jamais coupée par un conseil de rapport.
+              </div>
+            </div>
+          )}
+          <div style={{ ...note, marginTop: 10 }}>
+            Panneaux et limitations : OpenStreetMap (données collaboratives, parfois incomplètes : les panneaux
+            sur la route priment). La position est envoyée au service Overpass d’OpenStreetMap pour lire les
+            routes autour de la voiture.
+          </div>
+        </div>
+
+        <div className="card gps-map-card">
+          <div className="card-header">
+            <div className="card-title">
+              <MapPin size={16} />
+              {selected ? `Trajet du ${fmtDate(selected.startedAt)}` : 'Carte en direct'}
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {selected && <button className="topbar-btn" onClick={() => { setSelected(null); setFollow(true); }}>Revenir au direct</button>}
+              {!selected && me && (
+                <button className={`topbar-btn${follow ? ' active' : ''}`} onClick={() => setFollow(!follow)}>
+                  <Crosshair size={13} style={{ verticalAlign: '-2px' }} /> {follow ? 'Suit la voiture' : 'Suivre la voiture'}
+                </button>
+              )}
+            </div>
+          </div>
+          <GpsMap
+            me={selected ? null : me}
+            track={track}
+            signs={selected ? null : road.data?.nodes}
+            road={selected ? null : panel?.rs?.road}
+            events={selected?.events}
+            fitKey={selected?.id || ''}
+            follow={follow && !selected}
+            onUserMove={() => setFollow(false)}
+          />
+          <SpeedLegend />
+          {selected ? (
+            <div style={{ ...note, marginTop: 6 }}>
+              {selected.vehicle || 'Voiture inconnue'} · {selected.distanceKm} km · {fmtDur(selected.durationS)} · max {selected.maxSpeed} km/h
+              {selected.avgSpeed ? ` · moyenne ${selected.avgSpeed} km/h` : ''}
+              {selected.events?.length ? ` · ${selected.events.length} alerte${selected.events.length > 1 ? 's' : ''} (❗)` : ''} · cliquez sur la trace pour l’heure et la vitesse
+            </div>
+          ) : serverLast ? (
+            <div style={{ ...note, marginTop: 6 }}>Position du téléphone dans la voiture, {ago(server.ageS)}.</div>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <div className="card-title"><Route size={16} />Trajets enregistrés</div>
+          {auth === 'ok' && (
+            <button className="topbar-btn" onClick={() => loadTrips(false)}><RefreshCw size={13} style={{ verticalAlign: '-2px' }} /> Rafraîchir</button>
+          )}
+        </div>
+        {auth === 'ok' ? (
+          trips.length ? (
+            <div className="gps-trips">
+              {trips.map((t) => (
+                <div key={t.id} className={`gps-trip${selected?.id === t.id ? ' active' : ''}`}>
+                  <button className="gps-trip-main" onClick={() => openTrip(t.id)}>
+                    <b>{fmtDate(t.startedAt)}</b>
+                    <span>{t.vehicle || 'Voiture inconnue'}</span>
+                    <span className="mono">{t.distanceKm} km · {fmtDur(t.durationS)} · max {t.maxSpeed} km/h</span>
+                  </button>
+                  <button className="topbar-btn" title="Supprimer ce trajet" onClick={() => deleteTrip(t)}><Trash2 size={13} /></button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={note}>Aucun trajet : un trajet s’enregistre dès que le téléphone envoie sa position en roulant.</div>
+          )
+        ) : auth === 'checking' ? (
+          <div style={note}>Lecture…</div>
+        ) : (
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <button className="topbar-btn" onClick={() => loadTrips(true)}><Lock size={13} style={{ verticalAlign: '-2px' }} /> Mot de passe atelier</button>
+            <span style={note}>Les trajets et la position en direct de la voiture sont protégés (donnée personnelle).</span>
+          </div>
+        )}
+        <div style={{ ...note, marginTop: 10 }}>
+          Un trajet commence au premier déplacement et se termine après 10 min sans position, ou quand le test
+          change de voiture. 10 derniers trajets gardés. Alertes du rapport (survitesse, surchauffe, codes défaut)
+          placées sur la trace.
+        </div>
+      </div>
+    </div>
+  );
+}

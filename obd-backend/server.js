@@ -23,6 +23,7 @@ const driveProfile = require('./drive_profile');
 const moduleTables = require('./module_tables');
 const pedals = require('./pedals');
 const tripStats = require('./trip_stats');
+const gpsTrack = require('./gps_track');
 const { renderReportPdf } = require('./report_pdf');
 const brandLogos = require('./brand_logos');
 const { techSheet } = require('./tech_sheet');
@@ -73,6 +74,8 @@ const generalLimiter = rateLimit({
 app.use('/api/vehicles', generalLimiter);
 app.use('/api/vin', generalLimiter);
 app.use('/api/dtc', generalLimiter);
+// Position du téléphone : une toutes les 2 s, une marge pour plusieurs téléphones derrière la même adresse
+app.use('/api/gps', rateLimit({ windowMs: 60 * 1000, max: 240, standardHeaders: true, legacyHeaders: false }));
 
 // ─── État Temps Réel (In-Memory Stream) ────────────────────────────────────────
 const MAX_STREAM_POINTS = 120;
@@ -1266,6 +1269,46 @@ app.get('/api/obd/live', (req, res) => {
     test: testView(),
     clear: clearView()
   });
+});
+
+// 2 bis. Position GPS du téléphone du conducteur (gps_track.js)
+// Le téléphone envoie sa position sans mot de passe (comme le boîtier ses trames) ; la lecture
+// des positions et des trajets demande le mot de passe atelier : c'est une donnée personnelle.
+let lastGpsSave = 0;
+app.post('/api/gps', (req, res) => {
+  const fix = gpsTrack.parseFix(req.body);
+  if (!fix) return res.status(400).json({ success: false, error: 'Position invalide.' });
+  try {
+    const r = gpsTrack.onFix(store, fix, { test: store.currentTest, frame: latestTelemetry });
+    if (r.added && Date.now() - lastGpsSave > 30000) {
+      lastGpsSave = Date.now();
+      saveStore(store);
+    }
+    res.json({ success: true, trip: r.tripId, kept: r.added });
+  } catch (e) {
+    console.error('[GPS] Position :', e.message);
+    res.status(500).json({ success: false, error: 'Position non enregistrée.' });
+  }
+});
+
+app.get('/api/gps/live', requireAdmin, (req, res) => {
+  res.json({ success: true, ...gpsTrack.liveView(store, Number(req.query.since) || 0) });
+});
+
+app.get('/api/gps/trips', requireAdmin, (req, res) => {
+  res.json({ success: true, trips: gpsTrack.tripList(store) });
+});
+
+app.get('/api/gps/trips/:id', requireAdmin, (req, res) => {
+  const trip = gpsTrack.tripView(store, req.params.id);
+  if (!trip) return res.status(404).json({ success: false, error: 'Trajet introuvable.' });
+  res.json({ success: true, trip });
+});
+
+app.delete('/api/gps/trips/:id', requireAdmin, (req, res) => {
+  if (!gpsTrack.deleteTrip(store, req.params.id)) return res.status(404).json({ success: false, error: 'Trajet introuvable.' });
+  saveStore(store, true);
+  res.json({ success: true, trips: gpsTrack.tripList(store) });
 });
 
 // 3. Historique des sessions de diagnostic

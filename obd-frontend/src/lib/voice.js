@@ -10,9 +10,11 @@ const KEY = 'ecoVoice';
 // v2 (guidage professionnel) : rapport engagé non annoncé par défaut, alertes de conduite actives
 const SETTINGS_VERSION = 2;
 // leverCalls / parkAfter (s) : boîte automatique à levier lu (annonce de la position, rappel P à l'arrêt)
+// roadLimit / roadHazards : limitation de vitesse et dangers sur la route (GPS du téléphone,
+// hooks/useRoadGuide.js) : nouvelle limitation, dépassement, vitesse trop basse, radar, stop…
 const DEFAULTS = {
   v: SETTINGS_VERSION, on: false, lang: 'both', gearCalls: false, alerts: true,
-  leverCalls: true, parkAfter: 60, voiceFr: '', voiceAr: ''
+  leverCalls: true, parkAfter: 60, roadLimit: true, roadHazards: true, voiceFr: '', voiceAr: ''
 };
 export const LANG_CHOICES = [
   ['fr', 'Français'],
@@ -93,6 +95,14 @@ export const VOICE_EXAMPLES = {
     { kind: 'softer' },
     { kind: 'harsh_accel' },
     { kind: 'hot' }
+  ],
+  road: [
+    { kind: 'limit', limit: 50 },
+    { kind: 'over', limit: 50 },
+    { kind: 'hazard', hazard: 'camera', dist: 300, limit: 90 },
+    { kind: 'hazard', hazard: 'stop', dist: 100 },
+    { kind: 'hazard', hazard: 'bump', dist: 100 },
+    { kind: 'slow' }
   ]
 };
 
@@ -183,6 +193,31 @@ const AR_LEVER = { P: 'الوقوف بي', R: 'الرجوع آر', N: 'الحي�
  *    neutral_moving : point mort en roulant
  *  - on          : guidage activé
  */
+// Panneaux et dangers de la route (lib/roadInfo.js : kind, sub pour les dangers « hazard »)
+const HAZARD_LABEL = {
+  camera: ['Radar', 'رادار'],
+  stop: ['Stop', 'علامة قف'],
+  give_way: ['Cédez le passage', 'أفضلية المرور'],
+  signals: ['Feux tricolores', 'إشارة ضوئية'],
+  crossing: ['Passage piéton', 'ممر الراجلين'],
+  rail: ['Passage à niveau', 'معبر السكة الحديدية'],
+  bump: ['Ralentisseur', 'مخفّض السرعة'],
+  city: ['Entrée d’agglomération', 'دخول المدينة'],
+  limit_sign: ['Panneau de limitation', 'علامة تحديد السرعة'],
+  curve: ['Virage dangereux', 'منعطف خطير'],
+  school: ['Zone école', 'منطقة مدرسة'],
+  animals: ['Passage d’animaux', 'عبور الحيوانات'],
+  slippery: ['Chaussée glissante', 'طريق زلق'],
+  rocks: ['Chutes de pierres', 'تساقط الحجارة'],
+  pedestrians: ['Piétons', 'عبور الراجلين'],
+  intersection: ['Intersection dangereuse', 'تقاطع خطير'],
+  hazard: ['Danger', 'خطر']
+};
+export function hazardLabel(kind, sub) {
+  const l = HAZARD_LABEL[kind === 'hazard' && sub ? sub : kind] || HAZARD_LABEL.hazard;
+  return { fr: l[0], ar: l[1] };
+}
+
 export function phraseFor(a) {
   const C = { fr: FR_ORD[a.cur] || '', ar: AR_ORD[a.cur] || '' };
   const T = { fr: FR_ORD[a.target] || '', ar: AR_ORD[a.target] || '' };
@@ -221,6 +256,20 @@ export function phraseFor(a) {
       return { fr: 'Véhicule à l’arrêt : passez en P.', ar: 'السيارة متوقفة: ضع ناقل الحركة على وضع الوقوف بي.' };
     case 'neutral_moving':
       return { fr: 'Point mort en roulant : passez en D.', ar: 'لا تسر على الوضع المحايد: ضع ناقل الحركة على وضع القيادة دي.' };
+    case 'limit':
+      return { fr: `Vitesse limitée à ${a.limit}.`, ar: `السرعة المحددة ${a.limit}.` };
+    case 'over':
+      return { fr: `Vitesse excessive : limitée à ${a.limit}. Ralentissez.`, ar: `سرعة زائدة. السرعة المحددة ${a.limit}. خفّف السرعة.` };
+    case 'slow':
+      return { fr: 'Vitesse trop basse : accélérez.', ar: 'السرعة منخفضة جداً. زِد السرعة.' };
+    case 'hazard': {
+      const L = hazardLabel(a.hazard, a.sub);
+      const tail = a.hazard === 'camera' && a.limit
+        ? { fr: `, limité à ${a.limit}`, ar: `، السرعة المحددة ${a.limit}` } : { fr: '', ar: '' };
+      return a.dist >= 50
+        ? { fr: `${L.fr} dans ${a.dist} mètres${tail.fr}.`, ar: `${L.ar} بعد ${a.dist} متر${tail.ar}.` }
+        : { fr: `${L.fr}${tail.fr}.`, ar: `${L.ar}${tail.ar}.` };
+    }
     case 'on':
       return { fr: 'Guidage vocal activé.', ar: 'تم تفعيل التوجيه الصوتي.' };
     default:
@@ -230,14 +279,19 @@ export function phraseFor(a) {
 
 // ─── Lecture ───────────────────────────────────────────────────────────────────
 let speakingUntil = 0;
+let speakingPriority = 0;
 let generation = 0;   // les fins de lecture d'un message coupé ne comptent pas pour le suivant
 export const isSpeaking = () => Date.now() < speakingUntil;
+// Priorité du message en cours : 1 conseil de conduite (éco, levier), 2 sécurité (vitesse, danger)
+export const currentPriority = () => (isSpeaking() ? speakingPriority : 0);
 
 // Dit le message dans la ou les langues choisies (français puis arabe). Coupe ce qui était en
 // cours : le conseil le plus récent compte. Sans voix arabe installée, l'arabe n'est pas lu
 // (une voix française lirait l'arabe de travers). Renvoie le nombre de phrases lancées.
-export function speakMessage(msg, s = getVoiceSettings()) {
+// priority : un message ne coupe jamais un message plus prioritaire en cours (renvoie 0).
+export function speakMessage(msg, s = getVoiceSettings(), priority = 1) {
   if (!voiceSupported() || !msg) return 0;
+  if (priority < currentPriority()) return 0;
   const synth = window.speechSynthesis;
   const voices = synth.getVoices();
   const parts = [];
@@ -259,7 +313,7 @@ export function speakMessage(msg, s = getVoiceSettings()) {
     if (v) u.voice = v;
     // Voix choisie automatiquement mais pas reconnue comme féminine : un peu plus aiguë
     u.pitch = !v || preferred || isFemaleVoice(v) ? 1 : 1.15;
-    u.rate = lang === 'ar' ? 0.9 : 0.95;   // débit posé, voix de guidage professionnelle
+    u.rate = lang === 'ar' ? 1.05 : 1.12;   // débit vif : consigne courte, dite vite
     u.onend = done;
     u.onerror = done;
     left += 1;
@@ -267,6 +321,7 @@ export function speakMessage(msg, s = getVoiceSettings()) {
   });
   // Garde-fou : certains navigateurs n'envoient pas toujours la fin de lecture
   speakingUntil = left ? Date.now() + 9000 : 0;
+  speakingPriority = left ? priority : 0;
   return left;
 }
 

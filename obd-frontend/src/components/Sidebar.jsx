@@ -9,7 +9,8 @@ export const NAV_GROUPS = [
       { id: 'gauges', icon: '🔧', label: 'Capteurs Live', mobile: '🔧 Capteurs' },
       { id: 'charts', icon: '📈', label: 'Graphiques PID', mobile: '📈 Graphiques' },
       { id: 'performance', icon: '🏁', label: 'Moteur & Boîte', mobile: '🏁 Moteur' },
-      { id: 'twin', icon: '🧬', label: 'Jumeau numérique 3D', mobile: '🧬 Jumeau 3D' }
+      { id: 'twin', icon: '🧬', label: 'Jumeau numérique 3D', mobile: '🧬 Jumeau 3D' },
+      { id: 'map', icon: '🗺️', label: 'Carte & trajets', mobile: '🗺️ Carte' }
     ]
   },
   {

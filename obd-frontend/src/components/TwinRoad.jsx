@@ -1,0 +1,93 @@
+import React from 'react';
+import { Crosshair, MapPin } from 'lucide-react';
+import { ROAD_KIND_ICON, useRoadData, useRoadLive } from '../lib/roadInfo';
+import { hazardLabel } from '../lib/voice';
+import { setPhoneGpsOn, usePhoneGps } from '../lib/phoneGps';
+import { SpeedSign } from './RoadBadge';
+
+// Panneaux de signalisation dans le jumeau numérique : limitation de la route suivie et dangers
+// devant la voiture (GPS du téléphone + OpenStreetMap, hooks/useRoadGuide.js).
+const FREQUENT = new Set(['signals', 'crossing', 'give_way']);
+const ahead = (live, n) => (live?.rs?.hazards || []).filter((h) => !FREQUENT.has(h.kind) || h.dist < 150).slice(0, n);
+// Sur la scène : un radar, stop, ralentisseur… devant passe avant le feu ou le passage piéton le plus proche
+const mainAhead = (live) => ahead(live, 8).find((h) => !FREQUENT.has(h.kind)) || ahead(live, 1)[0] || null;
+
+// Sur la scène 3D, sous le compte-tours : panneau de limitation + prochain danger
+export function TwinRoadOverlay() {
+  const live = useRoadLive();
+  const next = mainAhead(live);
+  if (!live || (!live.limit && !next)) return null;
+  const l = next ? hazardLabel(next.kind, next.sub) : null;
+  return (
+    <div className={`twin-road ${live.level || ''}`}>
+      {live.limit ? <SpeedSign limit={live.limit} estimated={live.limitSrc === 'est'} size={54} /> : null}
+      {next && (
+        <div className={`twin-road-next k-${next.kind}`}>
+          <span className="twin-road-ico">{ROAD_KIND_ICON[next.kind] || '⚠️'}</span>
+          <span>{l.fr}</span>
+          <b>{next.dist} m</b>
+        </div>
+      )}
+      {live.level === 'over' && <div className="twin-road-over">Ralentissez</div>}
+    </div>
+  );
+}
+
+const HIGHWAY_FR = {
+  motorway: 'Autoroute', trunk: 'Voie rapide', primary: 'Route principale', secondary: 'Route secondaire',
+  tertiary: 'Route locale', unclassified: 'Route', residential: 'Rue résidentielle', living_street: 'Zone de rencontre', road: 'Route'
+};
+
+// Colonne de droite : route suivie, limitation, dangers devant, accès à la carte
+export function TwinRoadPanel({ onOpenMap }) {
+  const live = useRoadLive();
+  const gps = usePhoneGps();
+  const road = useRoadData();
+  const list = ahead(live, 4);
+  return (
+    <section className="twin-panel">
+      <div className="twin-panel-head">
+        <span>Route & panneaux</span>
+        {onOpenMap && <button type="button" className="twin-link" onClick={onOpenMap}><MapPin size={12} /> Carte</button>}
+      </div>
+      {live ? (
+        <>
+          <div className="twin-road-row">
+            <SpeedSign limit={live.limit} estimated={live.limitSrc === 'est'} size={50} />
+            <div>
+              <div className={`twin-road-speed ${live.level || ''}`}>{Math.round(live.speed || 0)}<span>km/h</span></div>
+              <div className="twin-road-name">
+                {live.rs?.road
+                  ? `${live.rs.road.name || 'Route sans nom'} · ${HIGHWAY_FR[live.rs.road.highway] || 'Bretelle'}`
+                  : road.loading ? 'Lecture des panneaux…' : road.error ? `Panneaux non lus : ${road.error}` : 'Route non reconnue'}
+              </div>
+            </div>
+          </div>
+          {list.length ? (
+            <ul className="twin-road-list">
+              {list.map((h) => (
+                <li key={h.id} className={`k-${h.kind}`}>
+                  <span>{ROAD_KIND_ICON[h.kind] || '⚠️'}</span>
+                  <span>{hazardLabel(h.kind, h.sub).fr}{h.limit ? ` · ${h.limit} km/h` : ''}</span>
+                  <b>{h.dist} m</b>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="twin-road-empty">{live.heading === null ? 'Roulez pour voir les panneaux devant.' : 'Aucun panneau connu dans les 600 m.'}</div>
+          )}
+        </>
+      ) : (
+        <div className="twin-road-empty">
+          Panneaux, limitation et dangers d’après le GPS du téléphone dans la voiture.
+          {!gps.on && (
+            <button type="button" className="topbar-btn" style={{ marginTop: 8 }} onClick={() => setPhoneGpsOn(true)}>
+              <Crosshair size={13} style={{ verticalAlign: '-2px' }} /> Activer le GPS de ce téléphone
+            </button>
+          )}
+          {gps.on && <div style={{ marginTop: 6 }}>En attente de la position GPS…</div>}
+        </div>
+      )}
+    </section>
+  );
+}

@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from './api';
 import { buildPath, parseLocation } from './routes';
 import { useObdSocket } from './hooks/useObdSocket';
 import { useEcoVoice } from './hooks/useEcoVoice';
+import { useRoadGuide } from './hooks/useRoadGuide';
+import { usePhoneGpsSender } from './lib/phoneGps';
 import Topbar from './components/Topbar';
 import Sidebar from './components/Sidebar';
 import Toast from './components/Toast';
@@ -21,6 +23,10 @@ import ControlsSection from './components/ControlsSection';
 import TestBanner from './components/TestBanner';
 import PerformanceSection from './components/PerformanceSection';
 import TwinSection from './components/TwinSection';
+import RoadBadge from './components/RoadBadge';
+
+// Carte (Leaflet) chargée seulement à l'ouverture de la page
+const MapSection = lazy(() => import('./components/MapSection'));
 
 export default function App() {
   const initialRoute = parseLocation();
@@ -51,6 +57,9 @@ export default function App() {
 
   // Guidage vocal du mode économique (rapport engagé / rapport à prendre), sur toutes les pages
   useEcoVoice(liveData);
+  // GPS du téléphone (envoi au serveur) et guidage route : limitation, dépassement, dangers devant
+  usePhoneGpsSender();
+  useRoadGuide(liveData);
 
   const notify = useCallback((text, type = 'ok') => {
     setToast({ text, type });
@@ -183,7 +192,14 @@ export default function App() {
               streamData={streamData}
               activeVehicle={activeVehicle}
               onOpenDtc={() => navigateTo('dtc')}
+              onOpenMap={() => navigateTo('map')}
             />
+          )}
+
+          {section === 'map' && (
+            <Suspense fallback={<div className="card">Chargement de la carte…</div>}>
+              <MapSection notify={notify} />
+            </Suspense>
           )}
 
           {section === 'charts' && (
@@ -280,6 +296,7 @@ export default function App() {
         </main>
       </div>
 
+      {section !== 'map' && section !== 'twin' && <RoadBadge />}
       <Toast toast={toast} />
       <AdminTokenDialog />
     </div>

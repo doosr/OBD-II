@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, CircleCheck, Crosshair, OctagonAlert, TriangleAlert, X } from 'lucide-react';
 import TwinView from './TwinView';
 import GearTimeline from './GearTimeline';
-import { TwinRoadOverlay, TwinRoadPanel } from './TwinRoad';
+import { TwinRoadOverlay, TwinRoadPanel, WeatherBadge } from './TwinRoad';
 import { GearStrip, ShiftBanner, SystemsGrid, TwinHud, TwinLegend, TwinToolbar } from './TwinOverlay';
 import { faultsByPart, partLabel } from '../lib/dtcLocation';
 import { shiftHistory } from '../lib/gearShifts';
@@ -116,6 +116,7 @@ export default function TwinSection({ liveData, streamData, activeVehicle, onOpe
                 {liveData.mil ? <TriangleAlert size={13} /> : <CircleCheck size={13} />} Voyant moteur {liveData.mil ? 'allumé' : 'éteint'}
               </span>
             )}
+            <WeatherBadge liveData={liveData} />
           </div>
         </div>
 
@@ -143,7 +144,7 @@ export default function TwinSection({ liveData, streamData, activeVehicle, onOpe
                 {...setup}
               />
               <TwinHud liveData={liveData} />
-              <TwinRoadOverlay />
+              <TwinRoadOverlay liveData={liveData} />
               <ShiftBanner liveData={liveData} />
               <GearStrip liveData={liveData} autoBox={setup.autoBox} gearsTotal={setup.gearsTotal} />
               <TwinLegend />
@@ -159,7 +160,7 @@ export default function TwinSection({ liveData, streamData, activeVehicle, onOpe
               <SystemsGrid systems={systems} liveData={liveData} onPick={(s) => setSelected(s.target)} />
             </section>
 
-            <TwinRoadPanel onOpenMap={onOpenMap} />
+            <TwinRoadPanel onOpenMap={onOpenMap} liveData={liveData} />
 
             <section className="twin-panel grow">
               <div className="twin-panel-head">

@@ -5,7 +5,7 @@ import { hazardLabel } from '../lib/voice';
 import { setPhoneGpsOn, usePhoneGps } from '../lib/phoneGps';
 import { SpeedSign } from './RoadBadge';
 import WeatherLine from './WeatherLine';
-import { useWeatherRaw } from '../lib/weather';
+import { useWeather, useWeatherRaw } from '../lib/weather';
 
 // Panneaux de signalisation dans le jumeau numérique : limitation de la route suivie et dangers
 // devant la voiture (GPS du téléphone + OpenStreetMap, hooks/useRoadGuide.js), météo du lieu
@@ -14,22 +14,44 @@ const FREQUENT = new Set(['signals', 'crossing', 'give_way']);
 const ahead = (live, n) => (live?.rs?.hazards || []).filter((h) => !FREQUENT.has(h.kind) || h.dist < 150).slice(0, n);
 // Sur la scène : un radar, stop, ralentisseur… devant passe avant le feu ou le passage piéton le plus proche
 const mainAhead = (live) => ahead(live, 8).find((h) => !FREQUENT.has(h.kind)) || ahead(live, 1)[0] || null;
+const wxFx = (w) => (!w ? '' : w.snow ? 'snow' : w.rain !== 'none' ? `rain${w.rain === 'heavy' || w.storm ? ' heavy' : ''}` : w.fog ? 'fog' : '');
+
+// Météo du jumeau : celle de ce téléphone s'il envoie sa position (avec la limitation sous la pluie),
+// sinon celle que le serveur lit à la position du téléphone dans la voiture (PC de l'atelier)
+function useTwinWeather(liveData) {
+  const live = useRoadLive();
+  const shared = useWeather(liveData);
+  return live?.weather || shared;
+}
+
+// En-tête du jumeau : « 🌧️ Pluie · 4.8 mm/h », « ☀️ Temps sec »… (météo connue seulement)
+export function WeatherBadge({ liveData }) {
+  const w = useTwinWeather(liveData);
+  if (!w) return null;
+  const cls = w.level === 'danger' ? 'critical' : w.level === 'warn' ? 'warning' : 'ok';
+  const extra = w.rain !== 'none' && w.mmh > 0 ? ` · ${w.mmh} mm/h` : w.temp !== null ? ` · ${w.temp} °C` : '';
+  return (
+    <span className={`twin-badge ${cls} twin-badge-wx`} title="Météo à la position de la voiture (Open-Meteo)">
+      <span aria-hidden="true">{w.icon}</span> {w.label}{extra}
+    </span>
+  );
+}
 
 // Sur la scène 3D, sous le compte-tours : panneau de limitation, météo, prochain danger ;
 // pluie, neige ou brouillard animés sur la voiture
-export function TwinRoadOverlay() {
+export function TwinRoadOverlay({ liveData }) {
   const live = useRoadLive();
+  const w = useTwinWeather(liveData);
   const next = mainAhead(live);
-  const w = live?.weather;
   const bad = w && w.level !== 'ok';
-  const fx = !w ? '' : w.snow ? 'snow' : w.rain !== 'none' ? `rain${w.rain === 'heavy' || w.storm ? ' heavy' : ''}` : w.fog ? 'fog' : '';
-  if (!live || (!live.limit && !next && !bad)) return null;
+  const fx = wxFx(w);
+  if (!fx && (!live || (!live.limit && !next)) && !bad) return null;
   const l = next ? hazardLabel(next.kind, next.sub) : null;
   return (
     <>
     {fx && <div className={`twin-wx ${fx}`} aria-hidden="true" />}
-    <div className={`twin-road ${live.level || ''}`}>
-      {live.limit ? <SpeedSign limit={live.limit} estimated={live.limitSrc === 'est'} wet={live.wetLowered} size={54} /> : null}
+    <div className={`twin-road ${live?.level || ''}`}>
+      {live?.limit ? <SpeedSign limit={live.limit} estimated={live.limitSrc === 'est'} wet={live.wetLowered} size={54} /> : null}
       {bad && <div className={`twin-road-wx ${w.level}`}>{w.icon} {w.label}</div>}
       {next && (
         <div className={`twin-road-next k-${next.kind}`}>
@@ -38,7 +60,7 @@ export function TwinRoadOverlay() {
           <b>{next.dist} m</b>
         </div>
       )}
-      {live.level === 'over' && <div className="twin-road-over">Ralentissez</div>}
+      {live?.level === 'over' && <div className="twin-road-over">Ralentissez</div>}
     </div>
     </>
   );
@@ -50,8 +72,9 @@ const HIGHWAY_FR = {
 };
 
 // Colonne de droite : route suivie, limitation, dangers devant, accès à la carte
-export function TwinRoadPanel({ onOpenMap }) {
+export function TwinRoadPanel({ onOpenMap, liveData }) {
   const live = useRoadLive();
+  const w = useTwinWeather(liveData);
   const gps = usePhoneGps();
   const road = useRoadData();
   const wx = useWeatherRaw();
@@ -75,7 +98,7 @@ export function TwinRoadPanel({ onOpenMap }) {
               </div>
             </div>
           </div>
-          <WeatherLine w={live.weather} error={wx.error} limit={live.limit} limitBase={live.limitBase} wetLowered={live.wetLowered} compact />
+          <WeatherLine w={w} error={wx.error} limit={live.limit} limitBase={live.limitBase} wetLowered={live.wetLowered} compact />
           {list.length ? (
             <ul className="twin-road-list">
               {list.map((h) => (
@@ -92,6 +115,7 @@ export function TwinRoadPanel({ onOpenMap }) {
         </>
       ) : (
         <div className="twin-road-empty">
+          {w && <div style={{ alignSelf: 'stretch', marginBottom: 8 }}><WeatherLine w={w} compact /></div>}
           Panneaux, limitation et dangers d’après le GPS du téléphone dans la voiture.
           {!gps.on && (
             <button type="button" className="topbar-btn" style={{ marginTop: 8 }} onClick={() => setPhoneGpsOn(true)}>

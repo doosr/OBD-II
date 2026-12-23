@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, getWsUrl } from '../api';
 import { PID_KEYS } from '../lib/pids';
 import { engagedGear, leverPos } from '../lib/gearShifts';
+import { setServerWeather } from '../lib/weather';
 
 // ~18 min d'historique à 1,2 s/trame
 const MAX_STREAM = 900;
@@ -118,6 +119,10 @@ export function useObdSocket() {
 
           case 'ai_diagnosis':
             if (msg.ai) setAiState(msg.ai);
+            break;
+
+          case 'weather':
+            setServerWeather(msg.weather);
             break;
 
           case 'telemetry':

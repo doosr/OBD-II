@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
+import { API_BASE } from '../api';
 
 // Météo à la position de la voiture (GPS du téléphone) : pluie, neige, orage, brouillard, vent,
 // risque de verglas. Source : Open-Meteo (gratuit, sans clé), mesures et modèles mis à jour tous
 // les quarts d'heure. Position envoyée arrondie à 0,01° (≈ 1 km). La voiture ne donne pas son capteur
 // de pluie ni ses essuie-glaces par l'OBD standard ; sa température extérieure (PID 46, amb_temp),
 // quand elle est lue, sert au risque de verglas.
+// Deux sources pour le même état : le téléphone qui envoie sa position lit la météo lui-même ; les
+// autres écrans (PC de l'atelier) reçoivent celle que le serveur lit à la position du téléphone
+// (weather_now.js : GET /api/weather et message WebSocket « weather », sans coordonnées).
 
 const API = 'https://api.open-meteo.com/v1/forecast';
 const REFRESH_MS = 10 * 60 * 1000;     // nouvelle lecture toutes les 10 min…
@@ -79,7 +83,7 @@ export function wetLimit(limit, country, wet) {
 }
 
 // ─── Lecture Open-Meteo, partagée (guidage vocal, carte, jumeau) ─────────────────
-let wx = { cur: null, at: 0, pos: null, loading: false, error: '', failAt: 0, version: 0 };
+let wx = { cur: null, at: 0, pos: null, local: false, loading: false, error: '', failAt: 0, version: 0 };
 const listeners = new Set();
 const setWx = (patch) => { wx = { ...wx, ...patch, version: wx.version + 1 }; listeners.forEach((f) => f(wx)); };
 export const getWeatherRaw = () => wx;
@@ -117,10 +121,39 @@ export async function ensureWeather(lat, lon) {
     if (!res.ok) throw new Error(`météo indisponible (HTTP ${res.status})`);
     const json = await res.json();
     if (!json.current) throw new Error('météo incomplète');
-    setWx({ cur: json.current, at: Date.now(), pos: [lat, lon], loading: false, error: '' });
+    setWx({ cur: json.current, at: Date.now(), pos: [lat, lon], local: true, loading: false, error: '' });
   } catch (e) {
     setWx({ loading: false, error: e.message || 'météo injoignable', failAt: Date.now() });
   }
+}
+
+// Météo lue par le serveur (position du téléphone dans la voiture) : prise si ce téléphone-ci ne
+// lit pas la météo lui-même ; null (plus de position depuis 30 min) efface une météo venue du serveur
+export function setServerWeather(w) {
+  if (wx.local && Date.now() - wx.at < REFRESH_MS * 1.5) return;
+  if (!w || !w.cur) {
+    if (wx.cur && !wx.local) setWx({ cur: null, at: 0 });
+    return;
+  }
+  if (wx.cur && !wx.local && w.at === wx.at) return;
+  setWx({ cur: w.cur, at: w.at, pos: null, local: false, error: '' });
+}
+
+// Monté une fois dans App : météo du serveur à l'ouverture puis toutes les 2 min (en plus du WebSocket)
+export function useServerWeather() {
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/weather`);
+        const json = await res.json();
+        if (alive && json.success) setServerWeather(json.weather);
+      } catch { /* serveur injoignable : prochain essai */ }
+    };
+    load();
+    const t = setInterval(load, 2 * 60 * 1000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
 }
 
 // Conditions à afficher : météo du lieu + température extérieure lue par la voiture si récente

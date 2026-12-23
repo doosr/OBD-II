@@ -5,6 +5,7 @@ import { useObdSocket } from './hooks/useObdSocket';
 import { useEcoVoice } from './hooks/useEcoVoice';
 import { useRoadGuide } from './hooks/useRoadGuide';
 import { usePhoneGpsSender } from './lib/phoneGps';
+import { useServerWeather } from './lib/weather';
 import Topbar from './components/Topbar';
 import Sidebar from './components/Sidebar';
 import Toast from './components/Toast';
@@ -60,6 +61,8 @@ export default function App() {
   // GPS du téléphone (envoi au serveur) et guidage route : limitation, dépassement, dangers devant
   usePhoneGpsSender();
   useRoadGuide(liveData);
+  // Météo à la position de la voiture, aussi sur les écrans qui n'envoient pas de position (PC)
+  useServerWeather();
 
   const notify = useCallback((text, type = 'ok') => {
     setToast({ text, type });

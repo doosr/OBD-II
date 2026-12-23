@@ -24,6 +24,7 @@ const moduleTables = require('./module_tables');
 const pedals = require('./pedals');
 const tripStats = require('./trip_stats');
 const gpsTrack = require('./gps_track');
+const weatherNow = require('./weather_now');
 const { renderReportPdf } = require('./report_pdf');
 const brandLogos = require('./brand_logos');
 const { techSheet } = require('./tech_sheet');
@@ -1280,6 +1281,8 @@ app.post('/api/gps', (req, res) => {
   if (!fix) return res.status(400).json({ success: false, error: 'Position invalide.' });
   try {
     const r = gpsTrack.onFix(store, fix, { test: store.currentTest, frame: latestTelemetry });
+    // Météo du lieu (pluie…) pour tous les écrans, sans coordonnées (weather_now.js)
+    weatherNow.onFix(fix.lat, fix.lon, (weather) => broadcastWs({ type: 'weather', weather })).catch(() => {});
     if (r.added && Date.now() - lastGpsSave > 30000) {
       lastGpsSave = Date.now();
       saveStore(store);
@@ -1289,6 +1292,11 @@ app.post('/api/gps', (req, res) => {
     console.error('[GPS] Position :', e.message);
     res.status(500).json({ success: false, error: 'Position non enregistrée.' });
   }
+});
+
+// Météo à la position de la voiture (pluie, neige, brouillard…) : publique, sans coordonnées
+app.get('/api/weather', (req, res) => {
+  res.json({ success: true, weather: weatherNow.view() });
 });
 
 app.get('/api/gps/live', requireAdmin, (req, res) => {

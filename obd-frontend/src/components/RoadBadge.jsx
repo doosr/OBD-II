@@ -1,5 +1,5 @@
 import React from 'react';
-import { useRoadLive } from '../lib/roadInfo';
+import { useRoadView } from '../lib/roadInfo';
 
 // Panneau de limitation (rond rouge) ; « ≈ » : limitation estimée (route sans limitation connue)
 // wet : limitation abaissée par la pluie (règle française), goutte sur le panneau
@@ -18,7 +18,7 @@ export function SpeedSign({ limit, estimated, wet = false, size = 64 }) {
 
 // Limitation et vitesse en bas de l'écran, sur toutes les pages (GPS du téléphone actif)
 export default function RoadBadge() {
-  const live = useRoadLive();
+  const live = useRoadView();
   if (!live || (!live.limit && !live.speed)) return null;
   const w = live.weather;
   return (

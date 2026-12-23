@@ -25,6 +25,7 @@ const pedals = require('./pedals');
 const tripStats = require('./trip_stats');
 const gpsTrack = require('./gps_track');
 const weatherNow = require('./weather_now');
+const roadNow = require('./road_now');
 const { renderReportPdf } = require('./report_pdf');
 const brandLogos = require('./brand_logos');
 const { techSheet } = require('./tech_sheet');
@@ -1278,7 +1279,26 @@ app.get('/api/obd/live', (req, res) => {
 // 2 bis. Position GPS du téléphone du conducteur (gps_track.js)
 // Le téléphone envoie sa position sans mot de passe (comme le boîtier ses trames) ; la lecture
 // des positions et des trajets demande le mot de passe atelier : c'est une donnée personnelle.
+// Enregistrement : au plus toutes les 30 s pendant l'envoi, et toujours 30 s après la dernière
+// position (le téléphone qui s'arrête d'envoyer laisse sa dernière position et la fin du trajet
+// enregistrées : le PC les retrouve plus tard, même après un redémarrage du serveur).
 let lastGpsSave = 0;
+let gpsSaveTimer = null;
+function saveGpsSoon() {
+  const wait = 30000 - (Date.now() - lastGpsSave);
+  if (wait <= 0) {
+    lastGpsSave = Date.now();
+    saveStore(store);
+    return;
+  }
+  if (gpsSaveTimer) return;
+  gpsSaveTimer = setTimeout(() => {
+    gpsSaveTimer = null;
+    lastGpsSave = Date.now();
+    saveStore(store);
+  }, wait);
+}
+
 app.post('/api/gps', (req, res) => {
   const fix = gpsTrack.parseFix(req.body);
   if (!fix) return res.status(400).json({ success: false, error: 'Position invalide.' });
@@ -1286,10 +1306,10 @@ app.post('/api/gps', (req, res) => {
     const r = gpsTrack.onFix(store, fix, { test: store.currentTest, frame: latestTelemetry });
     // Météo du lieu (pluie…) pour tous les écrans, sans coordonnées (weather_now.js)
     weatherNow.onFix(fix.lat, fix.lon, (weather) => broadcastWs({ type: 'weather', weather })).catch(() => {});
-    if (r.added && Date.now() - lastGpsSave > 30000) {
-      lastGpsSave = Date.now();
-      saveStore(store);
-    }
+    // Limitation et panneaux devant, calculés par le téléphone : jumeau numérique des autres écrans
+    const road = roadNow.onFix(req.body.road);
+    if (road) broadcastWs({ type: 'road', road });
+    saveGpsSoon();
     res.json({ success: true, trip: r.tripId, kept: r.added });
   } catch (e) {
     console.error('[GPS] Position :', e.message);
@@ -1300,6 +1320,11 @@ app.post('/api/gps', (req, res) => {
 // Météo à la position de la voiture (pluie, neige, brouillard…) : publique, sans coordonnées
 app.get('/api/weather', (req, res) => {
   res.json({ success: true, weather: weatherNow.view() });
+});
+
+// Limitation et panneaux devant la voiture (road_now.js) : publics, sans coordonnées ni nom de rue
+app.get('/api/road', (req, res) => {
+  res.json({ success: true, road: roadNow.view() });
 });
 
 app.get('/api/gps/live', requireAdmin, (req, res) => {

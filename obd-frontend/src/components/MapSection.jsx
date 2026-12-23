@@ -169,7 +169,7 @@ function GpsMap({ me, track, signs, road, events, fitKey, follow, onUserMove, ti
     const arrow = me.heading !== null && me.heading !== undefined
       ? `<i style="transform: rotate(${Math.round(me.heading)}deg)"></i>` : '';
     g.addLayer(L.marker([me.lat, me.lon], {
-      icon: L.divIcon({ className: '', html: `<div class="gps-me">${arrow}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] }),
+      icon: L.divIcon({ className: '', html: `<div class="gps-me${me.old ? ' old' : ''}">${me.old ? '' : arrow}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] }),
       zIndexOffset: 1000
     }));
     const map = mapRef.current;
@@ -178,7 +178,7 @@ function GpsMap({ me, track, signs, road, events, fitKey, follow, onUserMove, ti
       else map.panTo([me.lat, me.lon], { animate: true });
       centered.current = true;
     }
-  }, [me?.lat, me?.lon, me?.acc, me?.heading, follow]);
+  }, [me?.lat, me?.lon, me?.acc, me?.heading, me?.old, follow]);
 
   // Panneaux et dangers (OpenStreetMap) ; passages piétons seulement de près
   useEffect(() => {
@@ -287,8 +287,12 @@ export default function MapSection({ notify }) {
     return () => { alive = false; clearInterval(t); };
   }, [auth, sending, selected]);
 
-  const serverLast = !sending && server?.last && server.ageS !== null && server.ageS < 3600 ? server.last : null;
-  const serverSpeed = serverLast ? (serverLast.box?.speed ?? serverLast.speed ?? 0) : 0;
+  // Dernière position enregistrée par le serveur, quel que soit son âge (le téléphone a pu s'arrêter
+  // d'envoyer il y a des heures : le PC la montre quand même, en gris au-delà de 10 min)
+  const serverLast = !sending && server?.last ? server.last : null;
+  const serverAge = serverLast ? server.ageS : null;
+  const serverStale = serverAge !== null && serverAge > 600;
+  const serverSpeed = serverLast && serverAge <= 120 ? (serverLast.box?.speed ?? serverLast.speed ?? 0) : 0;
 
   // Route et panneaux autour de la position lue sur le serveur (affichage seulement)
   useEffect(() => {
@@ -303,7 +307,7 @@ export default function MapSection({ notify }) {
 
   const me = sending
     ? { ...gps.fix, heading: roadLive?.heading ?? gps.fix.heading }
-    : serverLast ? { lat: serverLast.lat, lon: serverLast.lon, acc: serverLast.acc, heading: serverSpeed >= 5 ? serverLast.heading : null } : null;
+    : serverLast ? { lat: serverLast.lat, lon: serverLast.lon, acc: serverStale ? null : serverLast.acc, heading: serverSpeed >= 5 ? serverLast.heading : null, old: serverStale } : null;
   const track = selected ? selected.track : sending ? gps.track : serverTrack.points;
 
   // Ce que montre le panneau Route
@@ -527,6 +531,7 @@ export default function MapSection({ notify }) {
               )}
             </div>
           </div>
+          <div className="gps-map-wrap">
           <GpsMap
             me={selected ? null : me}
             track={track}
@@ -538,6 +543,26 @@ export default function MapSection({ notify }) {
             onUserMove={() => setFollow(false)}
             tiles={tiles}
           />
+          {!sending && !selected && auth === 'need' && (
+            <div className="gps-lock">
+              <Lock size={22} />
+              <div>
+                <b>Position enregistrée du téléphone</b>
+                <span>La position envoyée par le téléphone dans la voiture est gardée sur le serveur, avec ses trajets. Pour la voir sur ce PC, entrez le mot de passe atelier (une seule fois sur cet appareil).</span>
+              </div>
+              <button className="action-btn" onClick={() => loadTrips(true)}><Lock size={14} /> Mot de passe atelier</button>
+            </div>
+          )}
+          {!sending && !selected && auth === 'ok' && server && !server.last && (
+            <div className="gps-lock soft">
+              <MapPin size={22} />
+              <div>
+                <b>Aucune position enregistrée</b>
+                <span>Sur le téléphone dans la voiture, ouvrez cette page et appuyez sur « Envoyer la position de ce téléphone » : la position apparaît ici, et reste enregistrée.</span>
+              </div>
+            </div>
+          )}
+          </div>
           <SpeedLegend />
           {selected ? (
             <div style={{ ...note, marginTop: 6 }}>
@@ -546,7 +571,12 @@ export default function MapSection({ notify }) {
               {selected.events?.length ? ` · ${selected.events.length} alerte${selected.events.length > 1 ? 's' : ''} (❗)` : ''} · cliquez sur la trace pour l’heure et la vitesse
             </div>
           ) : serverLast ? (
-            <div style={{ ...note, marginTop: 6 }}>Position du téléphone dans la voiture, {ago(server.ageS)}.</div>
+            <div style={{ ...note, marginTop: 6 }}>
+              {serverStale ? 'Dernière position enregistrée du téléphone' : 'Position du téléphone dans la voiture, en direct'} : {ago(serverAge)}
+              {serverLast.receivedAt ? ` (${new Date(serverLast.receivedAt).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })})` : ''}
+              {serverStale ? ' · le téléphone n’envoie plus sa position pour le moment' : ''}
+              {serverTrack.points.length > 1 ? ` · trace du dernier trajet (${server.trip?.distanceKm ?? 0} km)` : ''}
+            </div>
           ) : null}
         </div>
       </div>

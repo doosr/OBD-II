@@ -1,6 +1,6 @@
 import React from 'react';
 import { Crosshair, MapPin } from 'lucide-react';
-import { ROAD_KIND_ICON, useRoadData, useRoadLive } from '../lib/roadInfo';
+import { ROAD_KIND_ICON, useRoadData, useRoadView } from '../lib/roadInfo';
 import { hazardLabel } from '../lib/voice';
 import { setPhoneGpsOn, usePhoneGps } from '../lib/phoneGps';
 import { SpeedSign } from './RoadBadge';
@@ -19,7 +19,7 @@ const wxFx = (w) => (!w ? '' : w.snow ? 'snow' : w.rain !== 'none' ? `rain${w.ra
 // Météo du jumeau : celle de ce téléphone s'il envoie sa position (avec la limitation sous la pluie),
 // sinon celle que le serveur lit à la position du téléphone dans la voiture (PC de l'atelier)
 function useTwinWeather(liveData) {
-  const live = useRoadLive();
+  const live = useRoadView();
   const shared = useWeather(liveData);
   return live?.weather || shared;
 }
@@ -40,7 +40,7 @@ export function WeatherBadge({ liveData }) {
 // Sur la scène 3D, sous le compte-tours : panneau de limitation, météo, prochain danger ;
 // pluie, neige ou brouillard animés sur la voiture
 export function TwinRoadOverlay({ liveData }) {
-  const live = useRoadLive();
+  const live = useRoadView();
   const w = useTwinWeather(liveData);
   const next = mainAhead(live);
   const bad = w && w.level !== 'ok';
@@ -73,7 +73,7 @@ const HIGHWAY_FR = {
 
 // Colonne de droite : route suivie, limitation, dangers devant, accès à la carte
 export function TwinRoadPanel({ onOpenMap, liveData }) {
-  const live = useRoadLive();
+  const live = useRoadView();
   const w = useTwinWeather(liveData);
   const gps = usePhoneGps();
   const road = useRoadData();
@@ -92,9 +92,10 @@ export function TwinRoadPanel({ onOpenMap, liveData }) {
             <div>
               <div className={`twin-road-speed ${live.level || ''}`}>{Math.round(live.speed || 0)}<span>km/h</span></div>
               <div className="twin-road-name">
+                {live.remote && <span className="twin-road-remote">Téléphone dans la voiture · </span>}
                 {live.rs?.road
-                  ? `${live.rs.road.name || 'Route sans nom'} · ${HIGHWAY_FR[live.rs.road.highway] || 'Bretelle'}`
-                  : road.loading ? 'Lecture des panneaux…' : road.error ? `Panneaux non lus : ${road.error}` : 'Route non reconnue'}
+                  ? (live.remote ? (HIGHWAY_FR[live.rs.road.highway] || 'Bretelle') : `${live.rs.road.name || 'Route sans nom'} · ${HIGHWAY_FR[live.rs.road.highway] || 'Bretelle'}`)
+                  : live.remote ? 'route non reconnue' : road.loading ? 'Lecture des panneaux…' : road.error ? `Panneaux non lus : ${road.error}` : 'Route non reconnue'}
               </div>
             </div>
           </div>

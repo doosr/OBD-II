@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { API_BASE } from '../api';
 
 // Panneaux, dangers et limitations de vitesse autour de la voiture, d'après OpenStreetMap
 // (API Overpass, gratuite, sans clé). Le téléphone lit les routes et panneaux par carrés d'environ
@@ -459,6 +460,7 @@ export function setRoadLive(v) {
   live = v;
   liveListeners.forEach((f) => f(live));
 }
+export const getRoadLive = () => live;
 export function useRoadLive() {
   const [v, setV] = useState(live);
   useEffect(() => {
@@ -467,6 +469,93 @@ export function useRoadLive() {
     return () => { liveListeners.delete(setV); };
   }, []);
   return v;
+}
+
+// ─── Résumé partagé avec les autres écrans (PC de l'atelier) ───────────────────────
+// Le téléphone qui envoie sa position joint ce résumé (limitation, vitesse, type de route, panneaux
+// devant avec leur distance) ; le serveur le transmet à tous les écrans (server.js : POST /api/gps,
+// GET /api/road, message WebSocket « road »). Ni coordonnées, ni nom de rue, ni identifiant de
+// panneau : rien qui situe la voiture.
+const SHARED_KINDS = new Set(['camera', 'stop', 'give_way', 'signals', 'crossing', 'rail', 'bump', 'city', 'limit_sign', 'hazard']);
+export function roadSummary(v) {
+  if (!v) return null;
+  const hz = (v.rs?.hazards || [])
+    .filter((h) => SHARED_KINDS.has(h.kind) && (!['signals', 'crossing', 'give_way'].includes(h.kind) || h.dist < 150))
+    .slice(0, 6)
+    .map((h) => ({ kind: h.kind, sub: h.sub || '', dist: h.dist, limit: h.limit || null }));
+  return {
+    limit: v.limit || null,
+    limitBase: v.limitBase || null,
+    limitSrc: v.limitSrc || '',
+    wetLowered: Boolean(v.wetLowered),
+    level: v.level || '',
+    speed: Math.round(v.speed || 0),
+    speedSrc: v.speedSrc || '',
+    highway: v.rs?.road?.highway || '',
+    moving: v.heading !== null && v.heading !== undefined,
+    hazards: hz
+  };
+}
+
+const REMOTE_MAX_AGE_MS = 30000;
+let remote = null;   // { ...résumé, at } reçu du serveur
+const remoteListeners = new Set();
+export function setServerRoad(r) {
+  remote = r && typeof r === 'object' ? { ...r, at: r.at || Date.now() } : null;
+  remoteListeners.forEach((f) => f(remote));
+}
+
+// Même forme que l'état local (setRoadLive) : la limitation et les panneaux du jumeau, du badge…
+function remoteView(r) {
+  if (!r || Date.now() - r.at > REMOTE_MAX_AGE_MS) return null;
+  return {
+    remote: true,
+    at: r.at,
+    limit: r.limit,
+    limitBase: r.limitBase,
+    limitSrc: r.limitSrc,
+    wetLowered: r.wetLowered,
+    level: r.level,
+    speed: r.speed,
+    speedSrc: r.speedSrc,
+    heading: r.moving ? 0 : null,
+    rs: {
+      road: r.highway ? { name: '', highway: r.highway } : null,
+      hazards: (r.hazards || []).map((h, i) => ({ ...h, id: `r${i}-${h.kind}` }))
+    }
+  };
+}
+
+// Route à afficher : celle de ce téléphone s'il envoie sa position, sinon celle du téléphone dans
+// la voiture reçue du serveur (30 s au plus)
+export function useRoadView() {
+  const local = useRoadLive();
+  const [r, setR] = useState(remote);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    remoteListeners.add(setR);
+    setR(remote);
+    const t = setInterval(() => tick((n) => n + 1), 5000);   // passe à « rien » quand le téléphone se tait
+    return () => { remoteListeners.delete(setR); clearInterval(t); };
+  }, []);
+  return local || remoteView(r);
+}
+
+// Monté une fois dans App : résumé du serveur à l'ouverture (ensuite par le WebSocket)
+export function useServerRoad() {
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/road`);
+        const json = await res.json();
+        if (alive && json.success && json.road) setServerRoad(json.road);
+      } catch { /* serveur injoignable */ }
+    };
+    load();
+    const t = setInterval(load, 30000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
 }
 
 export const ROAD_KIND_ICON = {

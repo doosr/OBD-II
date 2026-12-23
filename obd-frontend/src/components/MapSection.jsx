@@ -32,6 +32,25 @@ const fmtDate = (iso) => new Date(iso).toLocaleString('fr-FR', { day: '2-digit',
 const fmtTime = (sec) => new Date(sec * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const ago = (s) => (s === null || s === undefined ? '' : s < 60 ? `il y a ${s} s` : s < 3600 ? `il y a ${Math.round(s / 60)} min` : `il y a ${Math.round(s / 3600)} h`);
 const FREQUENT = new Set(['signals', 'crossing', 'give_way']);
+// Fonds de carte. OpenStreetMap refuse les tuiles (403 « Access blocked ») sans l'adresse du site ;
+// CARTO (même carte OpenStreetMap, autres serveurs) sert de secours. Choix gardé sur cet appareil.
+const TILES = {
+  osm: {
+    label: 'OpenStreetMap',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>',
+    maxZoom: 19
+  },
+  carto: {
+    label: 'CARTO (secours)',
+    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>',
+    maxZoom: 20,
+    subdomains: 'abcd'
+  }
+};
+const TILES_KEY = 'mapTiles';
+const savedTiles = () => { try { return TILES[localStorage.getItem(TILES_KEY)] ? localStorage.getItem(TILES_KEY) : 'osm'; } catch { return 'osm'; } };
 const GEAR = ['', '1re', '2e', '3e', '4e', '5e', '6e', '7e', '8e', '9e', '10e'];
 let exampleIndex = 0;
 
@@ -69,9 +88,10 @@ const signIcon = (n) => L.divIcon({
   iconAnchor: [13, 13]
 });
 
-function GpsMap({ me, track, signs, road, events, fitKey, follow, onUserMove }) {
+function GpsMap({ me, track, signs, road, events, fitKey, follow, onUserMove, tiles = 'osm' }) {
   const el = useRef(null);
   const mapRef = useRef(null);
+  const tileRef = useRef(null);
   const layers = useRef(null);
   const moveRef = useRef(onUserMove);
   moveRef.current = onUserMove;
@@ -80,10 +100,6 @@ function GpsMap({ me, track, signs, road, events, fitKey, follow, onUserMove }) 
 
   useEffect(() => {
     const map = L.map(el.current, { zoomControl: true }).setView([38, 6], 5);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>'
-    }).addTo(map);
     layers.current = {
       road: L.layerGroup().addTo(map),
       trace: L.layerGroup().addTo(map),
@@ -98,6 +114,19 @@ function GpsMap({ me, track, signs, road, events, fitKey, follow, onUserMove }) 
     ro?.observe(el.current);
     return () => { ro?.disconnect(); map.remove(); mapRef.current = null; };
   }, []);
+
+  // Fond de carte ; chaque tuile envoie l'adresse du site (exigée par OpenStreetMap)
+  useEffect(() => {
+    const t = TILES[tiles] || TILES.osm;
+    tileRef.current?.remove();
+    tileRef.current = L.tileLayer(t.url, {
+      maxZoom: t.maxZoom,
+      attribution: t.attribution,
+      subdomains: t.subdomains || 'abc',
+      referrerPolicy: 'strict-origin-when-cross-origin'
+    }).addTo(mapRef.current);
+    tileRef.current.bringToBack();
+  }, [tiles]);
 
   // Trace colorée par la vitesse ; clic : heure, vitesse, rapport du point le plus proche
   useEffect(() => {
@@ -208,6 +237,7 @@ export default function MapSection({ notify }) {
   const [server, setServer] = useState(null);
   const [serverTrack, setServerTrack] = useState({ id: '', points: [] });
   const [follow, setFollow] = useState(true);
+  const [tiles, setTiles] = useState(savedTiles);
   const sending = gps.on && gps.status === 'active' && gps.fix;
   const trackRef = useRef(serverTrack);
   trackRef.current = serverTrack;
@@ -480,6 +510,15 @@ export default function MapSection({ notify }) {
               {selected ? `Trajet du ${fmtDate(selected.startedAt)}` : 'Carte en direct'}
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <select
+                className="field-control"
+                style={{ width: 'auto', padding: '6px 10px' }}
+                value={tiles}
+                title="Fond de carte : si les carrés « Access blocked » s’affichent, choisissez CARTO"
+                onChange={(e) => { setTiles(e.target.value); try { localStorage.setItem(TILES_KEY, e.target.value); } catch { /* privé */ } }}
+              >
+                {Object.entries(TILES).map(([k, t]) => <option key={k} value={k}>Fond : {t.label}</option>)}
+              </select>
               {selected && <button className="topbar-btn" onClick={() => { setSelected(null); setFollow(true); }}>Revenir au direct</button>}
               {!selected && me && (
                 <button className={`topbar-btn${follow ? ' active' : ''}`} onClick={() => setFollow(!follow)}>
@@ -497,6 +536,7 @@ export default function MapSection({ notify }) {
             fitKey={selected?.id || ''}
             follow={follow && !selected}
             onUserMove={() => setFollow(false)}
+            tiles={tiles}
           />
           <SpeedLegend />
           {selected ? (

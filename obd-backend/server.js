@@ -55,7 +55,10 @@ ai.init({
 // ─── Middleware ────────────────────────────────────────────────────────────────
 app.use(helmet({
   contentSecurityPolicy: false,
-  crossOriginEmbedderPolicy: false
+  crossOriginEmbedderPolicy: false,
+  // Adresse du site (sans le chemin des pages) envoyée aux autres sites : les tuiles de la carte
+  // OpenStreetMap sont refusées (403 « Access blocked ») sans elle. Défaut de helmet : no-referrer.
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
 }));
 app.use(cors({
   origin: '*',

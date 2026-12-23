@@ -1,5 +1,5 @@
 import React from 'react';
-import { useRoadView } from '../lib/roadInfo';
+import { useRoadSpeedView } from '../lib/roadInfo';
 
 // Panneau de limitation (rond rouge) ; « ≈ » : limitation estimée (route sans limitation connue)
 // wet : limitation abaissée par la pluie (règle française), goutte sur le panneau
@@ -16,17 +16,25 @@ export function SpeedSign({ limit, estimated, wet = false, size = 64 }) {
   );
 }
 
-// Limitation et vitesse en bas de l'écran, sur toutes les pages (GPS du téléphone actif)
-export default function RoadBadge() {
-  const live = useRoadView();
-  if (!live || (!live.limit && !live.speed)) return null;
+// Vitesse actuelle de la voiture (compteur, lue par le boîtier) ; « — » sans boîtier connecté
+export function CarSpeed({ speed }) {
+  return speed === null || speed === undefined
+    ? <b title="Vitesse actuelle indisponible : boîtier Diaginov non connecté">—</b>
+    : <b title="Vitesse actuelle de la voiture, lue par le boîtier Diaginov">{Math.round(speed)}</b>;
+}
+
+// Limitation et vitesse actuelle en bas de l'écran, sur toutes les pages (GPS du téléphone actif,
+// ou téléphone dans la voiture vu par le serveur)
+export default function RoadBadge({ liveData }) {
+  const live = useRoadSpeedView(liveData);
+  if (!live || (!live.limit && live.speed === null)) return null;
   const w = live.weather;
   return (
     <div className={`road-badge ${live.level || ''}`} aria-live="polite">
       {w && w.level !== 'ok' && <span className="road-badge-wx" title={w.label}>{w.icon}</span>}
       {live.limit ? <SpeedSign limit={live.limit} estimated={live.limitSrc === 'est'} wet={live.wetLowered} size={46} /> : null}
       <div className="road-badge-speed">
-        <b>{Math.round(live.speed || 0)}</b>
+        <CarSpeed speed={live.speed} />
         <small>km/h</small>
       </div>
     </div>

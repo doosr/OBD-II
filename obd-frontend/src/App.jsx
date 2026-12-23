@@ -204,7 +204,7 @@ export default function App() {
 
           {section === 'map' && (
             <Suspense fallback={<div className="card">Chargement de la carte…</div>}>
-              <MapSection notify={notify} />
+              <MapSection notify={notify} liveData={liveData} />
             </Suspense>
           )}
 
@@ -302,7 +302,7 @@ export default function App() {
         </main>
       </div>
 
-      {section !== 'map' && section !== 'twin' && <RoadBadge />}
+      {section !== 'map' && section !== 'twin' && <RoadBadge liveData={liveData} />}
       <Toast toast={toast} />
       <AdminTokenDialog />
     </div>

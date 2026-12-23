@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { usePhoneGps } from '../lib/phoneGps';
-import { bearing, distM, ensureRoadData, roadState, setRoadLive, useRoadData } from '../lib/roadInfo';
+import { OVER_TOL, bearing, carSpeed, distM, ensureRoadData, roadState, setRoadLive, speedLevel, useRoadData } from '../lib/roadInfo';
 import { currentPriority, phraseFor, setLastSpoken, speakMessage, useVoiceSettings } from '../lib/voice';
 import { classifyWeather, ensureWeather, getWeatherRaw, useWeatherRaw, weatherAdviceKinds, wetLimit } from '../lib/weather';
 
@@ -14,11 +14,14 @@ import { classifyWeather, ensureWeather, getWeatherRaw, useWeatherRaw, weatherAd
 //     vent fort, dit quand la condition apparaît (au plus toutes les 30 min chacune) ; sous la pluie
 //     la limitation suit la règle française (130 → 110, 110 → 100, 90 → 80) ; ailleurs, forte pluie
 //     au-delà de 90 km/h : « Chaussée mouillée : réduisez votre vitesse ».
-// Vitesse : celle du boîtier (compteur de la voiture) si sa trame est récente, sinon celle du GPS.
+// Vitesse comparée aux panneaux (dépassement, chaussée mouillée, vitesse minimale) : la vitesse
+// actuelle de la voiture, lue par le boîtier (compteur, OBD), jamais la vitesse GPS. Sans boîtier
+// connecté : pas d'alerte de vitesse. Le GPS sert seulement à savoir si la voiture roule (annonce
+// des panneaux et dangers devant, distance d'annonce).
 // Messages de priorité 2 : jamais coupés par un conseil éco (voice.js).
 
 const LIMIT_FRAMES = 2;            // même limitation sur 2 positions de suite (croisements)
-export const OVER_TOL = { tag: 5, zone: 5, est: 10 };   // marge avant « vitesse excessive » (km/h)
+export { OVER_TOL };
 const OVER_FRAMES = 2;
 const OVER_REPEAT_MS = 15000;
 const SLOW_FRAMES = 3;
@@ -32,7 +35,7 @@ const WET_REPEAT_MS = 3 * 60 * 1000;
 
 export function newRoadState() {
   return {
-    lastFixTs: 0, prevFix: null, heading: null, gpsSpeed: null,
+    lastFixTs: 0, lastRx: 0, prevFix: null, heading: null, gpsSpeed: null,
     candKey: '', candN: 0, stableKey: '', stable: null, stableSrc: '', limitPending: false,
     overN: 0, overSaidAt: 0, overLimit: 0, slowN: 0, slowSaidAt: 0, said: {},
     effKey: '', effLimit: null, wxSaid: {}, wetSaidAt: 0
@@ -63,14 +66,12 @@ export function trackFix(r, fix) {
   return true;
 }
 
+// car : vitesse actuelle de la voiture (boîtier), ou null ; move : car, sinon GPS (voiture qui roule ?)
 export function speedNow(live, r, now) {
-  const ts = Number(live?.ts) || 0;
-  const v = Number(live?.speed);
-  if (live && live.source !== 'simulator' && ts && Math.abs(now - ts) < 6000 && Number.isFinite(v)) {
-    return { speed: v, src: 'box' };
-  }
-  return { speed: r.gpsSpeed ?? 0, src: r.gpsSpeed === null ? '' : 'gps' };
+  const car = carSpeed(live, now);
+  return { car, move: car ?? r.gpsSpeed ?? 0 };
 }
+const speeds = (sp) => (typeof sp === 'object' && sp ? sp : { car: sp, move: sp });
 
 // Limitation retenue : la même sur 2 positions ; à l'arrêt on garde la précédente
 export function limitStep(r, rs, speed) {
@@ -98,7 +99,9 @@ export function effectiveLimit(r, country, w) {
 // Message à dire maintenant (ou null). Ordre : dépassement, radar, nouvelle limitation, autres
 // dangers, nouvelle condition météo, chaussée mouillée, vitesse trop basse. Marque le message comme dit.
 // w : conditions météo (lib/weather.js classifyWeather), ou null.
-export function roadAdvice(r, rs, speed, settings, now, w = null) {
+// sp : { car, move } (speedNow) ou un nombre (vitesse du boîtier).
+export function roadAdvice(r, rs, sp, settings, now, w = null) {
+  const { car, move } = speeds(sp);
   const country = rs?.country || '';
   const limit = effectiveLimit(r, country, w);
   const wetLowered = Boolean(limit && r.stable && limit < r.stable);
@@ -107,8 +110,8 @@ export function roadAdvice(r, rs, speed, settings, now, w = null) {
   r.effKey = r.stableKey;
   r.effLimit = limit;
 
-  // Dépassement de la limitation
-  if (settings.roadLimit && limit && speed > limit + (OVER_TOL[r.stableSrc] ?? 5)) {
+  // Dépassement de la limitation : vitesse actuelle (boîtier) au-delà du panneau
+  if (settings.roadLimit && limit && car !== null && car > limit + (OVER_TOL[r.stableSrc] ?? 5)) {
     r.overN += 1;
     if (r.overN >= OVER_FRAMES && (now - r.overSaidAt > OVER_REPEAT_MS || r.overLimit !== limit)) {
       r.overSaidAt = now;
@@ -121,13 +124,13 @@ export function roadAdvice(r, rs, speed, settings, now, w = null) {
   }
 
   const weatherOk = settings.weather !== false && w && (!w.at || now - w.at < WEATHER_MAX_AGE_MS);
-  if (!rs) return weatherOk ? weatherStep(r, w, speed, now, limit) : null;
+  if (!rs) return weatherOk ? weatherStep(r, w, car, move, now, limit) : null;
 
   // Dangers devant (radar d'abord), une fois chacun
   for (const k of Object.keys(r.said)) if (now - r.said[k] > HAZARD_FORGET_MS) delete r.said[k];
   let hazard = null;
-  if (settings.roadHazards && speed >= 15) {
-    const near = rs.hazards.filter((h) => VOICED.has(h.kind) && !r.said[h.id] && h.dist <= announceAt(h.kind, speed));
+  if (settings.roadHazards && move >= 15) {
+    const near = rs.hazards.filter((h) => VOICED.has(h.kind) && !r.said[h.id] && h.dist <= announceAt(h.kind, move));
     hazard = near.find((h) => h.kind === 'camera') || near[0] || null;
   }
   if (hazard && hazard.kind === 'camera') {
@@ -137,7 +140,7 @@ export function roadAdvice(r, rs, speed, settings, now, w = null) {
 
   // Nouvelle limitation (connue d'OpenStreetMap), voiture en mouvement
   // (déjà au-dessus : le « Ralentissez » suit, sans annonce de limitation avant)
-  if (settings.roadLimit && r.limitPending && limit && speed >= 10 && speed <= limit + (OVER_TOL[r.stableSrc] ?? 5)) {
+  if (settings.roadLimit && r.limitPending && limit && move >= 10 && (car === null || car <= limit + (OVER_TOL[r.stableSrc] ?? 5))) {
     r.limitPending = false;
     return { kind: 'limit', limit, wet: wetLowered };
   }
@@ -148,12 +151,12 @@ export function roadAdvice(r, rs, speed, settings, now, w = null) {
   }
 
   if (weatherOk) {
-    const a = weatherStep(r, w, speed, now, limit);
+    const a = weatherStep(r, w, car, move, now, limit);
     if (a) return a;
   }
 
-  // Vitesse minimale de la route (autoroute…)
-  if (settings.roadLimit && rs.minspeed && speed > 20 && speed < rs.minspeed - 5) {
+  // Vitesse minimale de la route (autoroute…), vitesse actuelle (boîtier)
+  if (settings.roadLimit && rs.minspeed && car !== null && car > 20 && car < rs.minspeed - 5) {
     r.slowN += 1;
     if (r.slowN >= SLOW_FRAMES && now - r.slowSaidAt > SLOW_REPEAT_MS) {
       r.slowSaidAt = now;
@@ -167,8 +170,8 @@ export function roadAdvice(r, rs, speed, settings, now, w = null) {
 
 // Météo : nouvelle condition (voiture qui roule), puis rappel « chaussée mouillée » en forte pluie
 // rapide quand la limitation n'est pas déjà abaissée
-function weatherStep(r, w, speed, now, limit) {
-  if (speed < 10) return null;
+function weatherStep(r, w, car, move, now, limit) {
+  if (move < 10) return null;
   for (const k of weatherAdviceKinds(w)) {
     if (r.wxSaid[k] && now - r.wxSaid[k] < WEATHER_REPEAT_MS) continue;
     r.wxSaid[k] = now;
@@ -177,7 +180,7 @@ function weatherStep(r, w, speed, now, limit) {
   }
   const bad = w.rain === 'heavy' || w.storm || w.snow || w.ice;
   const lowered = limit && r.stable && limit < r.stable;
-  if (bad && !lowered && speed > WET_SPEED_KMH && now - r.wetSaidAt > WET_REPEAT_MS) {
+  if (bad && !lowered && car !== null && car > WET_SPEED_KMH && now - r.wetSaidAt > WET_REPEAT_MS) {
     r.wetSaidAt = now;
     return { kind: 'wet_speed' };
   }
@@ -202,11 +205,16 @@ export function useRoadGuide(liveData) {
     const r = st.current;
     const now = Date.now();
     const isNew = trackFix(r, fix);
-    const { speed, src } = speedNow(liveRef.current, r, now);
-    ensureRoadData(fix.lat, fix.lon, speed, r.heading);
+    // Nouvelle trame du boîtier (toutes les 2 s) : la comparaison suit le compteur tout de suite
+    const rx = Number(liveRef.current?._rx) || 0;
+    const newFrame = rx !== r.lastRx;
+    r.lastRx = rx;
+    const sp = speedNow(liveRef.current, r, now);
+    const speed = sp.car;
+    ensureRoadData(fix.lat, fix.lon, sp.move, r.heading);
     ensureWeather(fix.lat, fix.lon);
     const rs = roadState(road.data, fix, r.heading);
-    if (isNew) limitStep(r, rs, speed);
+    if (isNew) limitStep(r, rs, sp.move);
     // Météo + température extérieure lue par la voiture (trame récente d'une vraie voiture)
     const live = liveRef.current;
     const freshCar = live && live.source !== 'simulator' && Math.abs(now - (Number(live.ts) || 0)) < 60000;
@@ -214,18 +222,17 @@ export function useRoadGuide(liveData) {
     const wr = getWeatherRaw();
     const w = wr.cur ? { ...classifyWeather(wr.cur, amb), at: wr.at } : null;
     const limit = effectiveLimit(r, rs?.country || '', w);
-    const tol = OVER_TOL[r.stableSrc] ?? 5;
     setRoadLive({
-      fix, speed, speedSrc: src, heading: r.heading, rs,
+      fix, speed, speedSrc: speed === null ? '' : 'box', heading: r.heading, rs,
       limit, limitBase: r.stable, wetLowered: Boolean(limit && r.stable && limit < r.stable), limitSrc: r.stableSrc,
-      level: limit ? (speed > limit + tol ? 'over' : speed > limit ? 'near' : 'ok') : '',
+      level: speedLevel(speed, limit, r.stableSrc),
       weather: w,
       loading: road.loading, error: road.error, hasData: Boolean(road.data)
     });
-    if (!isNew || !settings.on || currentPriority() >= 2) return;
-    const a = roadAdvice(r, rs, speed, settings, now, w);
+    if (!(isNew || (newFrame && speed !== null)) || !settings.on || currentPriority() >= 2) return;
+    const a = roadAdvice(r, rs, sp, settings, now, w);
     if (!a) return;
     const msg = phraseFor(a);
     if (speakMessage(msg, settings, 2)) setLastSpoken(msg);
-  }, [gps.fix, gps.on, road.version, weather.version, settings]);
+  }, [gps.fix, gps.on, road.version, weather.version, settings, liveData?._rx]);
 }

@@ -132,7 +132,8 @@ export function useObdSocket() {
 
           case 'telemetry':
             if (msg.data) {
-              setLiveData(msg.data);
+              // _rx : heure de réception sur cet écran (vitesse actuelle comparée aux panneaux, roadInfo.carSpeed)
+              setLiveData({ ...msg.data, _rx: Date.now() });
               setStreamData((prev) => {
                 const next = [...prev, toStreamPoint(msg.data)];
                 return next.length > MAX_STREAM ? next.slice(next.length - MAX_STREAM) : next;

@@ -4,12 +4,12 @@ import 'leaflet/dist/leaflet.css';
 import { Crosshair, Lock, MapPin, Play, RefreshCw, Route, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { API_BASE, apiFetch, getAdminToken } from '../api';
 import { GPS_STATUS_TEXT, gpsSecure, gpsSupported, setPhoneGpsOn, usePhoneGps } from '../lib/phoneGps';
-import { ROAD_KIND_ICON, ensureRoadData, roadState, useRoadData, useRoadLive } from '../lib/roadInfo';
+import { ROAD_KIND_ICON, ensureRoadData, roadState, speedLevel, useCarSpeed, useRoadData, useRoadLive } from '../lib/roadInfo';
 import {
   LANG_CHOICES, VOICE_EXAMPLES, hazardLabel, phraseFor, setLastSpoken, speakMessage, useLastSpoken,
   useVoiceSettings, voiceSupported
 } from '../lib/voice';
-import { SpeedSign } from './RoadBadge';
+import { CarSpeed, SpeedSign } from './RoadBadge';
 import WeatherLine from './WeatherLine';
 import { classifyWeather, ensureWeather, useWeatherRaw, wetLimit } from '../lib/weather';
 
@@ -224,7 +224,7 @@ function SpeedLegend() {
   );
 }
 
-export default function MapSection({ notify }) {
+export default function MapSection({ notify, liveData }) {
   const gps = usePhoneGps();
   const roadLive = useRoadLive();
   const road = useRoadData();
@@ -292,6 +292,7 @@ export default function MapSection({ notify }) {
   const serverLast = !sending && server?.last ? server.last : null;
   const serverAge = serverLast ? server.ageS : null;
   const serverStale = serverAge !== null && serverAge > 600;
+  // Vitesse du trajet enregistré : seulement pour savoir si la voiture roule (cap de la flèche)
   const serverSpeed = serverLast && serverAge <= 120 ? (serverLast.box?.speed ?? serverLast.speed ?? 0) : 0;
 
   // Route et panneaux autour de la position lue sur le serveur (affichage seulement)
@@ -310,22 +311,25 @@ export default function MapSection({ notify }) {
     : serverLast ? { lat: serverLast.lat, lon: serverLast.lon, acc: serverStale ? null : serverLast.acc, heading: serverSpeed >= 5 ? serverLast.heading : null, old: serverStale } : null;
   const track = selected ? selected.track : sending ? gps.track : serverTrack.points;
 
-  // Ce que montre le panneau Route
+  // Ce que montre le panneau Route ; vitesse comparée au panneau : celle de la voiture, lue par le
+  // boîtier (même trame sur le téléphone et sur le PC), jamais la vitesse GPS
+  const carNow = useCarSpeed(liveData);
   const serverWx = serverLast && wxRaw.cur ? { ...classifyWeather(wxRaw.cur), at: wxRaw.at } : null;
   const serverLimit = serverRoad ? wetLimit(serverRoad.limit, serverRoad.country, Boolean(serverWx?.wet)) : null;
   const panel = sending && roadLive
     ? {
       limit: roadLive.limit, limitBase: roadLive.limitBase, wetLowered: roadLive.wetLowered, src: roadLive.limitSrc,
-      speed: roadLive.speed, speedSrc: roadLive.speedSrc, rs: roadLive.rs, level: roadLive.level, weather: roadLive.weather
+      rs: roadLive.rs, weather: roadLive.weather
     }
     : serverRoad
       ? {
         limit: serverLimit, limitBase: serverRoad.limit, wetLowered: Boolean(serverLimit && serverLimit < serverRoad.limit), src: serverRoad.limitSrc,
-        speed: serverSpeed, speedSrc: serverLast.box ? 'box' : 'gps', rs: serverRoad, level: '', weather: serverWx
+        rs: serverRoad, weather: serverWx
       }
       : null;
-  if (panel && !panel.level && panel.limit) {
-    panel.level = panel.speed > panel.limit + (panel.src === 'est' ? 10 : 5) ? 'over' : panel.speed > panel.limit ? 'near' : 'ok';
+  if (panel) {
+    panel.speed = carNow;
+    panel.level = speedLevel(carNow, panel.limit, panel.src);
   }
 
   async function openTrip(id) {
@@ -388,7 +392,7 @@ export default function MapSection({ notify }) {
               <div className="mono" style={{ ...note, marginTop: 2 }}>
                 {gps.fix.lat.toFixed(5)}, {gps.fix.lon.toFixed(5)}
                 {gps.fix.acc !== null ? ` · ± ${gps.fix.acc} m` : ''}
-                {gps.fix.speed !== null ? ` · ${Math.round(gps.fix.speed)} km/h` : ''}
+                {gps.fix.speed !== null ? ` · GPS ${Math.round(gps.fix.speed)} km/h` : ''}
                 {` · ${gps.sent} position${gps.sent > 1 ? 's' : ''} envoyée${gps.sent > 1 ? 's' : ''}`}
               </div>
             )}
@@ -415,8 +419,8 @@ export default function MapSection({ notify }) {
               <div className="gps-road-top">
                 <SpeedSign limit={panel.limit} estimated={panel.src === 'est'} wet={panel.wetLowered} size={78} />
                 <div className={`gps-speed ${panel.level}`}>
-                  <b>{Math.round(panel.speed || 0)}</b><small>km/h</small>
-                  <div style={note}>{panel.speedSrc === 'box' ? 'Vitesse lue par le boîtier' : panel.speedSrc === 'gps' ? 'Vitesse GPS' : ''}</div>
+                  <CarSpeed speed={panel.speed} /><small>km/h</small>
+                  <div style={note}>{panel.speed !== null ? 'Vitesse actuelle (compteur, boîtier)' : 'Boîtier non connecté : pas de comparaison avec la limitation'}</div>
                 </div>
               </div>
               <div style={{ marginTop: 10, fontSize: '0.86rem' }}>

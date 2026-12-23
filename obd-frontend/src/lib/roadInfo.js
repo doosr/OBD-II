@@ -489,7 +489,7 @@ export function roadSummary(v) {
     limitSrc: v.limitSrc || '',
     wetLowered: Boolean(v.wetLowered),
     level: v.level || '',
-    speed: Math.round(v.speed || 0),
+    speed: v.speed === null || v.speed === undefined ? null : Math.round(v.speed),   // boîtier seulement
     speedSrc: v.speedSrc || '',
     highway: v.rs?.road?.highway || '',
     moving: v.heading !== null && v.heading !== undefined,
@@ -526,6 +526,44 @@ function remoteView(r) {
   };
 }
 
+// ─── Vitesse actuelle de la voiture ────────────────────────────────────────────────
+// C'est la vitesse du compteur, lue par le boîtier Diaginov (OBD, PID 0D), qu'on compare à la
+// limitation : jamais la vitesse GPS du téléphone. Trame « récente » d'après l'heure de réception
+// sur cet écran (_rx, posé par useObdSocket) : pas d'écart d'horloge serveur / téléphone. Le
+// simulateur ne compte pas (vitesse inventée sur une vraie route).
+export const CAR_SPEED_MAX_AGE_MS = 6000;   // le boîtier envoie toutes les 2 s
+export const OVER_TOL = { tag: 5, zone: 5, est: 10 };   // marge avant « vitesse excessive » (km/h)
+
+export function carSpeed(live, now = Date.now()) {
+  if (!live || live.source === 'simulator' || live.obd_ready === false) return null;
+  const rx = Number(live._rx) || 0;
+  if (!rx || now - rx > CAR_SPEED_MAX_AGE_MS) return null;
+  if (live.speed === null || live.speed === undefined || live.speed === '') return null;
+  const v = Number(live.speed);
+  return Number.isFinite(v) && v >= 0 ? Math.round(v) : null;
+}
+
+// Vitesse actuelle comparée au panneau : 'over' (au-delà de la marge), 'near', 'ok' ; '' sans
+// limitation ou sans vitesse du boîtier
+export function speedLevel(speed, limit, limitSrc = '') {
+  if (!limit || speed === null || speed === undefined) return '';
+  const tol = OVER_TOL[limitSrc] ?? 5;
+  return speed > limit + tol ? 'over' : speed > limit ? 'near' : 'ok';
+}
+
+// Vitesse du boîtier, qui repasse à null quand les trames s'arrêtent
+export function useCarSpeed(liveData) {
+  const [, tick] = useState(0);
+  const v = carSpeed(liveData);
+  useEffect(() => {
+    if (v === null) return undefined;
+    const left = (Number(liveData?._rx) || 0) + CAR_SPEED_MAX_AGE_MS - Date.now();
+    const t = setTimeout(() => tick((n) => n + 1), Math.max(0, left) + 100);
+    return () => clearTimeout(t);
+  }, [liveData, v]);
+  return v;
+}
+
 // Route à afficher : celle de ce téléphone s'il envoie sa position, sinon celle du téléphone dans
 // la voiture reçue du serveur (30 s au plus)
 export function useRoadView() {
@@ -539,6 +577,15 @@ export function useRoadView() {
     return () => { remoteListeners.delete(setR); clearInterval(t); };
   }, []);
   return local || remoteView(r);
+}
+
+// Même chose, avec la vitesse actuelle de la voiture lue par le boîtier sur cet écran (le PC reçoit
+// les mêmes trames que le téléphone) comparée à la limitation : badge, jumeau numérique
+export function useRoadSpeedView(liveData) {
+  const view = useRoadView();
+  const speed = useCarSpeed(liveData);
+  if (!view) return null;
+  return { ...view, speed, speedSrc: speed === null ? '' : 'box', level: speedLevel(speed, view.limit, view.limitSrc) };
 }
 
 // Monté une fois dans App : résumé du serveur à l'ouverture (ensuite par le WebSocket)

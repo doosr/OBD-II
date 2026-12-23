@@ -41,8 +41,9 @@ function clean(r) {
     limitSrc: SRC.has(r.limitSrc) ? r.limitSrc : '',
     wetLowered: r.wetLowered === true,
     level: LEVELS.has(r.level) ? r.level : '',
-    speed: int(r.speed, 0, 400) ?? 0,
-    speedSrc: r.speedSrc === 'box' || r.speedSrc === 'gps' ? r.speedSrc : '',
+    // vitesse actuelle de la voiture (compteur, boîtier) ; null sans boîtier
+    speed: r.speed === null || r.speed === undefined ? null : int(r.speed, 0, 400),
+    speedSrc: r.speedSrc === 'box' ? 'box' : '',
     highway: HIGHWAYS.has(r.highway) ? r.highway : '',
     moving: r.moving === true,
     hazards

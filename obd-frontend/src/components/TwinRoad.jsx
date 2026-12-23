@@ -1,9 +1,9 @@
 import React from 'react';
 import { Crosshair, MapPin } from 'lucide-react';
-import { ROAD_KIND_ICON, useRoadData, useRoadView } from '../lib/roadInfo';
+import { ROAD_KIND_ICON, useRoadData, useRoadSpeedView, useRoadView } from '../lib/roadInfo';
 import { hazardLabel } from '../lib/voice';
 import { setPhoneGpsOn, usePhoneGps } from '../lib/phoneGps';
-import { SpeedSign } from './RoadBadge';
+import { CarSpeed, SpeedSign } from './RoadBadge';
 import WeatherLine from './WeatherLine';
 import { useWeather, useWeatherRaw } from '../lib/weather';
 
@@ -40,7 +40,7 @@ export function WeatherBadge({ liveData }) {
 // Sur la scène 3D, sous le compte-tours : panneau de limitation, météo, prochain danger ;
 // pluie, neige ou brouillard animés sur la voiture
 export function TwinRoadOverlay({ liveData }) {
-  const live = useRoadView();
+  const live = useRoadSpeedView(liveData);
   const w = useTwinWeather(liveData);
   const next = mainAhead(live);
   const bad = w && w.level !== 'ok';
@@ -73,7 +73,7 @@ const HIGHWAY_FR = {
 
 // Colonne de droite : route suivie, limitation, dangers devant, accès à la carte
 export function TwinRoadPanel({ onOpenMap, liveData }) {
-  const live = useRoadView();
+  const live = useRoadSpeedView(liveData);
   const w = useTwinWeather(liveData);
   const gps = usePhoneGps();
   const road = useRoadData();
@@ -90,7 +90,8 @@ export function TwinRoadPanel({ onOpenMap, liveData }) {
           <div className="twin-road-row">
             <SpeedSign limit={live.limit} estimated={live.limitSrc === 'est'} wet={live.wetLowered} size={50} />
             <div>
-              <div className={`twin-road-speed ${live.level || ''}`}>{Math.round(live.speed || 0)}<span>km/h</span></div>
+              <div className={`twin-road-speed ${live.level || ''}`}><CarSpeed speed={live.speed} /><span>km/h</span></div>
+              {live.speed === null && <div className="twin-road-name">Vitesse actuelle : boîtier non connecté</div>}
               <div className="twin-road-name">
                 {live.remote && <span className="twin-road-remote">Téléphone dans la voiture · </span>}
                 {live.rs?.road

@@ -58,6 +58,16 @@ function safe(s) {
 }
 
 // ─── Nombres, durées, dates ───────────────────────────────────────────────────
+// Nom affiché de la source : les identifiants internes ('esp32'…) restent tels quels (sessions
+// déjà enregistrées, comparaisons) ; seul le nom montré devient celui du boîtier, Diaginov.
+function sourceLabel(src) {
+  if (!src) return '';
+  const s = String(src);
+  if (/^esp-?32$/i.test(s)) return 'Diaginov';
+  if (/^esp-?32-bridge/i.test(s)) return 'Diaginov (pont)';
+  return s.replace(/esp-?32/gi, 'Diaginov');
+}
+
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
 function fmt(n, d = 1) {
   if (!isNum(n)) return null;
@@ -891,7 +901,7 @@ function draw(doc, report, opts) {
   if (!snap) {
     table([{ title: '', w: W - STRIP }], [[{ text: 'Aucune lecture du boîtier pour ce véhicule.', color: C.muted, align: 'left' }]], { header: false });
   } else {
-    row('Source de la lecture', '', snap.simulated ? 'SIMULATEUR DU SITE (pas une vraie voiture)' : (snap.conn_mode || snap.source || NA(1)));
+    row('Source de la lecture', '', snap.simulated ? 'SIMULATEUR DU SITE (pas une vraie voiture)' : (sourceLabel(snap.conn_mode || snap.source) || NA(1)));
     row('Protocole OBD-II', '', snap.proto || NA(1));
     row('Interface de diagnostic', '', snap.elm || NA(1));
     row('Calculateurs OBD qui répondent', 'nb', isNum(snap.ecus) && snap.ecus > 0 ? fmt(snap.ecus, 0) : NA(1));
@@ -1092,7 +1102,7 @@ function draw(doc, report, opts) {
     sessions.length
       ? sessions.map((x) => [
         dfmt(x.created_at, false) || '',
-        x.source || '',
+        sourceLabel(x.source),
         { text: (x.dtc_codes || []).join(', ') || 'Aucun', color: (x.dtc_codes || []).length ? C.red : C.green, align: 'left' },
         `${isNum(x.temp) ? fmt(x.temp, 0) : '—'} °C / ${isNum(x.volt) ? fmt(x.volt, 1) : '—'} V`,
         x.cleared ? 'Effacé' : 'Actif',

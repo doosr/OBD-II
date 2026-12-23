@@ -69,7 +69,7 @@ export default function ControlsSection({ liveData, simState, bridgeState, stats
 
       <div className="card">
         <div className="card-header">
-          <div className="card-title">⚙️ Contrôles Backend / ESP32</div>
+          <div className="card-title">⚙️ Contrôles Backend / Diaginov</div>
         </div>
 
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
@@ -133,12 +133,12 @@ export default function ControlsSection({ liveData, simState, bridgeState, stats
               checked={Boolean(bridgeState?.active)}
               onChange={(e) => toggleBridge(e.target.checked)}
             />
-            <span style={{ fontSize: '0.84rem' }} title="Uniquement si ce serveur tourne sur un PC du même réseau que l'ESP32. Avec Render, l'ESP32 envoie lui-même ses données : laissez désactivé.">
-              Pont ESP32 HTTP (PC local uniquement)
+            <span style={{ fontSize: '0.84rem' }} title="Uniquement si ce serveur tourne sur un PC du même réseau que le boîtier Diaginov. Avec Render, le boîtier Diaginov envoie lui-même ses données : laissez désactivé.">
+              Pont Diaginov HTTP (PC local uniquement)
             </span>
           </label>
 
-          {/* Adresse de l'ESP32 : seulement pour le pont (backend sur un PC du même réseau).
+          {/* Adresse du boîtier Diaginov : seulement pour le pont (backend sur un PC du même réseau).
               Avec Render, le boîtier envoie lui-même ses données : rien à régler. */}
           {bridgeState?.active ? (
             <input
@@ -149,7 +149,7 @@ export default function ControlsSection({ liveData, simState, bridgeState, stats
               onBlur={applyBridgeUrl}
               onKeyDown={(e) => e.key === 'Enter' && applyBridgeUrl()}
               placeholder="http://192.168.4.1"
-              title="Adresse de l'ESP32 sur le réseau de ce PC (appliquée en quittant le champ ou avec Entrée)"
+              title="Adresse du boîtier Diaginov sur le réseau de ce PC (appliquée en quittant le champ ou avec Entrée)"
             />
           ) : (
             <span style={{ fontSize: '0.78rem', color: 'var(--text3)' }}>
@@ -166,7 +166,7 @@ export default function ControlsSection({ liveData, simState, bridgeState, stats
             <RefreshCw size={15} /> Rescanner DTC
           </button>
           <button className="action-btn danger" onClick={() => onSendCommand('REBOOT')}>
-            <RotateCcw size={15} /> Redémarrer ESP32
+            <RotateCcw size={15} /> Redémarrer Diaginov
           </button>
         </div>
 
@@ -201,7 +201,7 @@ export default function ControlsSection({ liveData, simState, bridgeState, stats
             <div className="stat-value">{stats?.wsClients || 0}</div>
           </div>
           <div className="stat-card">
-            <div className="stat-label">Pont ESP32</div>
+            <div className="stat-label">Pont Diaginov</div>
             <div className="stat-value" style={{ fontSize: '1.1rem' }}>
               {bridgeState?.active ? '▶ Actif' : 'Inactif'}
             </div>

@@ -3,7 +3,7 @@ import { Play, Send, Square } from 'lucide-react';
 import { apiFetch } from '../api';
 
 // Simulateur dédié à Warsha (obd-backend/warsha_simulator.js) : envoie à Warsha
-// exactement ce que le boîtier ESP32 envoie, une lecture par seconde.
+// exactement ce que le boîtier Diaginov envoie, une lecture par seconde.
 const SCENARIOS = [
   ['trip', 'Trajet complet (~4 min 30 : accélération et freinage brusques)'],
   ['idle', 'Ralenti (3 min)'],
@@ -73,7 +73,7 @@ export default function WarshaSimCard({ notify }) {
       </div>
 
       <div style={{ fontSize: '0.8rem', color: 'var(--text3)', marginBottom: 12, lineHeight: 1.5 }}>
-        Envoie à Warsha (Supabase <code>rpc/push_obd_data</code>) le même format que le boîtier ESP32,
+        Envoie à Warsha (Supabase <code>rpc/push_obd_data</code>) le même format que le boîtier Diaginov,
         une lecture par seconde, puis un dernier envoi « moteur arrêté ». Résultat dans Warsha :
         OBD Analyser → véhicule de test ; le trajet est clôturé 2 min après la dernière lecture.
         <br />

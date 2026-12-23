@@ -46,7 +46,7 @@ export default function HealthScoreCard({ liveData, onOpenActiveReport }) {
 
       {!health ? (
         <div className="empty-state">
-          En attente de données. Branchez l’ESP32 ou lancez le simulateur dans <strong>Contrôles</strong>.
+          En attente de données. Branchez le boîtier Diaginov ou lancez le simulateur dans <strong>Contrôles</strong>.
         </div>
       ) : (
         <div className="health-score-layout">

@@ -3,6 +3,7 @@ import { FileText, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
 import { getClient, useClients } from '../lib/clients';
 import { fmtKm } from '../lib/pids';
+import { sourceLabel } from '../lib/sourceLabel';
 
 export default function HistorySection({
   diagnostics,
@@ -113,7 +114,7 @@ export default function HistorySection({
                         {dtcCodes}
                       </span>
                     </td>
-                    <td style={{ fontSize: '0.76rem', color: 'var(--text3)' }}>{d.source || '—'}</td>
+                    <td style={{ fontSize: '0.76rem', color: 'var(--text3)' }}>{sourceLabel(d.source) || '—'}</td>
                     <td style={{ fontSize: '0.76rem' }}>{d.notes || ''}</td>
                     <td>{d.cleared ? <span style={{ color: 'var(--green)' }}>✓</span> : '—'}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>

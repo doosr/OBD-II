@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from './api';
 import { buildPath, parseLocation } from './routes';
 import { useObdSocket } from './hooks/useObdSocket';
+import { useEcoVoice } from './hooks/useEcoVoice';
 import Topbar from './components/Topbar';
 import Sidebar from './components/Sidebar';
 import Toast from './components/Toast';
@@ -47,6 +48,9 @@ export default function App() {
     reconnect,
     refreshHistory
   } = useObdSocket();
+
+  // Guidage vocal du mode économique (rapport engagé / rapport à prendre), sur toutes les pages
+  useEcoVoice(liveData);
 
   const notify = useCallback((text, type = 'ok') => {
     setToast({ text, type });
@@ -105,7 +109,7 @@ export default function App() {
         method: 'POST',
         body: JSON.stringify({ action })
       });
-      notify(`Commande ${action} envoyée ${json.relayedToBridge ? '(relayée ESP32)' : '(en file)'}`, 'ok');
+      notify(`Commande ${action} envoyée ${json.relayedToBridge ? '(relayée au Diaginov)' : '(en file)'}`, 'ok');
       return true;
     } catch (e) {
       notify(e.message || 'Erreur envoi commande', 'error');

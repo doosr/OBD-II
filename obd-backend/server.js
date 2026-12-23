@@ -170,7 +170,7 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     isoTime: new Date().toISOString(),
     source,
     obd_ready: payload.obd_ready !== undefined ? Boolean(payload.obd_ready) : true,
-    conn_mode: payload.conn_mode || (source === 'simulator' ? 'Simulateur Backend' : 'ESP32 / ELM327'),
+    conn_mode: payload.conn_mode || (source === 'simulator' ? 'Simulateur Backend' : 'Diaginov / ELM327'),
     obd_hint: String(payload.obd_hint || '').slice(0, 300),
     ip: String(payload.ip || '').slice(0, 40),
     baud: Number(payload.baud || 9600),
@@ -1153,7 +1153,7 @@ app.get('/api/info', (req, res) => {
   res.json({
     name: 'Inovaria OBD II Backend & WebSocket Hub',
     version: '2.0.0',
-    architecture: 'ESP32 / ELM327 -> POST /api/obd/ingest -> WebSocket /ws -> Frontend Studio',
+    architecture: 'Diaginov / ELM327 -> POST /api/obd/ingest -> WebSocket /ws -> Frontend Studio',
     endpoints: {
       ingest: 'POST /api/obd/ingest',
       live: 'GET /api/obd/live',
@@ -2200,7 +2200,7 @@ function evaluateVehicleChecks(telemetry, dtcs, sessions, moduleScan = null) {
       system: 'Télémétrie Temps Réel',
       status: 'warn',
       value: 'Non connectée',
-      detail: 'Connectez l\'ESP32 ou activez le simulateur pour inclure les mesures capteurs'
+      detail: 'Connectez le boîtier Diaginov ou activez le simulateur pour inclure les mesures capteurs'
     });
   }
 

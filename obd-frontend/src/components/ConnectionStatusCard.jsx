@@ -1,7 +1,7 @@
 import React from 'react';
 import { Cable } from 'lucide-react';
 
-// Liaison ESP32 ↔ voiture : câble seul (carte SparkFun OBD-II UART).
+// Liaison boîtier Diaginov ↔ voiture : câble seul (carte SparkFun OBD-II UART).
 // Le boîtier ne garde rien : il envoie tout au serveur, qui lui renvoie ses réglages.
 export default function ConnectionStatusCard({ liveData }) {
   const fromEsp = Boolean(liveData && liveData.source !== 'simulator');
@@ -10,7 +10,7 @@ export default function ConnectionStatusCard({ liveData }) {
   if (!liveData) {
     status = 'Aucune donnée reçue du serveur.';
   } else if (!fromEsp) {
-    status = 'Données du simulateur : l’ESP32 n’envoie rien au serveur pour l’instant. Allumez-le et vérifiez son Wi-Fi.';
+    status = 'Données du simulateur : le boîtier Diaginov n’envoie rien au serveur pour l’instant. Allumez-le et vérifiez son Wi-Fi.';
   } else {
     status = liveData.obd_ready ? 'Voiture connectée par le câble.' : 'Recherche de la voiture… (mettez le contact)';
   }
@@ -41,7 +41,7 @@ export default function ConnectionStatusCard({ liveData }) {
       )}
       {fromEsp && liveData.ip && (
         <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginTop: 6 }}>
-          Page locale de l’ESP32 (même réseau Wi-Fi) : <span className="mono">http://{liveData.ip}</span>
+          Page locale du boîtier Diaginov (même réseau Wi-Fi) : <span className="mono">http://{liveData.ip}</span>
         </div>
       )}
       <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginTop: 6 }}>

@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
 import { Leaf } from 'lucide-react';
 import { fmtNum, hasNum } from '../lib/pids';
+import { ECO_MODE_KEY } from '../lib/voice';
+import EcoVoiceControls from './EcoVoiceControls';
 
-// Éco-conduite : conseil calculé par le boîtier ESP32 (obd-firmware/src/eco_drive.cpp)
+// Éco-conduite : conseil calculé par le boîtier Diaginov (obd-firmware/src/eco_drive.cpp)
 // d'après le régime, la charge, le papillon, la vitesse et le carburant.
 //  - Boîte manuelle : monter / descendre un rapport, et rapport conseillé selon la vitesse
 //    et le nombre de rapports de la voiture (4 à 7).
 //  - Boîte automatique : la boîte choisit le rapport ; conseil sur l'accélérateur.
 // Boîte et nombre de rapports se choisissent avec le véhicule (onglet Véhicule).
-// Le mode économique (affichage) se règle ici et reste sur cet appareil.
+// Le mode économique (affichage) se règle ici et reste sur cet appareil, comme le guidage vocal
+// (EcoVoiceControls ; la lecture tourne dans hooks/useEcoVoice.js, sur toutes les pages).
 const ADVICE = {
   up: { text: '▲ Passez la vitesse supérieure', color: 'var(--green)' },
   down: { text: '▼ Rétrogradez', color: 'var(--orange)' },
@@ -25,7 +28,7 @@ export const GEAR_SPEEDS = {
 };
 export const DEFAULT_GEARS = 5;   // ECO_GEARS_DEFAULT
 
-const STORAGE_KEY = 'ecoMode';
+const STORAGE_KEY = ECO_MODE_KEY;
 
 function gearLabel(g) {
   return g === 1 ? '1re' : `${g}e`;
@@ -135,6 +138,8 @@ export default function EcoDriveCard({ liveData }) {
               </>
             )}
           </div>
+
+          <EcoVoiceControls automatic={automatic} />
         </>
       )}
     </div>

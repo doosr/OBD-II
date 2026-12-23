@@ -311,7 +311,7 @@ export default function ChartsSection({ streamData, activeVehicle, notify }) {
         <div className="card empty-state">Sélectionnez au moins un PID ci-dessus.</div>
       ) : points.length < 2 ? (
         <div className="card empty-state">
-          Pas encore assez de mesures. Branchez l’ESP32 ou lancez le simulateur dans <strong>Contrôles</strong>.
+          Pas encore assez de mesures. Branchez le boîtier Diaginov ou lancez le simulateur dans <strong>Contrôles</strong>.
         </div>
       ) : (
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

@@ -3,6 +3,7 @@ import { Copy, Download, FileDown, FileText, Printer, RefreshCw } from 'lucide-r
 import { API_BASE, apiFetch } from '../api';
 import { fmtKm, fmtNum, hasNum } from '../lib/pids';
 import { getClient, useClients } from '../lib/clients';
+import { sourceLabel } from '../lib/sourceLabel';
 import { ModulesGrid } from './ModulesCard';
 import BrandLogo from './BrandLogo';
 
@@ -661,7 +662,7 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
                   {sessions.map((s) => (
                     <tr key={s.id}>
                       <td className="mono" style={{ fontSize: '0.75rem' }}>{new Date(s.created_at).toLocaleString('fr-FR')}</td>
-                      <td style={{ fontSize: '0.76rem' }}>{s.source || '—'}</td>
+                      <td style={{ fontSize: '0.76rem' }}>{sourceLabel(s.source) || '—'}</td>
                       <td className="mono" style={{ fontSize: '0.76rem', color: (s.dtc_codes || []).length ? 'var(--red)' : 'var(--green)' }}>
                         {(s.dtc_codes || []).join(', ') || 'Aucun'}
                       </td>

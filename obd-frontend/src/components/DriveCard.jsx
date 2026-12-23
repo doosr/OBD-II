@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Cog, RotateCcw, TrendingUp } from 'lucide-react';
 import { apiFetch } from '../api';
 import { fmtNum, hasNum } from '../lib/pids';
+import EcoVoiceControls from './EcoVoiceControls';
 
 // Rapport engagé, rapport optimal, régime, couple et puissance (obd-backend/drive_profile.js).
 //  - Rapport engagé : lu dans la voiture (PID A4) si elle le donne, sinon calculé
@@ -268,6 +269,9 @@ export default function DriveCard({ liveData, notify, onOpenPerformance }) {
               : ''}
         </div>
       )}
+
+      {/* Voix : rapport engagé, vitesse optimale, rapport à prendre, saut de rapport (hooks/useEcoVoice.js) */}
+      {!noGears && <EcoVoiceControls automatic={automatic} compact />}
     </div>
   );
 }

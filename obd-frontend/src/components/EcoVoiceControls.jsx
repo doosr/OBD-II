@@ -1,18 +1,21 @@
 import React from 'react';
 import { Play, Volume2, VolumeX } from 'lucide-react';
 import {
-  LANG_CHOICES, isFemaleVoice, phraseFor, pickVoice, speakMessage,
-  useVoiceSettings, useVoices, voiceSupported, voicesFor
+  LANG_CHOICES, VOICE_EXAMPLES, isFemaleVoice, phraseFor, pickVoice, setLastSpoken, speakMessage,
+  useLastSpoken, useVoiceSettings, useVoices, voiceSupported, voicesFor
 } from '../lib/voice';
 
-// Réglages du guidage vocal (carte Mode économique). La lecture elle-même tourne dans
-// hooks/useEcoVoice.js, sur toutes les pages.
+// Réglages du guidage vocal, partagés par les cartes Mode économique (complet) et Rapport engagé &
+// performances (compact : activer, tester, langue). La lecture tourne dans hooks/useEcoVoice.js,
+// sur toutes les pages.
 const note = { fontSize: '0.74rem', color: 'var(--text3)', lineHeight: 1.5 };
 const warn = { ...note, color: 'var(--orange)' };
+let exampleIndex = 0;   // « Tester » : un exemple différent à chaque clic
 
-export default function EcoVoiceControls({ automatic }) {
+export default function EcoVoiceControls({ automatic, compact = false }) {
   const [s, set] = useVoiceSettings();
   const voices = useVoices();
+  const last = useLastSpoken();
 
   if (!voiceSupported()) {
     return <div style={{ ...note, marginTop: 10 }}>Guidage vocal non disponible sur ce navigateur.</div>;
@@ -27,15 +30,21 @@ export default function EcoVoiceControls({ automatic }) {
   const usedFr = pickVoice(voices, 'fr', s.voiceFr);
   const usedAr = pickVoice(voices, 'ar', s.voiceAr);
 
+  function say(msg, settings = s) {
+    if (speakMessage(msg, settings)) setLastSpoken(msg);
+  }
+
   function toggle() {
     const on = !s.on;
     set({ on });
     // Phrase dite dans le clic : sur iPhone, la voix ne marche qu'après un geste de l'utilisateur
-    if (on) speakMessage(phraseFor({ kind: 'on' }), { ...s, on });
+    if (on) say(phraseFor({ kind: 'on' }), { ...s, on });
   }
 
   function test() {
-    speakMessage(phraseFor(automatic ? { kind: 'softer' } : { kind: 'up', cur: 3, target: 4 }), s);
+    const list = automatic ? VOICE_EXAMPLES.auto : VOICE_EXAMPLES.manual;
+    say(phraseFor(list[exampleIndex % list.length]));
+    exampleIndex += 1;
   }
 
   function voiceSelect(list, auto, field) {
@@ -53,16 +62,30 @@ export default function EcoVoiceControls({ automatic }) {
 
   const noVoices = voices.length === 0;
   const notFemale = [needFr && !s.voiceFr && usedFr, needAr && !s.voiceAr && usedAr].filter((v) => v && !isFemaleVoice(v));
+  const langSelect = (
+    <select className="field-control" style={compact ? { width: 'auto', padding: '6px 10px' } : undefined} value={s.lang} onChange={(e) => set({ lang: e.target.value })}>
+      {LANG_CHOICES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+    </select>
+  );
+
+  const lastLine = last && (last.fr || last.ar) && (
+    <div style={{ ...note, marginTop: 8, color: 'var(--text2)' }}>
+      🔊 {s.lang !== 'ar' && last.fr ? `« ${last.fr} »` : ''}
+      {s.lang === 'both' && last.fr && last.ar ? ' / ' : ''}
+      {s.lang !== 'fr' && last.ar ? <bdi dir="rtl" lang="ar">« {last.ar} »</bdi> : ''}
+    </div>
+  );
 
   return (
     <div style={{ borderTop: '1px solid var(--border)', marginTop: 12, paddingTop: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
         <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>
           {s.on ? <Volume2 size={15} style={{ verticalAlign: '-2px', marginRight: 6 }} /> : <VolumeX size={15} style={{ verticalAlign: '-2px', marginRight: 6 }} />}
-          Guidage vocal (voix féminine)
+          Guidage vocal
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button className="topbar-btn" onClick={test} title="Écouter un exemple">
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+          {compact && langSelect}
+          <button className="topbar-btn" onClick={test} title="Écouter un exemple (un différent à chaque clic)">
             <Play size={13} style={{ verticalAlign: '-2px' }} /> Tester
           </button>
           <button className={`topbar-btn${s.on ? ' active' : ''}`} onClick={toggle}>
@@ -71,45 +94,61 @@ export default function EcoVoiceControls({ automatic }) {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10, marginTop: 10 }}>
-        <div>
-          <label className="field-label">Langue</label>
-          <select className="field-control" value={s.lang} onChange={(e) => set({ lang: e.target.value })}>
-            {LANG_CHOICES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-          </select>
+      {compact ? (
+        <div style={{ ...note, marginTop: 8 }}>
+          La voix dit le rapport engagé, la vitesse optimale, le rapport à prendre et le saut de rapport
+          {automatic ? ' (boîte automatique : quand lever le pied pour qu’elle monte)' : ''}.
+          Même guidage que la carte Mode économique (Vue d’ensemble), où se choisit la voix.
         </div>
-        {needFr && fr.length > 0 && (
-          <div>
-            <label className="field-label">Voix française</label>
-            {voiceSelect(fr, autoFr, 'voiceFr')}
+      ) : (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10, marginTop: 10 }}>
+            <div>
+              <label className="field-label">Langue</label>
+              {langSelect}
+            </div>
+            {needFr && fr.length > 0 && (
+              <div>
+                <label className="field-label">Voix française</label>
+                {voiceSelect(fr, autoFr, 'voiceFr')}
+              </div>
+            )}
+            {needAr && ar.length > 0 && (
+              <div>
+                <label className="field-label">Voix arabe</label>
+                {voiceSelect(ar, autoAr, 'voiceAr')}
+              </div>
+            )}
           </div>
-        )}
-        {needAr && ar.length > 0 && (
-          <div>
-            <label className="field-label">Voix arabe</label>
-            {voiceSelect(ar, autoAr, 'voiceAr')}
-          </div>
-        )}
-      </div>
 
-      {!automatic && (
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, fontSize: '0.84rem', cursor: 'pointer' }}>
-          <input type="checkbox" checked={s.gearCalls} onChange={(e) => set({ gearCalls: e.target.checked })} />
-          Dire aussi le rapport engagé à chaque changement (« Vous êtes en troisième »)
-        </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, fontSize: '0.84rem', cursor: 'pointer' }}>
+            <input type="checkbox" checked={s.gearCalls} onChange={(e) => set({ gearCalls: e.target.checked })} />
+            Dire aussi le rapport engagé à chaque changement (« Vous êtes en quatrième. C’est la vitesse optimale. »)
+          </label>
+
+          <div style={{ ...note, marginTop: 8 }}>
+            {automatic ? (
+              <>
+                Boîte automatique : la voix dit le rapport engagé, « Levez légèrement le pied : la boîte peut passer
+                en quatrième » quand elle garde un rapport plus court que la vitesse optimale, et « Accélérez plus
+                doucement » quand le pied est trop lourd.
+              </>
+            ) : (
+              <>
+                Boîte manuelle : rapport engagé, rapport à prendre, saut de rapport et vitesse optimale :
+                « Vous êtes en deuxième. Passez directement en quatrième, sautez la troisième. »
+                <div dir="rtl" lang="ar" style={{ textAlign: 'left', margin: '2px 0' }}>
+                  « أنت في السرعة الثانية. غيّر مباشرة إلى السرعة الرابعة، وتجاوز السرعة الثالثة. »
+                </div>
+              </>
+            )}
+            {' '}Pas de saut de rapport en forte accélération. La voix parle sur toutes les pages tant que le site
+            reste ouvert à l’écran (l’écran reste allumé pendant le guidage).
+          </div>
+        </>
       )}
 
-      <div style={{ ...note, marginTop: 8 }}>
-        {automatic
-          ? 'Boîte automatique : la voix dit « Accélérez plus doucement » quand il le faut, puis « Conduite économique ».'
-          : (
-            <>
-              La voix dit le rapport engagé et le rapport à prendre : « Vous êtes en troisième. Passez en quatrième. »
-              {' '}/{' '}<bdi dir="rtl" lang="ar">« أنت في السرعة الثالثة. غيّر إلى السرعة الرابعة. »</bdi>
-            </>
-          )}
-        {' '}Elle parle sur toutes les pages tant que le site reste ouvert à l’écran (l’écran reste allumé pendant le guidage).
-      </div>
+      {lastLine}
 
       {!noVoices && needAr && ar.length === 0 && (
         <div style={{ ...warn, marginTop: 6 }}>
@@ -124,7 +163,7 @@ export default function EcoVoiceControls({ automatic }) {
           réglages de synthèse vocale du téléphone ou du PC.
         </div>
       )}
-      {notFemale.length > 0 && (
+      {!compact && notFemale.length > 0 && (
         <div style={{ ...warn, marginTop: 6 }}>
           Pas de voix féminine reconnue pour {notFemale.map((v) => v.name).join(', ')} : choisissez une voix marquée ♀
           dans la liste, ou ajoutez une voix féminine dans les réglages de l’appareil.

@@ -138,10 +138,11 @@ export default function EcoDriveCard({ liveData }) {
               </>
             )}
           </div>
-
-          <EcoVoiceControls automatic={automatic} />
         </>
       )}
+
+      {/* Guidage vocal : son propre bouton, indépendant de l'affichage ci-dessus */}
+      <EcoVoiceControls automatic={automatic} />
     </div>
   );
 }

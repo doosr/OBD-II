@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 
-// Guidage vocal du mode économique : voix du navigateur (Web Speech API, sans serveur ni
-// abonnement). Voix féminine française et / ou arabe, choisie parmi celles installées sur le
-// téléphone ou le PC ; le choix reste sur cet appareil.
+// Guidage vocal (cartes Mode économique et Rapport engagé & performances) : voix du navigateur
+// (Web Speech API, sans serveur ni abonnement). Voix féminine française et / ou arabe, choisie
+// parmi celles installées sur le téléphone ou le PC ; le choix reste sur cet appareil.
+// Quoi dire et quand : hooks/useEcoVoice.js.
 
 export const ECO_MODE_KEY = 'ecoMode';   // mode économique affiché (EcoDriveCard) : 'on' | 'off'
 const KEY = 'ecoVoice';
@@ -46,6 +47,41 @@ export function useVoiceSettings() {
   }, []);
   return [s, setVoiceSettings];
 }
+
+// ─── Dernier message dit (montré dans les cartes) ──────────────────────────────
+let lastSpoken = null;
+const spokenListeners = new Set();
+
+export function setLastSpoken(msg) {
+  lastSpoken = { ...msg, at: Date.now() };
+  spokenListeners.forEach((f) => f(lastSpoken));
+}
+
+export function useLastSpoken() {
+  const [m, setM] = useState(lastSpoken);
+  useEffect(() => {
+    spokenListeners.add(setM);
+    return () => { spokenListeners.delete(setM); };
+  }, []);
+  return m;
+}
+
+// Exemples du bouton « Tester » (un par clic) : rapport à prendre, saut de rapport, vitesse optimale
+export const VOICE_EXAMPLES = {
+  manual: [
+    { kind: 'up', cur: 2, target: 3 },
+    { kind: 'up', cur: 2, target: 4 },
+    { kind: 'optimal', cur: 3, target: 5 },
+    { kind: 'gear', cur: 4, optimal: true },
+    { kind: 'down', cur: 5, target: 3 }
+  ],
+  auto: [
+    { kind: 'gear', cur: 3 },
+    { kind: 'auto_optimal', cur: 3, target: 4 },
+    { kind: 'softer' },
+    { kind: 'gear', cur: 5, optimal: true }
+  ]
+};
 
 // ─── Voix installées ───────────────────────────────────────────────────────────
 // Le navigateur ne donne pas le genre d'une voix : on le reconnaît à son nom (voix Windows,
@@ -115,28 +151,58 @@ export function useVoices() {
 const FR_ORD = ['', 'première', 'deuxième', 'troisième', 'quatrième', 'cinquième', 'sixième', 'septième', 'huitième'];
 const AR_ORD = ['', 'الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة', 'السادسة', 'السابعة', 'الثامنة'];
 
+// Rapports sautés entre cur et target (montée de 2 rapports ou plus) : « la troisième et la quatrième »
+function skipped(a) {
+  if (!a.cur || !a.target || a.target - a.cur < 2) return null;
+  const g = [];
+  for (let i = a.cur + 1; i < a.target; i += 1) g.push(i);
+  return {
+    fr: g.map((x) => `la ${FR_ORD[x]}`).join(' et '),
+    ar: `السرعة ${g.map((x) => AR_ORD[x]).join(' و')}`
+  };
+}
+
 /**
- * Message à dire pour un conseil { kind, cur, target } :
- *  - gear   : rapport engagé (cur)
- *  - up     : monter (cur → target), ou sans numéro si le rapport engagé est inconnu
- *  - down   : descendre (cur → target), idem
- *  - softer : accélérer plus doucement (boîte automatique ou forte charge)
- *  - ok     : régime / conduite économique, après un conseil suivi
- *  - on     : guidage activé
+ * Message à dire pour un conseil { kind, cur, target, optimal } :
+ *  - gear         : rapport engagé (cur), et « vitesse optimale » si c'en est une (optimal)
+ *  - up           : monter (cur → target, saut de rapport si target ≥ cur + 2), ou sans numéro
+ *  - down         : descendre (cur → target, directement si plusieurs rapports), ou sans numéro
+ *  - optimal      : vitesse optimale (target) différente du rapport engagé
+ *  - auto_optimal : boîte automatique sur un rapport plus court que l'optimal : lever le pied
+ *  - softer       : accélérer plus doucement (boîte automatique, pied lourd)
+ *  - ok           : régime / conduite économique, après un conseil suivi
+ *  - on           : guidage activé
  */
 export function phraseFor(a) {
   const now = (lang) => (a.cur ? (lang === 'fr' ? `Vous êtes en ${FR_ORD[a.cur]}. ` : `أنت في السرعة ${AR_ORD[a.cur]}. `) : '');
+  const T = { fr: FR_ORD[a.target] || '', ar: AR_ORD[a.target] || '' };
+  const skip = skipped(a);
+  const jump = a.cur && a.target && Math.abs(a.target - a.cur) >= 2;
   switch (a.kind) {
     case 'gear':
-      return { fr: `Vous êtes en ${FR_ORD[a.cur]}.`, ar: `أنت في السرعة ${AR_ORD[a.cur]}.` };
+      return a.optimal
+        ? { fr: `Vous êtes en ${FR_ORD[a.cur]}. C'est la vitesse optimale.`, ar: `أنت في السرعة ${AR_ORD[a.cur]}، وهي السرعة المثالية.` }
+        : { fr: `Vous êtes en ${FR_ORD[a.cur]}.`, ar: `أنت في السرعة ${AR_ORD[a.cur]}.` };
     case 'up':
-      return a.target
-        ? { fr: `${now('fr')}Passez en ${FR_ORD[a.target]}.`, ar: `${now('ar')}غيّر إلى السرعة ${AR_ORD[a.target]}.` }
-        : { fr: 'Passez la vitesse supérieure.', ar: 'غيّر إلى سرعة أعلى.' };
+      if (!a.target) return { fr: 'Passez la vitesse supérieure.', ar: 'غيّر إلى سرعة أعلى.' };
+      return skip
+        ? { fr: `${now('fr')}Passez directement en ${T.fr}, sautez ${skip.fr}.`, ar: `${now('ar')}غيّر مباشرة إلى السرعة ${T.ar}، وتجاوز ${skip.ar}.` }
+        : { fr: `${now('fr')}Passez en ${T.fr}.`, ar: `${now('ar')}غيّر إلى السرعة ${T.ar}.` };
     case 'down':
-      return a.target
-        ? { fr: `${now('fr')}Rétrogradez en ${FR_ORD[a.target]}.`, ar: `${now('ar')}غيّر إلى السرعة ${AR_ORD[a.target]}.` }
-        : { fr: 'Rétrogradez.', ar: 'غيّر إلى سرعة أدنى.' };
+      if (!a.target) return { fr: 'Rétrogradez.', ar: 'غيّر إلى سرعة أدنى.' };
+      return jump
+        ? { fr: `${now('fr')}Rétrogradez directement en ${T.fr}.`, ar: `${now('ar')}غيّر مباشرة إلى السرعة ${T.ar}.` }
+        : { fr: `${now('fr')}Rétrogradez en ${T.fr}.`, ar: `${now('ar')}غيّر إلى السرعة ${T.ar}.` };
+    case 'optimal':
+      return {
+        fr: `${now('fr')}La vitesse optimale est la ${T.fr}.${skip ? ` Vous pouvez sauter ${skip.fr}.` : ''}`,
+        ar: `${now('ar')}السرعة المثالية هي ${T.ar}.${skip ? ` يمكنك تجاوز ${skip.ar}.` : ''}`
+      };
+    case 'auto_optimal':
+      return {
+        fr: `${now('fr')}Levez légèrement le pied : la boîte peut passer en ${T.fr}.`,
+        ar: `${now('ar')}خفّف الضغط قليلاً على دواسة الوقود، لتنتقل علبة السرعات إلى السرعة ${T.ar}.`
+      };
     case 'softer':
       return { fr: 'Accélérez plus doucement.', ar: 'خفّف الضغط على دواسة الوقود.' };
     case 'ok':

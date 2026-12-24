@@ -57,7 +57,13 @@ export default function OdometerField({ vin, manual, boxKm = null, boxAt = null,
   if (!vinOk) hint = 'VIN nécessaire pour garder le kilométrage de cette voiture';
   else if (!valid) { hint = 'Un nombre entier de km, exemple 123456'; hintColor = 'var(--orange)'; }
   else if (lower) { hint = `Plus bas que le dernier relevé (${fmtKm(previous)} km) : vérifiez le compteur`; hintColor = 'var(--orange)'; }
-  else if (saved && !changed) hint = `Relevé le ${dateFr(manual.at)} · repris dans le rapport PDF`;
+  else if (saved && !changed) {
+    // km mesurés par le boîtier depuis la saisie : kilométrage estimé
+    const driven = hasNum(manual.driven) ? Number(manual.driven) : 0;
+    hint = driven >= 0.5 && hasNum(manual.estKm)
+      ? `Relevé le ${dateFr(manual.at)} · +${fmtKm(Math.round(driven))} km roulés depuis : environ ${fmtKm(manual.estKm)} km aujourd’hui · repris dans le rapport PDF`
+      : `Relevé le ${dateFr(manual.at)} · le boîtier ajoutera les km roulés (kilométrage estimé) · repris dans le rapport PDF`;
+  }
   else if (hasNum(boxKm)) hint = `Lu par le boîtier : ${fmtKm(boxKm)} km${boxAt ? ` le ${dateFr(boxAt)}` : ''} · à saisir seulement si la voiture ne le donne plus`;
   else {
     const ask = 'recopiez le compteur du tableau de bord, il sera repris dans le rapport PDF avec la date de saisie';

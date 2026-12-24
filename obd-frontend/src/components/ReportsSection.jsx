@@ -93,11 +93,15 @@ function DetailRows({ pairs }) {
 }
 
 // Kilométrage avec sa source et la date : « 123 456 km (lu par le boîtier le 04/12/2026) » ou
-// « (relevé au compteur le …) » quand il a été saisi sur le site (voiture sans PID 01 A6)
+// « (relevé au compteur le …) » quand il a été saisi sur le site (voiture sans PID 01 A6) ;
+// km roulés depuis le relevé : « ≈ 123 498 km estimés (relevé … + 42 km mesurés par le boîtier) »
 function odometerText(o) {
   if (!o || !hasNum(o.km)) return '';
   const d = o.readAt ? new Date(o.readAt) : null;
   const date = d && !Number.isNaN(d.getTime()) ? ` le ${d.toLocaleDateString('fr-FR')}` : '';
+  if (o.source === 'manual' && hasNum(o.driven) && o.driven >= 0.5 && hasNum(o.estKm)) {
+    return `≈ ${fmtKm(o.estKm)} km estimés (relevé au compteur ${fmtKm(o.km)} km${date} + ${fmtKm(Math.round(o.driven))} km mesurés par le boîtier)`;
+  }
   return `${fmtKm(o.km)} km (${o.source === 'manual' ? 'relevé au compteur' : 'lu par le boîtier'}${date})`;
 }
 

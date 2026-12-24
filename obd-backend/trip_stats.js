@@ -222,6 +222,8 @@ function onFrame(store, frame, test, opts = {}) {
   const v0 = p && num(p.speed) !== null ? p.speed : speed;
   const vAvg = speed !== null && v0 !== null ? (speed + v0) / 2 : speed;
   const dKm = ok && vAvg !== null ? (vAvg * dt) / 3600 : 0;
+  // Distance de ce pas, pour le kilométrage estimé (server.js : relevé au compteur + km roulés)
+  frame.trip_dkm = ok && (rpm !== null || speed !== null) ? dKm : 0;
 
   if (ok && (rpm !== null || speed !== null)) {
     trip.sec.data += dt;

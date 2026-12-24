@@ -66,12 +66,18 @@ function FuelCard({ liveData }) {
   );
 }
 
-// Kilométrage : lu par le boîtier (PID 01 A6), sinon le dernier relevé au compteur saisi sur le site
+// Kilométrage : lu par le boîtier (PID 01 A6), sinon estimé = dernier relevé au compteur saisi sur
+// le site + km mesurés par le boîtier depuis (trame : odo_est / odo_driven, sinon la fiche)
 function OdometerCard({ liveData, activeVehicle }) {
   const man = activeVehicle?.odometerManual;
   const box = hasNum(liveData?.odometer);
-  const km = box ? liveData.odometer : man && hasNum(man.km) ? man.km : null;
+  const live = hasNum(liveData?.odo_est);
+  const driven = live ? Number(liveData.odo_driven) || 0 : man && hasNum(man.driven) ? Number(man.driven) : 0;
+  const km = box ? liveData.odometer
+    : live ? liveData.odo_est
+      : man && hasNum(man.km) ? (hasNum(man.estKm) ? man.estKm : man.km) : null;
   const at = man?.at ? new Date(man.at) : null;
+  const atText = at && !Number.isNaN(at.getTime()) ? at.toLocaleDateString('fr-FR') : '';
   return (
     <div className="stat-card">
       <div className="stat-label">Kilométrage</div>
@@ -81,8 +87,10 @@ function OdometerCard({ liveData, activeVehicle }) {
       <div className="stat-sub">
         {box
           ? 'Compteur lu dans la voiture'
-          : hasNum(km)
-            ? `Relevé au compteur${at && !Number.isNaN(at.getTime()) ? ` le ${at.toLocaleDateString('fr-FR')}` : ''}`
+          : hasNum(km) && driven >= 0.5
+            ? `Estimé : relevé${atText ? ` du ${atText}` : ''} + ${fmtKm(Math.round(driven))} km roulés`
+            : hasNum(km)
+              ? `Relevé au compteur${atText ? ` le ${atText}` : ''}`
             : liveData?.obd_ready ? 'Non fourni par la voiture : à saisir (page Véhicule)' : 'En attente de la voiture'}
       </div>
     </div>

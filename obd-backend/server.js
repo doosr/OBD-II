@@ -137,9 +137,25 @@ function odometerReadings() {
   if (!store.odometerManual || typeof store.odometerManual !== 'object' || Array.isArray(store.odometerManual)) store.odometerManual = {};
   return store.odometerManual;
 }
+// driven : km mesurés par le boîtier (vitesse OBD) depuis la saisie ; estKm = relevé + driven
 function manualOdometer(vin) {
   const r = odometerReadings()[String(vin || '').toUpperCase().trim()];
-  return r && Number.isFinite(r.km) ? { km: r.km, at: r.at } : null;
+  if (!r || !Number.isFinite(r.km)) return null;
+  const driven = Number(r.driven) || 0;
+  return { km: r.km, at: r.at, driven: Math.round(driven * 10) / 10, estKm: Math.round(r.km + driven) };
+}
+// Kilométrage estimé en direct : la distance de la trame (trip_stats.js, frame.trip_dkm) s'ajoute au
+// relevé de la voiture active (pas celle du simulateur) ; la trame porte odo_est / odo_driven pour
+// le tableau de bord. Rien si la voiture donne son vrai compteur (PID 01 A6).
+function addDrivenKm(frame) {
+  if (frame.odometer != null) return;
+  const r = odometerReadings()[String(store.activeVehicle.vin || '').toUpperCase().trim()];
+  if (!r || !Number.isFinite(r.km)) return;
+  const d = Number(frame.trip_dkm);
+  if (d > 0 && d < 5 && frame.source !== 'simulator') r.driven = (Number(r.driven) || 0) + d;
+  const driven = Number(r.driven) || 0;
+  frame.odo_est = Math.round(r.km + driven);
+  frame.odo_driven = Math.round(driven * 10) / 10;
 }
 
 // ─── Normalisation & Enrichissement d'une trame OBD ────────────────────────────
@@ -1037,6 +1053,7 @@ function processIncomingFrame(rawBody, source = 'esp32') {
       console.error('[TRIP] Statistiques de parcours :', e.message);
     }
   }
+  try { addDrivenKm(frame); } catch (e) { console.error('[ODO] Kilométrage estimé :', e.message); }
   // Consommation en direct (tableau de bord) aussi pour une trame hors test
   if (frame.fuel_lh === undefined) {
     const fr = fuelEstimate.fuelRate(frame, { kind: fuelEstimate.fuelKind(frame.fuel), dispL: frame.disp_l, footOff: null });
@@ -2672,7 +2689,7 @@ async function buildVehicleReport(q = {}) {
   const odometerManual = targetVin ? manualOdometer(targetVin) : null;
   const odoTime = (x) => Date.parse(x || '') || 0;
   const odometer = odometerManual && (!boxOdometer || odoTime(odometerManual.at) > odoTime(boxOdometer.readAt))
-    ? { km: odometerManual.km, readAt: odometerManual.at, source: 'manual' }
+    ? { km: odometerManual.km, readAt: odometerManual.at, source: 'manual', driven: odometerManual.driven, estKm: odometerManual.estKm }
     : boxOdometer;
   const catalogBrand = catalog.getBrandByIdOrName(baseMake);
 

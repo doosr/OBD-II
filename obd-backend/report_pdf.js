@@ -489,6 +489,10 @@ function draw(doc, report, opts) {
   const odo = report.odometer;
   row(odo?.source === 'manual' ? `Kilométrage relevé au compteur (saisi le ${dfmt(odo.readAt, false) || '—'})` : 'Kilométrage relevé dans la voiture',
     'km', isNum(odo?.km) ? fmt(odo.km, 0) : NA(1));
+  // Kilométrage estimé : relevé + km mesurés par le boîtier (vitesse OBD) depuis la saisie
+  if (odo?.source === 'manual' && isNum(odo.driven) && odo.driven >= 0.5) {
+    row(`Kilométrage estimé (relevé + ${fmt(odo.driven, 0)} km mesurés par le boîtier)`, 'km', fmt(odo.estKm, 0));
+  }
   if (client.name) row('Client (carte grise)', '', client.name);
   if (client.plate) row('Immatriculation', '', client.plate);
   row('Zone verte (plage de régime économique) (4)', 'tr/min', s?.band ? `${fmt(s.band.lo, 0)}-${fmt(s.band.hi, 0)}` : NA(2));

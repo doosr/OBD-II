@@ -486,7 +486,9 @@ function draw(doc, report, opts) {
     row('Boîte, pneu et rapports', '', `Fiche du véhicule enregistrée le ${dfmt(report.sheet.savedAt, false) || '—'} (véhicule non branché)`);
   }
   row('Protocole OBD-II', '', v.protocols || NA(1));
-  row('Kilométrage relevé dans la voiture', 'km', isNum(report.odometer?.km) ? fmt(report.odometer.km, 0) : NA(1));
+  const odo = report.odometer;
+  row(odo?.source === 'manual' ? `Kilométrage relevé au compteur (saisi le ${dfmt(odo.readAt, false) || '—'})` : 'Kilométrage relevé dans la voiture',
+    'km', isNum(odo?.km) ? fmt(odo.km, 0) : NA(1));
   if (client.name) row('Client (carte grise)', '', client.name);
   if (client.plate) row('Immatriculation', '', client.plate);
   row('Zone verte (plage de régime économique) (4)', 'tr/min', s?.band ? `${fmt(s.band.lo, 0)}-${fmt(s.band.hi, 0)}` : NA(2));

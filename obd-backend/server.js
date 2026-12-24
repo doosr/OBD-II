@@ -129,6 +129,19 @@ function odometerOrNull(v) {
   return km !== null && km >= 0 && km <= 2e6 ? km : null;
 }
 
+// Kilométrage relevé au compteur par l'atelier, pour les voitures qui ne le donnent pas par OBD
+// (PID 01 A6, surtout les voitures de 2019 et après) : store.odometerManual[VIN] = { km, at }.
+// À part des fiches (vehicle_profiles.js) : un « Enregistrer Véhicule » ne l'efface pas.
+const MAX_ODOMETER_READINGS = 500;
+function odometerReadings() {
+  if (!store.odometerManual || typeof store.odometerManual !== 'object' || Array.isArray(store.odometerManual)) store.odometerManual = {};
+  return store.odometerManual;
+}
+function manualOdometer(vin) {
+  const r = odometerReadings()[String(vin || '').toUpperCase().trim()];
+  return r && Number.isFinite(r.km) ? { km: r.km, at: r.at } : null;
+}
+
 // ─── Normalisation & Enrichissement d'une trame OBD ────────────────────────────
 // Description envoyée par le boîtier : null si absente ou si ce n'est qu'une catégorie de code
 function boxDescription(desc) {
@@ -400,7 +413,9 @@ function vehicleView() {
     profileNew: Boolean(saved) && Boolean(vin) && autoVehicle.newSheetVin === vin,
     // Cylindrée lue dans la motorisation (litres, 0 si absente ou ambiguë) : utilisée tant que la
     // cylindrée n'est pas saisie (consommation des moteurs sans débitmètre)
-    dispAutoL: fuelEstimate.displacementFromText(store.activeVehicle.engine)
+    dispAutoL: fuelEstimate.displacementFromText(store.activeVehicle.engine),
+    // Kilométrage relevé au compteur (saisi sur le site) : { km, at } ou null
+    odometerManual: manualOdometer(vin)
   };
 }
 
@@ -2490,6 +2505,37 @@ function evaluateVehicleChecks(telemetry, dtcs, sessions, moduleScan = null) {
   return { score, verdict, checks };
 }
 
+// Kilométrage relevé au compteur (pages Rapports et Véhicule), gardé par VIN avec sa date.
+// km vide = relevé effacé.
+app.post('/api/reports/odometer', requireAdmin, (req, res) => {
+  const vin = String(req.body?.vin || '').toUpperCase().trim();
+  if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) {
+    return res.status(400).json({ success: false, error: 'VIN de 17 caractères nécessaire pour garder le kilométrage.' });
+  }
+  const raw = req.body?.km;
+  const map = odometerReadings();
+  if (raw === '' || raw === null || raw === undefined) {
+    delete map[vin];
+  } else {
+    const km = Number(raw);
+    if (!Number.isFinite(km) || km < 0 || km > 2e6) {
+      return res.status(400).json({ success: false, error: 'Kilométrage : un nombre entre 0 et 2 000 000 km.' });
+    }
+    map[vin] = { km: Math.round(km), at: new Date().toISOString() };
+    // Au-delà de 500 voitures : le relevé le plus ancien s'en va
+    const vins = Object.keys(map);
+    if (vins.length > MAX_ODOMETER_READINGS) {
+      vins.sort((a, b) => String(map[a].at).localeCompare(String(map[b].at)));
+      for (const v of vins.slice(0, vins.length - MAX_ODOMETER_READINGS)) delete map[v];
+    }
+  }
+  saveStore(store);
+  if (String(store.activeVehicle.vin || '').toUpperCase() === vin) {
+    broadcastWs({ type: 'vehicle_updated', vehicle: vehicleView() });
+  }
+  res.json({ success: true, data: manualOdometer(vin) });
+});
+
 app.get('/api/reports/fleet', (req, res) => {
   const vehiclesMap = new Map();
   const addVehicleEntry = (v, isActive = false) => {
@@ -2617,11 +2663,17 @@ async function buildVehicleReport(q = {}) {
   const moduleScan = latestModuleScan(targetVin, targetMakeLc, targetModelLc);
   const evaluation = evaluateVehicleChecks(liveSnap, aggregatedDtcs, sessions, moduleScan);
 
-  // Dernier kilométrage lu dans la voiture : en direct, sinon la session la plus récente qui en a un
+  // Dernier kilométrage lu dans la voiture : en direct, sinon la session la plus récente qui en a un.
+  // Relevé au compteur saisi sur le site plus récent (ou aucun relevé du boîtier) : c'est lui.
   const odoSession = sessions.find(s => s.odometer != null);
-  const odometer = liveSnap && liveSnap.odometer != null
-    ? { km: liveSnap.odometer, readAt: liveSnap.isoTime || liveSnap.created_at }
-    : (odoSession ? { km: odoSession.odometer, readAt: odoSession.created_at } : null);
+  const boxOdometer = liveSnap && liveSnap.odometer != null
+    ? { km: liveSnap.odometer, readAt: liveSnap.isoTime || liveSnap.created_at, source: 'box' }
+    : (odoSession ? { km: odoSession.odometer, readAt: odoSession.created_at, source: 'box' } : null);
+  const odometerManual = targetVin ? manualOdometer(targetVin) : null;
+  const odoTime = (x) => Date.parse(x || '') || 0;
+  const odometer = odometerManual && (!boxOdometer || odoTime(odometerManual.at) > odoTime(boxOdometer.readAt))
+    ? { km: odometerManual.km, readAt: odometerManual.at, source: 'manual' }
+    : boxOdometer;
   const catalogBrand = catalog.getBrandByIdOrName(baseMake);
 
   const report = {
@@ -2645,6 +2697,7 @@ async function buildVehicleReport(q = {}) {
     },
     vinDetails: vinDecoded,
     odometer,
+    odometerManual,
     health: evaluation,
     telemetrySnapshot: liveSnap ? {
       capturedAt: liveSnap.isoTime || liveSnap.created_at,

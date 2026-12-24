@@ -66,6 +66,29 @@ function FuelCard({ liveData }) {
   );
 }
 
+// Kilométrage : lu par le boîtier (PID 01 A6), sinon le dernier relevé au compteur saisi sur le site
+function OdometerCard({ liveData, activeVehicle }) {
+  const man = activeVehicle?.odometerManual;
+  const box = hasNum(liveData?.odometer);
+  const km = box ? liveData.odometer : man && hasNum(man.km) ? man.km : null;
+  const at = man?.at ? new Date(man.at) : null;
+  return (
+    <div className="stat-card">
+      <div className="stat-label">Kilométrage</div>
+      <div className="stat-value">
+        {fmtKm(km)} <small style={{ fontSize: '0.6em' }}>km</small>
+      </div>
+      <div className="stat-sub">
+        {box
+          ? 'Compteur lu dans la voiture'
+          : hasNum(km)
+            ? `Relevé au compteur${at && !Number.isNaN(at.getTime()) ? ` le ${at.toLocaleDateString('fr-FR')}` : ''}`
+            : liveData?.obd_ready ? 'Non fourni par la voiture : à saisir (page Véhicule)' : 'En attente de la voiture'}
+      </div>
+    </div>
+  );
+}
+
 export default function DashboardSection({
   liveData, streamData, activeVehicle, onOpenActiveReport, onOpenCharts, onOpenPerformance, onOpenTwin, aiState, setAiState, notify
 }) {
@@ -168,17 +191,7 @@ export default function DashboardSection({
           <div className="stat-sub">Charge moteur</div>
         </div>
         <FuelCard liveData={liveData} />
-        <div className="stat-card">
-          <div className="stat-label">Kilométrage</div>
-          <div className="stat-value">
-            {fmtKm(liveData?.odometer)} <small style={{ fontSize: '0.6em' }}>km</small>
-          </div>
-          <div className="stat-sub">
-            {hasNum(liveData?.odometer)
-              ? 'Compteur lu dans la voiture'
-              : liveData?.obd_ready ? 'Non disponible sur cette voiture' : 'En attente de la voiture'}
-          </div>
-        </div>
+        <OdometerCard liveData={liveData} activeVehicle={activeVehicle} />
         <div className="stat-card">
           <div className="stat-label">DTC Actifs</div>
           <div className="stat-value" style={{ color: dtcs.length > 0 ? 'var(--red)' : 'var(--green)' }}>

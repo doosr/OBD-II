@@ -6,6 +6,7 @@ import { getClient, useClients } from '../lib/clients';
 import { sourceLabel } from '../lib/sourceLabel';
 import { ModulesGrid } from './ModulesCard';
 import BrandLogo from './BrandLogo';
+import OdometerField from './OdometerField';
 
 // Durée « 1 h 05 min » / « 12 min »
 function fmtDuration(sec) {
@@ -91,11 +92,13 @@ function DetailRows({ pairs }) {
   );
 }
 
-// Kilométrage lu dans la voiture, avec la date du relevé : « 123 456 km (relevé le 04/12/2026) »
+// Kilométrage avec sa source et la date : « 123 456 km (lu par le boîtier le 04/12/2026) » ou
+// « (relevé au compteur le …) » quand il a été saisi sur le site (voiture sans PID 01 A6)
 function odometerText(o) {
   if (!o || !hasNum(o.km)) return '';
   const d = o.readAt ? new Date(o.readAt) : null;
-  return `${fmtKm(o.km)} km${d && !Number.isNaN(d.getTime()) ? ` (relevé le ${d.toLocaleDateString('fr-FR')})` : ''}`;
+  const date = d && !Number.isNaN(d.getTime()) ? ` le ${d.toLocaleDateString('fr-FR')}` : '';
+  return `${fmtKm(o.km)} km (${o.source === 'manual' ? 'relevé au compteur' : 'lu par le boîtier'}${date})`;
 }
 
 export default function ReportsSection({ reportTarget, lastVinData, activeVin = '', onReportSelected, notify }) {
@@ -488,7 +491,7 @@ export default function ReportsSection({ reportTarget, lastVinData, activeVin = 
                 ['Marque / Modèle', `${v.make || '—'} ${v.model || ''}`.trim()],
                 ['Année / Origine', [v.year, v.country].filter(Boolean).join(' • ')],
                 ['Numéro de Châssis (VIN)', v.vin || 'Non renseigné', true],
-                ['Kilométrage (lu dans la voiture)', odometerText(report?.odometer)],
+                ['Kilométrage', odometerText(report?.odometer)],
                 ['Client (carte grise)', client?.name],
                 ['Immatriculation', client?.plate],
                 ['Motorisation', v.engine || 'Standard']
@@ -501,6 +504,16 @@ export default function ReportsSection({ reportTarget, lastVinData, activeVin = 
                 ['Transmission / Boîte', [v.driveType, v.transmission].filter(Boolean).join(' / ')],
                 ['Protocole OBD-II', v.protocols]
               ]}
+            />
+          </div>
+          <div className="no-print" style={{ margin: '10px 0 4px', maxWidth: 620 }}>
+            <OdometerField
+              vin={v.vin}
+              manual={report.odometerManual}
+              boxKm={report.odometer?.source === 'box' ? report.odometer.km : null}
+              boxAt={report.odometer?.source === 'box' ? report.odometer.readAt : null}
+              notify={notify}
+              onSaved={() => fetchReport({ ...vehicleParams(report), trip: report.driving?.selected || 'all' }, false)}
             />
           </div>
 

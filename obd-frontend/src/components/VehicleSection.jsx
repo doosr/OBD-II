@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, FileText, Save, UserRound } from 'lucide-react';
 import { apiFetch } from '../api';
 import { getClient, saveClient, useClients } from '../lib/clients';
 import { fmtKm, hasNum } from '../lib/pids';
 import { TIRE_SIZES, parseTire } from '../lib/tire';
+import OdometerField from './OdometerField';
 import { FUEL_LABELS, engineOptions, engineScore, modelCoversYear, vinEngineHints } from '../lib/engines';
 
 const OTHER_ENGINE = '__other';
@@ -66,8 +67,16 @@ export default function VehicleSection({
   // Marque / modèle changés : autre voiture (nouveau test, la précédente est enregistrée) ou simple correction
   const [otherCar, setOtherCar] = useState(true);
 
+  // Seul le kilométrage au compteur a changé (enregistré ici ou sur la page Rapports) : les champs
+  // en cours de saisie restent tels quels
+  const prevVehicleRef = useRef(null);
   useEffect(() => {
     if (!activeVehicle) return;
+    const prev = prevVehicleRef.current;
+    prevVehicleRef.current = activeVehicle;
+    const withoutOdo = (x) => JSON.stringify({ ...x, odometerManual: null });
+    if (prev && JSON.stringify(prev.odometerManual ?? null) !== JSON.stringify(activeVehicle.odometerManual ?? null)
+      && withoutOdo(prev) === withoutOdo(activeVehicle)) return;
     if (activeVehicle.make) setMake(activeVehicle.make);
     if (activeVehicle.model) setModel(activeVehicle.model);
     if (activeVehicle.year) setYear(String(activeVehicle.year));
@@ -343,18 +352,26 @@ export default function VehicleSection({
           </div>
         )}
 
-        {/* Compteur kilométrique lu par le boîtier (01 A6) : surtout les voitures de 2019 et après */}
-        {(hasNum(liveData?.odometer) || liveData?.obd_ready) && (
+        {/* Compteur kilométrique lu par le boîtier (01 A6) : surtout les voitures de 2019 et après.
+            Sinon, relevé au compteur saisi ici (gardé par VIN, repris dans le rapport PDF) */}
+        {hasNum(liveData?.odometer) ? (
           <div style={{ fontSize: '0.82rem', color: 'var(--text2)', marginTop: 8 }}>
-            {hasNum(liveData?.odometer) ? (
-              <>Kilométrage lu dans la voiture : <strong className="mono">{fmtKm(liveData.odometer)} km</strong></>
-            ) : (
-              <span style={{ color: 'var(--text3)' }}>
-                Kilométrage : non fourni par cette voiture (PID OBD 01 A6, présent surtout sur les voitures de 2019 et après)
-              </span>
-            )}
+            Kilométrage lu dans la voiture : <strong className="mono">{fmtKm(liveData.odometer)} km</strong>
           </div>
-        )}
+        ) : VIN_RE.test(activeVin) ? (
+          <div style={{ marginTop: 10, maxWidth: 620 }}>
+            <OdometerField
+              vin={activeVin}
+              manual={activeVehicle?.odometerManual}
+              note={liveData?.obd_ready ? 'Non fourni par cette voiture (PID OBD 01 A6)' : ''}
+              notify={notify}
+            />
+          </div>
+        ) : liveData?.obd_ready ? (
+          <div style={{ fontSize: '0.82rem', color: 'var(--text3)', marginTop: 8 }}>
+            Kilométrage : non fourni par cette voiture (PID OBD 01 A6, présent surtout sur les voitures de 2019 et après)
+          </div>
+        ) : null}
       </div>
 
       <div style={{ marginBottom: 16 }}>

@@ -8,11 +8,18 @@ import { API_BASE } from '../api';
 // suite. Le calcul (route suivie, limitation, panneaux devant) se fait dans le navigateur.
 // Données collaboratives : parfois incomplètes, les panneaux réels priment.
 
+// Serveurs Overpass publics (souvent saturés : « overloaded », 502, 504). OSM France d'abord : il couvre
+// le monde entier et répondait quand les autres étaient saturés (24/12/2026), mais limite vite (429 :
+// écarté 20 s seulement). Le dernier qui a répondu est essayé en premier (gardé sur l'appareil).
 const OVERPASS = [
+  'https://overpass.openstreetmap.fr/api/interpreter',
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter'
 ];
+const MIN_GAP_MS = 1200;   // entre deux demandes à Overpass (évite les « trop de demandes »)
+let lastAsk = 0;
 const ALL_ROADS = 'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link|road';
 
 // Limites par défaut (route sans limitation dans OpenStreetMap) : estimation, affichée « ≈ »
@@ -507,6 +514,7 @@ const MEM_MAX_TILES = 40;
 const RETRY_MS = 30000;
 const FETCH_TIMEOUT_MS = 30000;
 const SERVER_REST_MS = 5 * 60 * 1000;   // serveur saturé / trop lent : écarté 5 min (s'il en reste un autre)
+const THROTTLE_REST_MS = 20000;          // « trop de demandes » (429) : de nouveau essayé après 20 s
 
 export const tileKey = (lat, lon) => `${Math.floor(lat / TILE)}:${Math.floor(lon / TILE)}`;
 function tileBox(key) {
@@ -602,7 +610,7 @@ let country = '';
 let loadingKey = '';
 // Serveur Overpass qui a répondu en dernier (gardé sur le téléphone), serveurs écartés un moment
 let preferred = 0;
-try { preferred = Math.min(OVERPASS.length - 1, Math.max(0, Number(localStorage.getItem('roadServer')) || 0)); } catch { /* défaut */ }
+try { preferred = Math.min(OVERPASS.length - 1, Math.max(0, Number(localStorage.getItem('roadServer2')) || 0)); } catch { /* défaut */ }
 const restUntil = OVERPASS.map(() => 0);
 
 // Ordre d'essai : le dernier qui a répondu, puis les autres ; ceux qui viennent d'échouer à la fin
@@ -647,6 +655,9 @@ async function overpassJson(q, stop = null, timeoutMs = FETCH_TIMEOUT_MS) {
   let err = '';
   for (const idx of serverOrder(preferred, restUntil, Date.now())) {
     if (stop?.aborted) throw abortError();
+    const gap = lastAsk + MIN_GAP_MS - Date.now();
+    if (gap > 0) await sleep(gap);
+    lastAsk = Date.now();
     const ctl = new AbortController();
     const abort = () => ctl.abort();
     stop?.addEventListener('abort', abort);
@@ -658,17 +669,18 @@ async function overpassJson(q, stop = null, timeoutMs = FETCH_TIMEOUT_MS) {
         body: `data=${encodeURIComponent(q)}`,
         signal: ctl.signal
       });
+      if (res.status === 429) { const e = new Error('serveur occupé (trop de demandes)'); e.rest = THROTTLE_REST_MS; throw e; }
       if (!res.ok) throw new Error(`serveur occupé (HTTP ${res.status})`);
       const json = await res.json();
       // Réponse coupée par le serveur (« runtime error : timed out ») : incomplète, pas gardée
       if (json.remark && /error|timed out|out of memory/i.test(json.remark)) throw new Error('serveur occupé (réponse incomplète)');
       preferred = idx;
       restUntil[idx] = 0;
-      try { localStorage.setItem('roadServer', String(idx)); } catch { /* navigation privée */ }
+      try { localStorage.setItem('roadServer2', String(idx)); } catch { /* navigation privée */ }
       return json;
     } catch (e) {
       if (stop?.aborted) throw abortError();
-      restUntil[idx] = Date.now() + SERVER_REST_MS;
+      restUntil[idx] = Date.now() + (e.rest || SERVER_REST_MS);
       err = e.name === 'AbortError' ? 'serveurs OpenStreetMap trop lents' : (e.message || 'serveurs OpenStreetMap injoignables');
     } finally {
       clearTimeout(timer);

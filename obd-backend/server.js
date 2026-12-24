@@ -22,6 +22,7 @@ const dtcClear = require('./dtc_clear');
 const driveProfile = require('./drive_profile');
 const moduleTables = require('./module_tables');
 const pedals = require('./pedals');
+const profiles = require('./vehicle_profiles');
 const tripStats = require('./trip_stats');
 const gpsTrack = require('./gps_track');
 const weatherNow = require('./weather_now');
@@ -40,6 +41,7 @@ const store = loadStore();
 // Aussi après la lecture de la copie Supabase (storage.loadRemote), qui remplace le contenu du store
 function initStore() {
   fillGearbox(store.activeVehicle);   // store sans type de boîte : déduit du moteur (« 7DCT »…)
+  profiles.remember(store, store.activeVehicle);   // fiche de la voiture active (gardée par VIN)
   if (!store.currentTest) store.currentTest = newTestFor(store.activeVehicle);   // test (voiture diagnostiquée) en cours
 }
 initStore();
@@ -383,7 +385,9 @@ function vinMode() {
 
 // Véhicule actif tel qu'envoyé à l'application, avec le mode du VIN
 function vehicleView() {
-  return { ...store.activeVehicle, vinMode: vinMode() };
+  // profileAt : date de la fiche gardée pour ce VIN (reprise quand le boîtier relit le VIN)
+  const saved = profiles.recall(store, store.activeVehicle.vin);
+  return { ...store.activeVehicle, vinMode: vinMode(), profileAt: saved ? saved.savedAt : null };
 }
 
 function knownValue(x) {
@@ -468,6 +472,7 @@ function queueVehicleForBox() {
 // Nouveau véhicule actif : enregistré, envoyé au boîtier et à l'application
 function setActiveVehicle(vehicle) {
   const prev = store.activeVehicle;
+  profiles.remember(store, prev);   // la voiture qui s'en va garde sa fiche (pneu, rapports, puissance…)
   store.activeVehicle = vehicle;
   // Autre voiture (autre VIN, autre marque) : la précédente est enregistrée, nouveau test
   if (store.autoNewTest && isOtherCar(prev, vehicle)) startNewTest('changement de véhicule', prev);
@@ -481,6 +486,26 @@ function setActiveVehicle(vehicle) {
 // VIN → véhicule. null si le VIN ne se décode pas.
 // frame : trame de la voiture branchée (carburant diesel lu par OBD), {} pour un VIN saisi.
 async function vehicleFromVin(vin, frame = {}) {
+  // Voiture déjà connue (fiche gardée pour ce VIN) : reprise telle quelle, sans décodage
+  const saved = profiles.recall(store, vin);
+  if (profiles.complete(saved)) {
+    return { source: 'fiche enregistrée', fromProfile: true, vehicle: profiles.vehicleFrom(saved, vin, emptyVehicle()) };
+  }
+  const result = await decodeVehicle(vin, frame);
+  // Fiche incomplète (modèle pas encore choisi) : ses champs passent avant ceux du décodage
+  if (saved && result) result.vehicle = profiles.vehicleFrom(saved, vin, result.vehicle);
+  return result;
+}
+
+// Véhicule vide (valeurs par défaut) : base d'une fiche reprise
+function emptyVehicle() {
+  return {
+    make: 'Inconnu', model: 'Inconnu', year: '—', engine: '—', fuel: 'gasoline', cyl: 4, gearbox: 'manual', gears: 0,
+    ...driveProfile.cleanSpecs({}), ...driveProfile.cleanTransmission({})
+  };
+}
+
+async function decodeVehicle(vin, frame = {}) {
   const decoded = await decodeVinFull(vin);
   const v = decoded?.vehicle;
   if (!v) return null;
@@ -1551,6 +1576,9 @@ app.post('/api/obd/vehicle', requireAdmin, async (req, res) => {
   const newTest = forceNew || (b.newTest !== false && store.autoNewTest !== false && isOtherCar(prevVehicle, store.activeVehicle));
   if (newTest) startNewTest('changement de véhicule', prevVehicle);
   else if (store.currentTest) Object.assign(store.currentTest, testIdentity(store.activeVehicle));
+  // Fiches par VIN : la voiture précédente (si c'en est une autre), puis celle-ci telle qu'enregistrée
+  profiles.remember(store, prevVehicle);
+  profiles.remember(store, store.activeVehicle);
   autoVehicle.syncedAt = Date.now();
   queueVehicleForBox();
   saveStore(store);
@@ -1602,7 +1630,7 @@ app.post('/api/obd/vehicle/vin', requireAdmin, async (req, res) => {
   store.vinMode = 'manual';
   setActiveVehicle(result ? result.vehicle : { ...store.activeVehicle, vin });
   console.log(`[VIN] Saisi dans l'application : ${vin} → ${store.activeVehicle.make} ${store.activeVehicle.model} ${store.activeVehicle.year}`);
-  res.json({ success: true, decoded: Boolean(result), data: vehicleView() });
+  res.json({ success: true, decoded: Boolean(result), fromProfile: Boolean(result?.fromProfile), data: vehicleView() });
 });
 
 // 4 ter. Effacement dans la voiture : un ou plusieurs codes, ou tous les codes d'un calculateur
@@ -1775,6 +1803,7 @@ app.post('/api/obd/vehicle/transmission', requireAdmin, (req, res) => {
     return res.status(400).json({ success: false, error: 'Pont 2 invalide : entre 1,5 et 8, avec le pont 1 renseigné.' });
   }
   Object.assign(store.activeVehicle, next);
+  profiles.remember(store, store.activeVehicle);   // fiche de cette voiture (VIN)
   saveStore(store);
   broadcastWs({ type: 'vehicle_updated', vehicle: vehicleView() });
   res.json({ success: true, data: vehicleView(), drive: driveProfile.profileView(store) });

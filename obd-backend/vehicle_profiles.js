@@ -74,6 +74,11 @@ function vehicleFrom(profile, vin, base = {}) {
 }
 const complete = (profile) => Boolean(profile) && known(profile.make) && known(profile.model);
 
+// Toutes les fiches : [[VIN, fiche], …]
+function list(store) {
+  return Object.entries(all(store)).filter(([, p]) => p && known(p.make));
+}
+
 function forget(store, vin) {
   const map = all(store);
   const v = vinOf(vin);
@@ -82,4 +87,4 @@ function forget(store, vin) {
   return true;
 }
 
-module.exports = { FIELDS, pick, remember, recall, vehicleFrom, complete, forget };
+module.exports = { FIELDS, pick, remember, recall, vehicleFrom, complete, list, forget };

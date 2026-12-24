@@ -2512,19 +2512,26 @@ async function buildVehicleReport(q = {}) {
     vinDecoded = await decodeVinFull(targetVin);
   }
 
-  const baseMake = makeParam || vinDecoded?.vehicle?.make || (useActiveFallback ? store.activeVehicle.make : '') || 'Véhicule';
-  const baseModel = modelParam || vinDecoded?.vehicle?.model || (useActiveFallback ? store.activeVehicle.model : '') || '';
-  const baseYear = yearParam || vinDecoded?.vehicle?.year || (useActiveFallback ? store.activeVehicle.year : '') || '';
+  // Fiche gardée pour ce VIN (vehicle_profiles.js) : saisie de l'atelier, passe avant le décodage
+  const vinSheet = VIN_RE.test(targetVin) ? profiles.recall(store, targetVin) : null;
+  const fromSheet = (k) => (vinSheet && knownValue(vinSheet[k]) ? String(vinSheet[k]) : '');
+  const baseMake = makeParam || fromSheet('make') || vinDecoded?.vehicle?.make || (useActiveFallback ? store.activeVehicle.make : '') || 'Véhicule';
+  const baseModel = modelParam || fromSheet('model') || vinDecoded?.vehicle?.model || (useActiveFallback ? store.activeVehicle.model : '') || '';
+  const baseYear = yearParam || fromSheet('year') || vinDecoded?.vehicle?.year || (useActiveFallback ? store.activeVehicle.year : '') || '';
   const decodedEngine = vinDecoded?.vehicle?.engineDesc && vinDecoded.vehicle.engineDesc !== vinDecoded?.obdProfile?.protocols
     ? vinDecoded.vehicle.engineDesc : '';
-  const baseEngine = engineParam || decodedEngine || (useActiveFallback ? store.activeVehicle.engine : '') || '';
-  const baseFuel = fuelParam || vinDecoded?.vehicle?.fuelType || (useActiveFallback ? store.activeVehicle.fuel : '') || '';
+  const baseEngine = engineParam || fromSheet('engine') || decodedEngine || (useActiveFallback ? store.activeVehicle.engine : '') || '';
+  const baseFuel = fuelParam || fromSheet('fuel') || vinDecoded?.vehicle?.fuelType || (useActiveFallback ? store.activeVehicle.fuel : '') || '';
 
   const targetMakeLc = baseMake.toLowerCase();
   const targetModelLc = baseModel.toLowerCase();
   const sessions = store.diagnostics.filter(d => matchesVehicle(d, targetVin, targetMakeLc, targetModelLc));
 
   const activeMatches = store.activeVehicle && matchesVehicle(store.activeVehicle, targetVin, targetMakeLc, targetModelLc);
+  // Boîte, pneu, rapports, puissance / couple : la voiture branchée si c'est elle, sinon sa fiche
+  // enregistrée (une autre voiture est branchée, ou aucune)
+  const savedSheet = activeMatches ? null : reportSheet(vinSheet, targetVin, targetMakeLc, targetModelLc);
+  const sheet = activeMatches ? store.activeVehicle : savedSheet?.vehicle || null;
   const liveSnap = activeMatches && latestTelemetry ? latestTelemetry : (sessions[0] || null);
 
   // Agréger les DTC (actifs en live + historiques de cette voiture)
@@ -2649,17 +2656,32 @@ async function buildVehicleReport(q = {}) {
     sessions: sessions.slice(0, 25),
     sessionsTotal: sessions.length,
     maintenancePlan: vinDecoded?.maintenancePlan || buildMaintenancePlan({ fuelType: baseFuel, year: baseYear }),
-    // Boîte connue seulement pour la voiture active (onglet Véhicule)
-    gearbox: activeMatches && validGearbox(store.activeVehicle.gearbox)
-      ? { type: validGearbox(store.activeVehicle.gearbox), gears: validGears(store.activeVehicle.gears) }
+    // Boîte (onglet Véhicule) : voiture branchée, ou fiche enregistrée de cette voiture
+    gearbox: sheet && validGearbox(sheet.gearbox)
+      ? { type: validGearbox(sheet.gearbox), gears: validGears(sheet.gears) }
       : null,
+    // D'où viennent boîte, pneu et rapports : 'active' (voiture branchée), 'saved' (fiche du
+    // savedAt), null (ni l'une ni l'autre : non disponibles)
+    sheet: activeMatches ? { kind: 'active' } : savedSheet ? { kind: 'saved', savedAt: savedSheet.savedAt } : null,
     logoKey: brandLogos.logoKey(baseMake),
     driving: drivingFor(targetVin, targetMakeLc, targetModelLc, q.trip),
-    // Pneu, rapports, courbe moteur (page Moteur & Boîte) : saisis pour la voiture active seulement
-    tech: activeMatches ? techSheet(driveProfile.profileView(store, store.activeVehicle)) : null,
+    // Pneu, rapports, courbe moteur (page Moteur & Boîte) : voiture branchée, ou fiche enregistrée
+    // (boîte apprise retrouvée par son VIN)
+    tech: sheet ? techSheet(driveProfile.profileView(store, sheet)) : null,
     ai: aiDiagnosisFor(targetVin, targetMakeLc, targetModelLc)
   };
   return report;
+}
+
+// Fiche enregistrée d'une voiture non branchée : celle de son VIN ; rapport sans VIN complet :
+// la plus récente de même marque et modèle. null si aucune (voiture jamais enregistrée avec son VIN).
+function reportSheet(vinSheet, targetVin, makeLc, modelLc) {
+  if (vinSheet) return { vehicle: profiles.vehicleFrom(vinSheet, targetVin, emptyVehicle()), savedAt: vinSheet.savedAt };
+  if (VIN_RE.test(targetVin) || !makeLc || !modelLc) return null;   // autre VIN : jamais la fiche d'une autre voiture
+  const hit = profiles.list(store)
+    .filter(([, p]) => matchesVehicle({ make: p.make, model: p.model }, '', makeLc, modelLc))
+    .sort((a, b) => String(b[1].savedAt).localeCompare(String(a[1].savedAt)))[0];
+  return hit ? { vehicle: profiles.vehicleFrom(hit[1], hit[0], emptyVehicle()), savedAt: hit[1].savedAt } : null;
 }
 
 // Dernière analyse IA gardée pour cette voiture (même VIN, sinon même marque et modèle), null sinon

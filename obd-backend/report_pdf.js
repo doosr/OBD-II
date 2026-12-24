@@ -481,6 +481,10 @@ function draw(doc, report, opts) {
     ].filter(Boolean).join(' — '));
   }
   row('Pneumatiques', '', tire ? `${tire.ref} (${tire.construction})` : tech ? 'Non renseignés (page Moteur & Boîte)' : NA(1));
+  // Voiture non branchée : boîte, pneu et rapports viennent de sa fiche enregistrée
+  if (report.sheet?.kind === 'saved') {
+    row('Boîte, pneu et rapports', '', `Fiche du véhicule enregistrée le ${dfmt(report.sheet.savedAt, false) || '—'} (véhicule non branché)`);
+  }
   row('Protocole OBD-II', '', v.protocols || NA(1));
   row('Kilométrage relevé dans la voiture', 'km', isNum(report.odometer?.km) ? fmt(report.odometer.km, 0) : NA(1));
   if (client.name) row('Client (carte grise)', '', client.name);
@@ -666,7 +670,7 @@ function draw(doc, report, opts) {
   sectionBar('Roue et pneumatiques');
   if (!tire) {
     row('Référence du pneu (flanc)', '', !tech
-      ? 'Connue seulement pour la voiture branchée (véhicule actif)'
+      ? 'Aucune fiche enregistrée pour ce véhicule : le brancher, renseigner son pneu (onglet Véhicule) et enregistrer'
       : tech.tireText ? `Référence illisible : ${tech.tireText}` : 'Non renseignée (page Moteur & Boîte, « Pneu, roue et vitesse optimale »)');
   } else {
     {

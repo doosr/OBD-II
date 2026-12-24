@@ -34,10 +34,13 @@ const fmtDate = (iso) => new Date(iso).toLocaleString('fr-FR', { day: '2-digit',
 const fmtTime = (sec) => new Date(sec * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const ago = (s) => (s === null || s === undefined ? '' : s < 60 ? `il y a ${s} s` : s < 3600 ? `il y a ${Math.round(s / 60)} min` : `il y a ${Math.round(s / 3600)} h`);
 const FREQUENT = new Set(['signals', 'crossing', 'give_way']);
-// Fonds de carte (tous d'OpenStreetMap). OSM France : noms en français (en Tunisie, la carte
-// standard écrit surtout en arabe) ; « humanitaire » : routes très contrastées ; nuit : CARTO sombre.
-// OpenStreetMap refuse les tuiles (403 « Access blocked ») sans l'adresse du site ; CARTO sert de
-// secours. « Auto » : français le jour, sombre la nuit. Choix gardé sur cet appareil.
+// Fonds de carte (données OpenStreetMap). OSM France : noms en français (en Tunisie, la carte
+// standard écrit surtout en arabe) ; « humanitaire » : routes très contrastées ; nuit : OSM France
+// assombri par un filtre (classe tiles-night, index.css). CARTO n'est plus utilisé : depuis
+// fin 2026 ses tuiles demandent une clé (« API KEY REQUIRED » écrit sur la carte).
+// OpenStreetMap refuse les tuiles (403 « Access blocked ») sans l'adresse du site ; Esri, sans clé,
+// sert de secours (noms surtout en arabe). « Auto » : français le jour, sombre la nuit.
+// Choix gardé sur cet appareil.
 const OSM_ATTR = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>';
 const TILES = {
   osmfr: {
@@ -58,19 +61,19 @@ const TILES = {
     attribution: `${OSM_ATTR} · fond humanitaire <a href="https://www.openstreetmap.fr/fonds-de-carte/" target="_blank" rel="noreferrer">OSM France</a>`,
     maxZoom: 19
   },
-  carto: {
-    label: 'CARTO (secours)',
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attribution: `${OSM_ATTR} © <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>`,
-    maxZoom: 20,
-    subdomains: 'abcd'
-  },
   dark: {
-    label: 'Nuit (sombre)',
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: `${OSM_ATTR} © <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>`,
-    maxZoom: 20,
-    subdomains: 'abcd'
+    label: 'Nuit (sombre, noms en français)',
+    url: 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
+    attribution: `${OSM_ATTR} · fond <a href="https://www.openstreetmap.fr/fonds-de-carte/" target="_blank" rel="noreferrer">OSM France</a>`,
+    maxZoom: 19,
+    night: true
+  },
+  esri: {
+    label: 'Esri (secours)',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Fond © <a href="https://www.esri.com/" target="_blank" rel="noreferrer">Esri</a> — sources : Esri, HERE, Garmin, OpenStreetMap et la communauté SIG',
+    maxZoom: 19,
+    maxNativeZoom: 18
   }
 };
 const TILE_CHOICES = [['auto', 'Auto (français le jour, sombre la nuit)'], ...Object.entries(TILES).map(([k, t]) => [k, t.label])];
@@ -156,8 +159,10 @@ function GpsMap({ me, track, signs, extraSigns, road, path, events, fitKey, foll
   useEffect(() => {
     const t = TILES[tiles] || TILES.osm;
     tileRef.current?.remove();
+    el.current?.classList.toggle('tiles-night', !!t.night);
     tileRef.current = L.tileLayer(t.url, {
       maxZoom: t.maxZoom,
+      maxNativeZoom: t.maxNativeZoom || t.maxZoom,
       attribution: t.attribution,
       subdomains: t.subdomains || 'abc',
       referrerPolicy: 'strict-origin-when-cross-origin'
@@ -593,7 +598,7 @@ export default function MapSection({ notify, liveData }) {
                 className="field-control"
                 style={{ width: 'auto', padding: '6px 10px' }}
                 value={tiles}
-                title="Fond de carte : si les carrés « Access blocked » s’affichent, choisissez CARTO"
+                title="Fond de carte : si les carrés « Access blocked » s’affichent, choisissez Esri (secours)"
                 onChange={(e) => { setTiles(e.target.value); try { localStorage.setItem(TILES_KEY, e.target.value); } catch { /* privé */ } }}
               >
                 {TILE_CHOICES.map(([k, label]) => <option key={k} value={k}>Fond : {label}</option>)}

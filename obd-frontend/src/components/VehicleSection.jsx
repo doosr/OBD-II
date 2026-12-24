@@ -143,7 +143,9 @@ export default function VehicleSection({
       notify(
         json.fromProfile
           ? `Voiture déjà connue : fiche enregistrée reprise (${name})`
-          : json.decoded
+          : v.profileNew
+            ? `Nouvelle voiture : ${name || v.vin} · fiche créée et ajoutée à la page Rapports`
+            : json.decoded
             ? `VIN appliqué : ${name}`
             : 'VIN enregistré (décodage impossible : compléter marque et modèle)',
         'ok'
@@ -290,7 +292,9 @@ export default function VehicleSection({
               <>
                 VIN lu dans la voiture : <strong className="mono">{ecuVin}</strong>
                 {activeVin === ecuVin
-                  ? (activeVehicle?.profileAt ? ' — voiture déjà connue ✓ : sa fiche enregistrée est reprise' : ' — véhicule détecté ✓')
+                  ? (activeVehicle?.profileNew
+                    ? ' — nouvelle voiture ✓ : fiche créée et ajoutée à la page Rapports'
+                    : activeVehicle?.profileAt ? ' — voiture déjà connue ✓ : sa fiche enregistrée est reprise' : ' — véhicule détecté ✓')
                   : ' — décodage en cours…'}
                 {liveData?.vin_make && (
                   <div style={{ marginTop: 4, color: 'var(--text3)' }}>

@@ -1,4 +1,4 @@
-import{r as oi,p as Tn,$ as Gi,a0 as Ah}from"./index-be182859.js";/**
+import{r as oi,p as Tn,$ as Gi,a0 as Ah}from"./index-a72d6f33.js";/**
  * @license
  * Copyright 2010-2026 Three.js Authors
  * SPDX-License-Identifier: MIT

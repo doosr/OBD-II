@@ -247,6 +247,7 @@ export default function App() {
           {section === 'reports' && (
             <ReportsSection
               reportTarget={reportTarget}
+              activeVin={activeVehicle?.vin || ''}
               lastVinData={lastVinData}
               onReportSelected={(params) => navigateTo('reports', params, true)}
               notify={notify}

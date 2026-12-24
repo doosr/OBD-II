@@ -377,7 +377,8 @@ function recordDiagnosticSession(frame, manual = false, notes = '', vehicle = nu
 // Dans les deux cas le boîtier reçoit marque / modèle / année (SET_VEHICLE) pour sa page
 // locale et ses envois Warsha. Warsha ne reçoit comme VIN que celui lu dans la voiture.
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
-const autoVehicle = { decoding: '', failedVin: '', failedAt: 0, syncedAt: 0, lastBoxVin: '' };
+// newSheetVin : VIN dont la fiche vient d'être créée (voiture jamais vue avant)
+const autoVehicle = { decoding: '', failedVin: '', failedAt: 0, syncedAt: 0, lastBoxVin: '', newSheetVin: '' };
 
 function vinMode() {
   return store.vinMode === 'manual' ? 'manual' : 'auto';
@@ -386,8 +387,15 @@ function vinMode() {
 // Véhicule actif tel qu'envoyé à l'application, avec le mode du VIN
 function vehicleView() {
   // profileAt : date de la fiche gardée pour ce VIN (reprise quand le boîtier relit le VIN)
+  // profileNew : fiche créée à l'arrivée de cette voiture (VIN jamais vu), pas reprise
   const saved = profiles.recall(store, store.activeVehicle.vin);
-  return { ...store.activeVehicle, vinMode: vinMode(), profileAt: saved ? saved.savedAt : null };
+  const vin = String(store.activeVehicle.vin || '').toUpperCase();
+  return {
+    ...store.activeVehicle,
+    vinMode: vinMode(),
+    profileAt: saved ? saved.savedAt : null,
+    profileNew: Boolean(saved) && Boolean(vin) && autoVehicle.newSheetVin === vin
+  };
 }
 
 function knownValue(x) {
@@ -474,6 +482,13 @@ function setActiveVehicle(vehicle) {
   const prev = store.activeVehicle;
   profiles.remember(store, prev);   // la voiture qui s'en va garde sa fiche (pneu, rapports, puissance…)
   store.activeVehicle = vehicle;
+  // VIN jamais enregistré : sa fiche est créée tout de suite (listée sur la page Rapports, reprise
+  // au prochain branchement) ; « Enregistrer Véhicule » la complète ensuite
+  const created = !profiles.recall(store, vehicle.vin) && profiles.remember(store, vehicle);
+  autoVehicle.newSheetVin = created ? String(vehicle.vin || '').toUpperCase() : '';
+  if (created) {
+    console.log(`[FICHE] Nouvelle voiture enregistrée : ${vehicle.vin} (${[vehicle.make, vehicle.model].filter(knownValue).join(' ')})`);
+  }
   // Autre voiture (autre VIN, autre marque) : la précédente est enregistrée, nouveau test
   if (store.autoNewTest && isOtherCar(prev, vehicle)) startNewTest('changement de véhicule', prev);
   else if (store.currentTest) Object.assign(store.currentTest, testIdentity(vehicle));   // même voiture : VIN appris…
@@ -1628,7 +1643,11 @@ app.post('/api/obd/vehicle/vin', requireAdmin, async (req, res) => {
     result = await vehicleFromVin(vin);
   } catch (e) { /* décodage impossible : le VIN est quand même enregistré */ }
   store.vinMode = 'manual';
-  setActiveVehicle(result ? result.vehicle : { ...store.activeVehicle, vin });
+  // Décodage impossible : même voiture (VIN appris pour la voiture choisie sans VIN, ou ressaisi) :
+  // elle garde sa saisie ; autre voiture : rien de la précédente (marque, pneu, rapports…)
+  const prevVin = String(store.activeVehicle.vin || '').toUpperCase();
+  const fallback = !VIN_RE.test(prevVin) || prevVin === vin ? { ...store.activeVehicle, vin } : { ...emptyVehicle(), vin };
+  setActiveVehicle(result ? result.vehicle : fallback);
   console.log(`[VIN] Saisi dans l'application : ${vin} → ${store.activeVehicle.make} ${store.activeVehicle.model} ${store.activeVehicle.year}`);
   res.json({ success: true, decoded: Boolean(result), fromProfile: Boolean(result?.fromProfile), data: vehicleView() });
 });
@@ -2451,7 +2470,8 @@ app.get('/api/reports/fleet', (req, res) => {
   const addVehicleEntry = (v, isActive = false) => {
     const vin = String(v.vin || '').toUpperCase().trim();
     const make = String(v.make || 'Inconnu').trim();
-    const model = String(v.model || '').trim();
+    // « Inconnu » / « — » (VIN pas encore complété) : rien d'affiché
+    const model = knownValue(v.model) ? String(v.model).trim() : '';
     const key = vin || `${make.toLowerCase()}|${model.toLowerCase()}`;
     if (!vehiclesMap.has(key)) {
       vehiclesMap.set(key, {
@@ -2459,8 +2479,8 @@ app.get('/api/reports/fleet', (req, res) => {
         vin,
         make,
         model,
-        year: v.year || '',
-        engine: v.engine || '',
+        year: knownValue(v.year) ? v.year : '',
+        engine: knownValue(v.engine) ? v.engine : '',
         fuel: v.fuel || '',
         isActive,
         sessionsCount: 0,
@@ -2477,6 +2497,12 @@ app.get('/api/reports/fleet', (req, res) => {
 
   if (store.activeVehicle) addVehicleEntry(store.activeVehicle, true);
 
+  // Voitures enregistrées (fiche par VIN, créée dès le premier branchement) : listées même sans
+  // diagnostic enregistré, les plus récentes d'abord
+  profiles.list(store)
+    .sort((a, b) => String(b[1].savedAt).localeCompare(String(a[1].savedAt)))
+    .forEach(([vin, p]) => { addVehicleEntry({ ...p, vin }).sheetAt = p.savedAt; });
+
   store.diagnostics.forEach(d => {
     const item = addVehicleEntry(d, false);
     item.sessionsCount += 1;
@@ -2484,8 +2510,8 @@ app.get('/api/reports/fleet', (req, res) => {
       item.lastSeenAt = d.created_at;
       item.lastTemp = d.temp;
       item.lastVolt = d.volt;
-      if (!item.engine && d.engine) item.engine = d.engine;
-      if (!item.year && d.year) item.year = d.year;
+      if (!item.engine && knownValue(d.engine)) item.engine = d.engine;
+      if (!item.year && knownValue(d.year)) item.year = d.year;
     }
     if (!d.cleared) {
       item.activeDtcCount += (d.dtc_codes || []).length;

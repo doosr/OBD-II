@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Copy, Download, FileDown, FileText, Printer, RefreshCw } from 'lucide-react';
 import { API_BASE, apiFetch } from '../api';
 import { fmtKm, fmtNum, hasNum } from '../lib/pids';
@@ -96,7 +96,7 @@ function odometerText(o) {
   return `${fmtKm(o.km)} km${d && !Number.isNaN(d.getTime()) ? ` (relevé le ${d.toLocaleDateString('fr-FR')})` : ''}`;
 }
 
-export default function ReportsSection({ reportTarget, lastVinData, onReportSelected, notify }) {
+export default function ReportsSection({ reportTarget, lastVinData, activeVin = '', onReportSelected, notify }) {
   const [fleet, setFleet] = useState([]);
   const [vinQuery, setVinQuery] = useState('');
   const [report, setReport] = useState(null);
@@ -105,6 +105,12 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
   const [pdfBusy, setPdfBusy] = useState(false);
   // Client (carte grise) gardé sur cet appareil, relié au VIN
   const clients = useClients();
+  // Autre voiture branchée (nouveau VIN : fiche créée sur le serveur) : liste des voitures relue
+  const firstVin = useRef(true);
+  useEffect(() => {
+    if (firstVin.current) { firstVin.current = false; return; }
+    loadFleet();
+  }, [activeVin]);
 
   async function loadFleet() {
     try {
@@ -368,6 +374,11 @@ export default function ReportsSection({ reportTarget, lastVinData, onReportSele
                   <div style={{ fontSize: '0.75rem', color: 'var(--text2)' }}>
                     {[f.year, f.engine].filter(Boolean).join(' • ') || 'Configuration standard'}
                   </div>
+                  {f.sheetAt && (
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text3)' }}>
+                      📋 Fiche enregistrée le {new Date(f.sheetAt).toLocaleDateString('fr-FR')}
+                    </div>
+                  )}
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', color: 'var(--text2)' }}>
                     <span>{f.sessionsCount || 0} diagnostic(s)</span>
                     <span style={{ color: f.activeDtcCount > 0 ? 'var(--red)' : 'var(--green)', fontWeight: 600 }}>

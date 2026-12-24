@@ -146,14 +146,17 @@ struct ClearTarget {
 };
 
 // Lecture constructeur réglée par le site (contacteur de frein, d'embrayage) : réponse brute
-// décodée par le backend. st : 0 non lu, 1 lu, 2 refusé, 3 pas de réponse, 4 impossible.
+// décodée par le backend. st : 0 non lu, 1 lu, 2 refusé, 3 pas de réponse (ou message pas
+// entendu sur le bus), 4 impossible.
 struct DidSignal {
-  String   sig;                 // « 7E0:221940 », « 241/641:1A90 » ; vide = aucune lecture
+  String   sig;                 // « 7E0:221940 », « 241/641:1A90 », « CAN:0C9 » ; vide = aucune lecture
   uint32_t tx = 0;              // en-tête CAN du calculateur
   uint32_t rx = 0;              // adresse de réponse (CAN 11 bits) ; 0 = tx + 8
   std::vector<uint8_t> req;     // requête (services 1A, 21, 22 seulement)
+  bool     bus = false;         // message écouté sur le bus CAN (rien n'est envoyé) au lieu d'une requête
+  uint16_t canId = 0;           // identifiant 11 bits de ce message
   uint8_t  st = 0;
-  String   data;                // octets après l'écho de la requête, en hexadécimal
+  String   data;                // octets après l'écho de la requête (ou du message), en hexadécimal
   uint32_t readAt = 0;          // millis() de la dernière lecture, 0 = jamais
 };
 
@@ -173,6 +176,35 @@ struct IdScan {
   String   results;             // « 1900=0A01,1905=FF… » : identifiants qui ont répondu
   String   err;                 // recherche impossible ou arrêtée, vide sinon
   unsigned long doneAt = 0;     // fin de la recherche (résultats effacés 60 s plus tard)
+};
+
+// Écoute du bus CAN (commande SCAN_CAN du site) : messages que les calculateurs s'envoient entre eux,
+// entendus sur la prise OBD sans rien envoyer. Par identifiant : dernier message de la passe et bits qui
+// ont bougé pendant la passe (compteurs, sommes de contrôle), que le site écarte de la comparaison.
+struct CanSeen {
+  uint16_t id = 0;
+  uint8_t  len = 0;             // octets de données (0 à 8)
+  uint8_t  last[8] = {0};       // dernier message entendu
+  uint8_t  mov[8] = {0};        // bits qui ont changé d'un message à l'autre pendant la passe
+  uint16_t n = 0;               // messages entendus
+};
+
+struct CanScan {
+  uint16_t seq = 0;             // +1 à chaque passe : le backend enregistre le résultat
+  String   tag;                 // étiquette du site (« off » pédale relâchée, « on » enfoncée…)
+  uint16_t windowMs = 0;        // durée d'écoute de chaque groupe d'identifiants
+  bool     running = false;
+  uint16_t group = 0;           // prochain groupe de 16 identifiants (0 à 127 : 000-00F … 7F0-7FF)
+  std::vector<uint8_t> busy;    // groupes débordés, réécoutés identifiant par identifiant
+  uint16_t probe = 0;           // identifiants déjà réécoutés (groupe busy[probe / 16], identifiant probe % 16)
+  uint16_t done = 0, total = 128;   // écoutes faites / prévues (128 groupes + 16 par groupe débordé)
+  uint16_t full = 0;            // écoutes débordées (BUFFER FULL)
+  uint16_t ids = 0;             // identifiants entendus (gardé après la fin, quand seen est vidé)
+  std::vector<CanSeen> seen;    // pendant la passe seulement
+  bool     more = false;        // trop d'identifiants : résultats tronqués
+  String   results;             // « 0C9:0011223344556677:000000000000000F,… » (bits qui bougent si non nuls)
+  String   err;                 // écoute impossible ou arrêtée, vide sinon
+  unsigned long doneAt = 0;     // fin de la passe (résultats effacés 60 s plus tard)
 };
 
 struct OBDState {
@@ -223,19 +255,34 @@ struct OBDState {
   DidSignal     clutchSig;
   String        pedalVin;
   IdScan        idScan;                        // recherche d'adresse demandée par le site (SCAN_IDS)
+  CanScan       canScan;                       // écoute du bus CAN demandée par le site (SCAN_CAN)
 };
 
 // Règle une lecture de contacteur : « 7E0:221940:00:01:01 » ou « 241/641:1A90 » = en-tête (3 ou 8
 // chiffres hexadécimaux), adresse de réponse facultative (3 chiffres, CAN 11 bits), requête de 2 à
 // 8 octets, lecture seule (services 1A, 21, 22), puis octet, masque et valeur « appuyé » du site
-// (gardés tels quels pour lui, le boîtier ne décode rien). Vide ou invalide = plus de lecture.
-// true si le réglage a changé.
+// (gardés tels quels pour lui, le boîtier ne décode rien). « CAN:0C9:04:01:01 » = message du bus
+// CAN 11 bits écouté (identifiant 000 à 7FF), rien n'est envoyé dans la voiture.
+// Vide ou invalide = plus de lecture. true si le réglage a changé.
 inline bool setDidSignal(DidSignal& d, const String& s) {
   String sig = s;
   sig.trim();
   sig.toUpperCase();
   if (sig == d.sig) return false;   // inchangé : la dernière lecture reste valable
   d = DidSignal();
+  if (sig.startsWith("CAN:")) {
+    const String rest = sig.substring(4);   // « 0C9:04:01:01 »
+    if (rest.length() != 12 || rest[3] != ':' || rest[6] != ':' || rest[9] != ':') return true;
+    for (unsigned i = 0; i < rest.length(); i++) {
+      if (i != 3 && i != 6 && i != 9 && !isHexadecimalDigit(rest[i])) return true;
+    }
+    const uint32_t id = strtoul(rest.substring(0, 3).c_str(), nullptr, 16);
+    if (id > 0x7FF) return true;
+    d.bus = true;
+    d.canId = (uint16_t)id;
+    d.sig = sig;
+    return true;
+  }
   const int colon = sig.indexOf(':');
   if (colon < 3) return true;
   String head = sig.substring(0, colon), rx;

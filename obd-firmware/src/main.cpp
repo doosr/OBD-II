@@ -16,6 +16,7 @@
 #include "eco_drive.h"
 #include "vin_decode.h"
 #include <ArduinoJson.h>
+#include <algorithm>
 
 // ═══════════════════════════════════════════════════════════════
 //  main.cpp — ESP32 + SparkFun OBD-II UART (STN1110) / ELM327
@@ -283,7 +284,10 @@ static void finishIdScan(const String& err) {
   dtcChanged = true;   // résultat envoyé tout de suite au backend
 }
 
+static void finishCanScan(const String& err);
+
 static void startIdScan(const String& payload) {
+  if (state.canScan.running) finishCanScan("Arrêtée : recherche d'identifiants demandée");
   IdScan& s = state.idScan;
   const uint16_t seq = s.seq + 1;
   s = IdScan();        // libère les résultats précédents
@@ -379,6 +383,145 @@ static void idScanSlice() {
   }
   scanner.endRead();
   if (err.length() || s.done >= s.count) finishIdScan(err);
+}
+
+// ─── Écoute du bus CAN (contacteurs de pédales) ──────────────
+// Quand le calculateur refuse les lectures 1A / 21 / 22 (Opel…), le contacteur se trouve dans les
+// messages que les calculateurs s'envoient en permanence (moteur → ABS / ESP, tableau de bord). Le site
+// demande une passe : {"tag":"off","w":150}. Le boîtier écoute la prise OBD (CAN 11 bits) par groupes
+// de 16 identifiants (ATCRA 12X) pendant w ms ; un groupe qui déborde (BUFFER FULL : trop de messages
+// pour la liaison série) est réécouté identifiant par identifiant. Par identifiant : dernier message
+// et bits qui ont bougé pendant la passe (compteurs, sommes de contrôle). Le site compare les passes
+// (pédale relâchée, enfoncée, relâchée). Écoute seule : rien n'est envoyé dans la voiture, rien à Warsha.
+static void canOnFrame(uint16_t id, const uint8_t* data, uint8_t len, void* ctx) {
+  CanScan& s = *(CanScan*)ctx;
+  for (auto& e : s.seen) {
+    if (e.id != id) continue;
+    for (uint8_t k = 0; k < 8; k++) {
+      if (k < len && k < e.len) e.mov[k] |= e.last[k] ^ data[k];
+      else if (k < len || k < e.len) e.mov[k] = 0xFF;   // longueur différente : octet pas comparable
+      if (k < len) e.last[k] = data[k];
+    }
+    if (len > e.len) e.len = len;
+    if (e.n < 0xFFFF) e.n++;
+    return;
+  }
+  if (s.seen.size() >= CAN_MAX_IDS) {
+    s.more = true;
+    return;
+  }
+  CanSeen e;
+  e.id = id;
+  e.len = len;
+  memcpy(e.last, data, len);
+  e.n = 1;
+  s.seen.push_back(e);
+}
+
+static void finishCanScan(const String& err) {
+  CanScan& s = state.canScan;
+  s.running = false;
+  s.err = err;
+  s.ids = (uint16_t)s.seen.size();
+  std::sort(s.seen.begin(), s.seen.end(), [](const CanSeen& a, const CanSeen& b) { return a.id < b.id; });
+  String out;
+  if (!err.length()) {
+    for (const auto& e : s.seen) {
+      char buf[48];
+      int p = snprintf(buf, sizeof(buf), "%03X:", (unsigned)e.id);
+      bool moved = false;
+      for (uint8_t k = 0; k < e.len; k++) {
+        p += snprintf(buf + p, sizeof(buf) - p, "%02X", e.last[k]);
+        moved = moved || e.mov[k];
+      }
+      if (moved) {
+        buf[p++] = ':';
+        buf[p] = 0;
+        for (uint8_t k = 0; k < e.len; k++) p += snprintf(buf + p, sizeof(buf) - p, "%02X", e.mov[k]);
+      }
+      if (out.length() + p + 1 > CAN_MAX_CHARS) {
+        s.more = true;   // trop d'identifiants : le reste n'est pas envoyé
+        break;
+      }
+      if (out.length()) out += ',';
+      out += buf;
+    }
+  }
+  s.results = out;
+  s.seen.clear();
+  s.seen.shrink_to_fit();   // RAM rendue
+  s.busy.clear();
+  s.busy.shrink_to_fit();
+  s.doneAt = millis();
+  if (!s.doneAt) s.doneAt = 1;
+  Serial.printf("[CAN] Écoute n°%u terminée : %u identifiant(s) entendus, %u/%u écoutes, %u débordée(s)%s%s\n",
+                (unsigned)s.seq, (unsigned)s.ids, (unsigned)s.done, (unsigned)s.total, (unsigned)s.full,
+                err.length() ? " — " : "", err.c_str());
+  dtcChanged = true;   // résultat envoyé tout de suite au backend
+}
+
+static void startCanScan(const String& payload) {
+  if (state.idScan.running) finishIdScan("Arrêtée : écoute du bus CAN demandée");
+  CanScan& s = state.canScan;
+  const uint16_t seq = s.seq + 1;
+  s = CanScan();        // libère les résultats précédents
+  s.seq = seq;
+  s.windowMs = CAN_WINDOW_MS;
+  JsonDocument doc;
+  if (deserializeJson(doc, payload) != DeserializationError::Ok) return finishCanScan("Demande illisible");
+  for (const char* p = doc["tag"] | ""; *p && s.tag.length() < 8; p++) {
+    if (isalnum((unsigned char)*p)) s.tag += *p;   // texte sûr pour le JSON
+  }
+  s.windowMs = (uint16_t)constrain(doc["w"] | (long)CAN_WINDOW_MS, (long)CAN_WINDOW_MIN, (long)CAN_WINDOW_MAX);
+  if (!state.obdReady) return finishCanScan("Véhicule non connecté (contact mis ?)");
+  if (elm.bus() != obd::Bus::CAN11) return finishCanScan("Écoute possible seulement sur un bus CAN 11 bits");
+  s.running = true;
+  Serial.printf("[CAN] Écoute n°%u du bus (%s), %u ms par groupe de 16 identifiants\n",
+                (unsigned)s.seq, s.tag.c_str(), (unsigned)s.windowMs);
+}
+
+static void canScanSlice() {
+  CanScan& s = state.canScan;
+  if (!s.running) {
+    if (s.doneAt && s.results.length() && millis() - s.doneAt > IDS_KEEP_MS) s.results = String();   // RAM rendue
+    return;
+  }
+  if (!state.obdReady) return finishCanScan("Voiture déconnectée pendant l'écoute");
+  // Moteur tournant : une seule écoute par cycle rapide, juste après l'envoi Warsha
+  static unsigned long sliceFast = 0;
+  if (state.engineRunning) {
+    if (sliceFast == lastFast) return;
+    sliceFast = lastFast;
+  }
+  if (!elm.monitorBegin()) {
+    return finishCanScan("Écoute impossible : adaptateur sans moniteur CAN (ATS0, ATCAF0) ou bus autre que CAN 11 bits");
+  }
+  String err;
+  const unsigned long start = millis();
+  do {
+    char cra[4];
+    const bool probing = s.group >= 128;
+    if (!probing) snprintf(cra, sizeof(cra), "%02XX", (unsigned)s.group);          // 00X … 7FX
+    else          snprintf(cra, sizeof(cra), "%02X%X", (unsigned)s.busy[s.probe / 16], (unsigned)(s.probe % 16));
+    bool full = false;
+    if (elm.monitor(cra, s.windowMs, 0, canOnFrame, &s, full) < 0) {
+      err = "L'adaptateur refuse l'écoute du bus (filtre ATCRA avec X ou moniteur ATMA)";
+      break;
+    }
+    s.done++;
+    if (full) s.full++;
+    if (!probing) {
+      if (full) {
+        s.busy.push_back((uint8_t)s.group);   // réécouté identifiant par identifiant à la fin
+        s.total += 16;
+      }
+      s.group++;
+    } else {
+      s.probe++;
+    }
+  } while (s.done < s.total && !state.engineRunning && millis() - start < CAN_SLICE_MS);
+  elm.monitorEnd();
+  if (err.length() || s.done >= s.total) finishCanScan(err);
 }
 
 // ─── VIN lu dans la voiture ──────────────────────────────────
@@ -556,6 +699,8 @@ static void runBackendCommands(const std::vector<BackendCommand>& commands) {
       runModuleScan(c.payload);
     } else if (cmd == "SCAN_IDS") {
       startIdScan(c.payload);
+    } else if (cmd == "SCAN_CAN") {
+      startCanScan(c.payload);
     } else if (cmd == "REBOOT") {
       delay(200);
       ESP.restart();
@@ -638,36 +783,95 @@ static void logPedal(const char* name, const DidSignal& d, String& last) {
 }
 
 static bool pedalDue(const DidSignal& d) {
-  if (!d.tx || d.req.empty()) return false;
-  const unsigned long wait = (d.st <= 1) ? PEDAL_PERIOD_MS : LEVER_RETRY_MS;
+  if (!d.bus && (!d.tx || d.req.empty())) return false;
+  // Message pas entendu sur le bus : nouvel essai plus tôt qu'une requête refusée (rien n'est envoyé)
+  const unsigned long wait = (d.st <= 1) ? PEDAL_PERIOD_MS : (d.bus ? CAN_RETRY_MS : LEVER_RETRY_MS);
   return !d.readAt || millis() - d.readAt >= wait;
+}
+
+static void markRead(DidSignal& d) {
+  d.readAt = millis();
+  if (!d.readAt) d.readAt = 1;
+}
+
+// Contacteur lu sur le bus CAN : premier message de son identifiant entendu en CAN_READ_MS au plus
+struct CanGrab {
+  uint8_t data[8];
+  uint8_t len = 0;
+  bool    got = false;
+};
+
+static void canGrabFrame(uint16_t, const uint8_t* data, uint8_t len, void* ctx) {
+  CanGrab& g = *(CanGrab*)ctx;
+  if (g.got) return;
+  memcpy(g.data, data, len);
+  g.len = len;
+  g.got = true;
+}
+
+static void readCanSignal(DidSignal& d) {
+  CanGrab g;
+  bool full = false;
+  char cra[4];
+  snprintf(cra, sizeof(cra), "%03X", (unsigned)d.canId);
+  const int n = elm.monitor(cra, CAN_READ_MS, 1, canGrabFrame, &g, full);
+  d.st = n < 0 ? 4 : g.got ? 1 : 3;
+  d.data = "";
+  char h[3];
+  for (uint8_t k = 0; g.got && k < g.len; k++) {
+    snprintf(h, sizeof(h), "%02X", g.data[k]);
+    d.data += h;
+  }
+  markRead(d);
 }
 
 static void readPedals() {
   static String lastBrake, lastClutch;
   DidSignal& b = state.brakeSig;
   DidSignal& c = state.clutchSig;
-  if (state.idScan.running) return;
+  if (state.idScan.running || state.canScan.running) return;
+  // Messages du bus CAN : une seule écoute pour les deux pédales (même message : lu une fois)
+  const bool bBus = b.bus && pedalDue(b);
+  const bool cBus = c.bus && pedalDue(c);
+  if (bBus || cBus) {
+    if (elm.monitorBegin(false)) {   // un seul message par pédale : espaces gardés
+      if (bBus) readCanSignal(b);
+      if (cBus && bBus && c.canId == b.canId) {
+        c.st = b.st;
+        c.data = b.data;
+        c.readAt = b.readAt;
+      } else if (cBus) {
+        readCanSignal(c);
+      }
+      elm.monitorEnd();
+    } else {
+      for (DidSignal* d : {&b, &c}) {
+        if (!(d == &b ? bBus : cBus)) continue;
+        d->st = 4;   // impossible : bus autre que CAN 11 bits ou adaptateur sans écoute
+        d->data = "";
+        markRead(*d);
+      }
+    }
+  }
+  // Requêtes 1A / 21 / 22 (même requête pour les deux pédales : lue une fois)
   std::vector<uint8_t> data;
-  if (pedalDue(b)) {
+  if (!b.bus && pedalDue(b)) {
     b.st = scanner.readDid(b.tx, b.req, data, b.rx);
     b.data = bytesHex(data, 40);
-    b.readAt = millis();
-    if (!b.readAt) b.readAt = 1;
-    if (c.tx == b.tx && c.rx == b.rx && c.req == b.req) {
+    markRead(b);
+    if (!c.bus && c.tx == b.tx && c.rx == b.rx && c.req == b.req) {
       c.st = b.st;
       c.data = b.data;
       c.readAt = b.readAt;
     }
-    logPedal("Frein", b, lastBrake);
   }
-  if (pedalDue(c)) {
+  if (!c.bus && pedalDue(c)) {
     c.st = scanner.readDid(c.tx, c.req, data, c.rx);
     c.data = bytesHex(data, 40);
-    c.readAt = millis();
-    if (!c.readAt) c.readAt = 1;
+    markRead(c);
   }
-  if (c.tx) logPedal("Embrayage", c, lastClutch);
+  if (b.sig.length()) logPedal("Frein", b, lastBrake);
+  if (c.sig.length()) logPedal("Embrayage", c, lastClutch);
 }
 
 // ─── Contact mis, moteur arrêté : lecture sans envoi Warsha ──
@@ -886,6 +1090,8 @@ void loop() {
 
   // Recherche d'adresse demandée par le site : un morceau de la plage à chaque tour
   if (state.idScan.running || state.idScan.results.length()) idScanSlice();
+  // Écoute du bus CAN demandée par le site : quelques groupes d'identifiants à chaque tour
+  if (state.canScan.running || state.canScan.results.length()) canScanSlice();
 
   // Relecture complète des défauts (bloque jusqu'à ~15 s, aucun envoi pendant ce temps)
   if (state.obdReady && millis() - lastDtcScan >= DTC_RESCAN_MS) {

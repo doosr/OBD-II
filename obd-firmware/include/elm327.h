@@ -9,6 +9,9 @@
 //  elm327.h — Driver ELM327 / STN1110 par câble (carte SparkFun OBD-II UART)
 // ═══════════════════════════════════════════════════════════════
 
+// Message entendu sur le bus CAN pendant une écoute (ELM327::monitor)
+typedef void (*CanFrameFn)(uint16_t id, const uint8_t* data, uint8_t len, void* ctx);
+
 struct ElmStatus {
   bool        ready      = false;
   int         baud       = 0;
@@ -63,6 +66,19 @@ public:
   // Activer / désactiver l'affichage des en-têtes (ATH1 / ATH0), sans commande inutile
   void setHeaders(bool on);
 
+  // ─── Écoute du bus CAN 11 bits (moniteur ATMA), sans rien envoyer dans la voiture ───
+  // monitorBegin : en-têtes affichés, sans mise en forme ISO-TP (ATCAF0) ; compact = sans espaces aussi
+  // (un tiers de caractères en moins, pour les longues écoutes ; inutile pour un seul message).
+  // false = bus autre que CAN 11 bits ou adaptateur sans ces commandes (rien à rétablir dans ce cas).
+  bool monitorBegin(bool compact = true);
+  // Écoute les identifiants qui passent le filtre cra (« 12X » = 120 à 12F, « 0C9 ») pendant windowMs,
+  // ou jusqu'à maxFrames messages (0 = sans limite). onFrame pour chaque message. Renvoie le nombre de
+  // messages, -1 si l'adaptateur refuse le filtre ou l'écoute ; full = l'adaptateur a débordé
+  // (BUFFER FULL : plus de messages que la liaison série n'en transmet).
+  int  monitor(const char* cra, uint16_t windowMs, uint16_t maxFrames, CanFrameFn onFrame, void* ctx, bool& full);
+  // monitorEnd : filtre de réception, mise en forme, espaces et en-têtes rétablis pour les lectures OBD
+  void monitorEnd();
+
   obd::Bus bus() const { return _status.bus; }
   bool isCan() const { return _status.bus == obd::Bus::CAN11 || _status.bus == obd::Bus::CAN29; }
 
@@ -74,6 +90,7 @@ private:
   Stream*         _stream = nullptr;
   ElmStatus       _status;
   bool            _headersOn = false;
+  bool            _monitorCompact = false;   // ATS0 envoyé par monitorBegin : ATS1 à rétablir
   int             _preferredProto = -1;   // dernier protocole qui a répondu (RAM, perdu au redémarrage)
 
   bool _tryBaud(int baud);

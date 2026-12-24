@@ -1059,6 +1059,18 @@ String OBDWebServer::_buildJson() {
       if (!sc.running && sc.doneAt && millis() - sc.doneAt <= IDS_KEEP_MS) j += "\"ids\":\"" + sc.results + "\",";
     }
   }
+  // Écoute du bus CAN (SCAN_CAN) : avancement, puis identifiants entendus (gardés IDS_KEEP_MS)
+  {
+    const CanScan& cs = _state.canScan;
+    if (cs.seq) {
+      j += "\"can_seq\":" + String(cs.seq) + ",\"can_tag\":\"" + cs.tag + "\",\"can_w\":" + String(cs.windowMs) + ",";
+      j += "\"can_run\":" + String(cs.running ? "true" : "false") + ",\"can_done\":" + String(cs.done) +
+           ",\"can_n\":" + String(cs.total) + ",\"can_ids\":" + String(cs.running ? (unsigned)cs.seen.size() : (unsigned)cs.ids) +
+           ",\"can_full\":" + String(cs.full) + ",\"can_more\":" + String(cs.more ? "true" : "false") + ",";
+      j += "\"can_err\":\"" + cs.err + "\",";
+      if (!cs.running && cs.doneAt && millis() - cs.doneAt <= IDS_KEEP_MS) j += "\"can\":\"" + cs.results + "\",";
+    }
+  }
   j += "\"ff_rpm\":"    + jsonNum(f.rpm)             + ",";
   j += "\"ff_spd\":"    + jsonNum(f.speed)           + ",";
   j += "\"ff_tmp\":"    + jsonNum(f.temp)            + ",";

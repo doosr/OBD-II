@@ -13,7 +13,12 @@
 //  si possible une troisième fois relâchée : l'octet qui suit la pédale est le contacteur, celui
 //  qui bouge sans revenir est une autre mesure (compteur, température, tension…).
 //
-//  Lecture seule : services 1A, 21, 22. Rien de tout cela n'est envoyé à Warsha.
+//  Calculateur qui refuse ces lectures (Opel : 22 et 21 refusés, motif 11) : écoute du bus CAN.
+//  Le boîtier écoute les messages que les calculateurs s'envoient (commande SCAN_CAN), mêmes trois
+//  passes ; il signale les bits qui bougent pendant une passe (compteurs, sommes de contrôle), écartés
+//  ici. Réglage « CAN:0C9:04:01:01 » : le boîtier écoute ce message, rien n'est envoyé dans la voiture.
+//
+//  Lecture seule : services 1A, 21, 22, ou écoute. Rien de tout cela n'est envoyé à Warsha.
 // ═══════════════════════════════════════════════════════════════
 
 const moduleTables = require('./module_tables');
@@ -53,8 +58,18 @@ const SUGGESTED = {
   ]
 };
 
+// Écoute du bus : durée d'écoute de chaque groupe de 16 identifiants (128 groupes par passe)
+const CAN_WINDOWS = {
+  150: 'Normale (environ 1 min)',
+  300: 'Longue (environ 1 min 30) : messages lents',
+  600: 'Très longue (environ 2 min 30)'
+};
+const CAN_WINDOW_DEFAULT = 150;
+const CAN_MAX_BYTE = 7;       // un message CAN a 8 octets au plus
+
 const TX_11 = /^[0-7][0-9A-F]{2}$/;
 const TX_29 = /^18DA[0-9A-F]{2}F1$/;
+const CAN_ID = /^[0-7][0-9A-F]{2}$/;
 
 function hexOf(n, width) {
   return n.toString(16).toUpperCase().padStart(width, '0');
@@ -73,35 +88,51 @@ function fail(message) {
 
 // ─── Réglage d'une pédale ─────────────────────────────────────────────────────
 
-// Réglage saisi sur le site → { tx, rx, req, byte, mask, on } (lève une erreur lisible)
+function cleanBits(input, maxByte) {
+  const byte = intIn(input.byte, 0, maxByte);
+  const mask = intIn(input.mask, 1, 255);
+  const on = intIn(input.on, 0, 255);
+  if (byte === null) fail(`Octet invalide : 0 à ${maxByte} (0 = premier octet ${maxByte === CAN_MAX_BYTE ? 'du message' : 'après l’identifiant'})`);
+  if (mask === null) fail('Masque invalide : 1 à 255 (bit ou bits qui changent)');
+  if (on === null || (on & mask) !== on) fail('Valeur « appuyé » invalide : comprise dans le masque');
+  return { byte, mask, on };
+}
+
+// Réglage saisi sur le site → { tx, rx, req, byte, mask, on }, ou { bus: 'can', id, byte, mask, on }
+// pour un message écouté sur le bus (lève une erreur lisible)
 function cleanSignal(input = {}) {
+  if (input.bus === 'can') {
+    const id = String(input.id || '').toUpperCase().trim();
+    if (!CAN_ID.test(id)) fail('Identifiant du message invalide : 3 chiffres hexadécimaux, 000 à 7FF (CAN 11 bits)');
+    return { bus: 'can', id, ...cleanBits(input, CAN_MAX_BYTE) };
+  }
   const tx = String(input.tx || '').toUpperCase().trim();
   const rx = String(input.rx || '').toUpperCase().trim();
   const req = String(input.req || '').toUpperCase().replace(/\s+/g, '');
   if (!TX_11.test(tx) && !TX_29.test(tx)) fail('Adresse de requête invalide : 3 chiffres hexadécimaux (7E0) ou 18DAxxF1');
   if (rx && (!TX_11.test(rx) || !TX_11.test(tx))) fail('Adresse de réponse invalide : 3 chiffres hexadécimaux (7E8), CAN 11 bits seulement');
   if (!/^(1A|21|22)(?:[0-9A-F]{2}){1,7}$/.test(req)) fail('Requête invalide : service 1A, 21 ou 22 suivi de l’identifiant (ex. 221940)');
-  const byte = intIn(input.byte, 0, MAX_BYTE);
-  const mask = intIn(input.mask, 1, 255);
-  const on = intIn(input.on, 0, 255);
-  if (byte === null) fail(`Octet invalide : 0 à ${MAX_BYTE} (0 = premier octet après l’identifiant)`);
-  if (mask === null) fail('Masque invalide : 1 à 255 (bit ou bits qui changent)');
-  if (on === null || (on & mask) !== on) fail('Valeur « appuyé » invalide : comprise dans le masque');
-  return { tx, rx: rx && rx !== hexOf(parseInt(tx, 16) + 8, 3) ? rx : '', req, byte, mask, on };
+  return { tx, rx: rx && rx !== hexOf(parseInt(tx, 16) + 8, 3) ? rx : '', req, ...cleanBits(input, MAX_BYTE) };
 }
 
 // Lecture envoyée au boîtier : « 7E0:221940:00:01:01 » (adresse, requête, puis octet, masque et
-// valeur « appuyé », que le boîtier garde en mémoire permanente sans les utiliser), '' = aucune
+// valeur « appuyé », que le boîtier garde sans les utiliser), « CAN:0C9:04:01:01 » pour un message
+// écouté sur le bus, '' = aucune
 function boxSig(sig) {
   if (!sig) return '';
-  return `${sig.tx}${sig.rx ? `/${sig.rx}` : ''}:${sig.req}:${hexOf(sig.byte, 2)}:${hexOf(sig.mask, 2)}:${hexOf(sig.on, 2)}`;
+  const bits = `${hexOf(sig.byte, 2)}:${hexOf(sig.mask, 2)}:${hexOf(sig.on, 2)}`;
+  if (sig.bus === 'can') return `CAN:${sig.id}:${bits}`;
+  return `${sig.tx}${sig.rx ? `/${sig.rx}` : ''}:${sig.req}:${bits}`;
 }
 
-// Réglage annoncé par le boîtier → { tx, rx, req, byte, mask, on }, null si absent ou illisible
+// Réglage annoncé par le boîtier → réglage du site, null si absent ou illisible
 function fromBoxSig(text) {
-  const m = /^([0-9A-F]{3}|18DA[0-9A-F]{2}F1)(?:\/([0-9A-F]{3}))?:([0-9A-F]{4,16}):([0-9A-F]{2}):([0-9A-F]{2}):([0-9A-F]{2})$/.exec(String(text || '').toUpperCase());
-  if (!m) return null;
+  const t = String(text || '').toUpperCase();
   try {
+    const c = /^CAN:([0-7][0-9A-F]{2}):([0-9A-F]{2}):([0-9A-F]{2}):([0-9A-F]{2})$/.exec(t);
+    if (c) return cleanSignal({ bus: 'can', id: c[1], byte: parseInt(c[2], 16), mask: parseInt(c[3], 16), on: parseInt(c[4], 16) });
+    const m = /^([0-9A-F]{3}|18DA[0-9A-F]{2}F1)(?:\/([0-9A-F]{3}))?:([0-9A-F]{4,16}):([0-9A-F]{2}):([0-9A-F]{2}):([0-9A-F]{2})$/.exec(t);
+    if (!m) return null;
     return cleanSignal({ tx: m[1], rx: m[2] || '', req: m[3], byte: parseInt(m[4], 16), mask: parseInt(m[5], 16), on: parseInt(m[6], 16) });
   } catch (e) {
     return null;
@@ -346,6 +377,118 @@ function scansView(store, vehicle) {
   }));
 }
 
+// ─── Écoute du bus CAN ────────────────────────────────────────────────────────
+
+// Demande du site → payload de SCAN_CAN : { tag, w } (durée d'écoute par groupe, en ms)
+function cleanCanScan(input = {}) {
+  const tag = PASSES[input.tag] ? input.tag : null;
+  if (!tag) fail('Passe invalide : off (relâchée), on (enfoncée) ou off2 (vérification)');
+  const w = input.w == null || input.w === '' ? CAN_WINDOW_DEFAULT : intIn(input.w, 0, 100000);
+  if (!CAN_WINDOWS[w]) fail(`Durée d’écoute invalide : ${Object.keys(CAN_WINDOWS).join(', ')} ms`);
+  return { tag, payload: { tag, w } };
+}
+
+function allCanScans(store) {
+  if (!store.pedalCanScans || typeof store.pedalCanScans !== 'object' || Array.isArray(store.pedalCanScans)) store.pedalCanScans = {};
+  return store.pedalCanScans;
+}
+
+// « 0C9:0011223344556677:000000000000000F,1F5:08 » → { '0C9': { d: '0011…', m: '0000…0F' }, '1F5': { d: '08' } }
+// (m = bits qui ont bougé pendant la passe, absent s'il n'y en a pas)
+function parseCanResults(text) {
+  const out = {};
+  for (const part of String(text || '').split(',')) {
+    const r = /^([0-7][0-9A-F]{2}):((?:[0-9A-F]{2}){0,8})(?::((?:[0-9A-F]{2}){1,8}))?$/i.exec(part.trim());
+    if (!r) continue;
+    const d = r[2].toUpperCase();
+    const m = (r[3] || '').toUpperCase();
+    out[r[1].toUpperCase()] = m && m.length === d.length && /[1-9A-F]/.test(m) ? { d, m } : { d };
+  }
+  return out;
+}
+
+// Passe d'écoute terminée reçue du boîtier. Renvoie la passe enregistrée, ou null (déjà enregistrée,
+// étiquette inconnue, résultat expiré sur le boîtier).
+function recordCanScan(store, vehicle, frame) {
+  const tag = frame.can_tag;
+  if (!PASSES[tag]) return null;
+  if (frame.can == null && !frame.can_err) return null;   // résultat effacé du boîtier (plus de 60 s)
+  const all = allCanScans(store);
+  const vkey = moduleTables.vehicleKey(vehicle);
+  const results = frame.can_err ? {} : parseCanResults(frame.can);
+  const prev = all[vkey]?.[tag];
+  if (prev && prev.seq === frame.can_seq && JSON.stringify(prev.results) === JSON.stringify(results) && prev.err === (frame.can_err || '')) return null;
+  const pass = {
+    seq: frame.can_seq,
+    at: frame.isoTime || new Date().toISOString(),
+    results,
+    err: frame.can_err || '',
+    ids: Object.keys(results).length,
+    full: frame.can_full ?? 0,
+    listens: frame.can_done ?? 0,
+    more: Boolean(frame.can_more),
+    w: frame.can_w ?? null,
+    engine: frame.engine_running === true
+  };
+  // Nouvelle passe « relâchée » : les autres passes ne lui correspondent plus
+  const entry = tag === 'off' ? { off: pass } : { ...(all[vkey] || {}), [tag]: pass };
+  entry.updatedAt = pass.at;
+  all[vkey] = entry;
+  return pass;
+}
+
+function clearCanScans(store, vehicle) {
+  delete allCanScans(store)[moduleTables.vehicleKey(vehicle)];
+}
+
+// Bits qui changent entre la passe relâchée et la passe enfoncée, sans ceux qui ont bougé pendant
+// une passe (compteurs, sommes de contrôle). Avec la vérification (off2) : confirmed = l'octet entier
+// (hors bits qui bougent) revient à sa valeur relâchée, noise sinon. Pas bit par bit : un compteur
+// lent (8B → 8C → 8D) a son dernier bit qui « revient », ce n'est pas un contacteur.
+function compareCan(entry) {
+  const off = entry?.off?.results;
+  const on = entry?.on?.results;
+  if (!off || !on || entry.off.err || entry.on.err) return [];
+  const off2 = entry.off2 && !entry.off2.err ? entry.off2.results : null;
+  const rows = [];
+  for (const id of new Set([...Object.keys(off), ...Object.keys(on)])) {
+    if (!(id in off) || !(id in on)) {
+      rows.push({ id, kind: id in on ? 'only_on' : 'only_off', off: off[id]?.d ?? null, on: on[id]?.d ?? null, bytes: [] });
+      continue;
+    }
+    const a = bytesOf(off[id].d);
+    const b = bytesOf(on[id].d);
+    const c = off2?.[id] ? bytesOf(off2[id].d) : null;
+    const ma = bytesOf(off[id].m || '');
+    const mb = bytesOf(on[id].m || '');
+    const mc = off2?.[id] ? bytesOf(off2[id].m || '') : [];
+    const bytes = [];
+    for (let i = 0; i < Math.min(a.length, b.length); i++) {
+      const moving = (ma[i] || 0) | (mb[i] || 0) | (mc[i] || 0);
+      const diff = (a[i] ^ b[i]) & ~moving & 0xFF;
+      if (!diff) continue;
+      const check = c && c[i] !== undefined ? (((c[i] ^ a[i]) & ~moving & 0xFF) === 0 ? 'confirmed' : 'noise') : null;
+      bytes.push({ i, off: a[i], on: b[i], off2: c && c[i] !== undefined ? c[i] : null, bits: bitCount(diff), mask: diff, value: b[i] & diff, moving, check });
+    }
+    if (bytes.length) rows.push({ id, kind: 'changed', off: off[id].d, on: on[id].d, off2: off2?.[id]?.d ?? null, bytes });
+  }
+  const rank = (x) => (x.check === 'noise' ? 50 : 0) + (x.check === 'confirmed' ? -20 : 0) + (x.bits === 1 ? 0 : 5);
+  const score = (r) => (r.kind !== 'changed' ? 100 : Math.min(...r.bytes.map(rank)) + r.bytes.length);
+  return rows.sort((x, y) => score(x) - score(y) || x.id.localeCompare(y.id));
+}
+
+function canView(store, vehicle) {
+  const entry = allCanScans(store)[moduleTables.vehicleKey(vehicle)] || null;
+  const passView = (p) => (p ? { at: p.at, ids: p.ids, full: p.full, listens: p.listens, more: p.more, err: p.err, w: p.w, engine: p.engine } : null);
+  return {
+    windows: CAN_WINDOWS,
+    defaultWindow: CAN_WINDOW_DEFAULT,
+    updatedAt: entry?.updatedAt || null,
+    passes: { off: passView(entry?.off), on: passView(entry?.on), off2: passView(entry?.off2) },
+    diff: entry ? compareCan(entry).slice(0, 80) : []
+  };
+}
+
 function suggestions(vehicle, store) {
   const table = moduleTables.tableFor(vehicle, store);
   return {
@@ -376,5 +519,12 @@ module.exports = {
   clearScans,
   compare,
   scansView,
-  suggestions
+  suggestions,
+  CAN_WINDOWS,
+  cleanCanScan,
+  parseCanResults,
+  recordCanScan,
+  clearCanScans,
+  compareCan,
+  canView
 };

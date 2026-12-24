@@ -157,6 +157,22 @@ static const char* const OBD_PROTO_NAMES[OBD_PROTO_COUNT] = {
 #define IDS_SLICE_RUN   4
 #define IDS_MAX_CHARS   3000
 #define IDS_KEEP_MS     60000UL
+// Écoute du bus CAN (SCAN_CAN, recherche des contacteurs de pédales quand le calculateur refuse les
+// lectures 1A / 21 / 22) : identifiants 11 bits écoutés par groupes de 16 (ATCRA 12X) pendant la durée
+// demandée par le site (CAN_WINDOW_MS par défaut, de CAN_WINDOW_MIN à CAN_WINDOW_MAX) ; un groupe qui
+// déborde (BUFFER FULL : la liaison série ne suit pas) est réécouté identifiant par identifiant.
+// Temps d'écoute par tour moteur arrêté (moteur tournant : une écoute par cycle rapide), identifiants
+// gardés au plus, taille maximale des résultats (gardés IDS_KEEP_MS comme ceux de SCAN_IDS).
+#define CAN_WINDOW_MS   150
+#define CAN_WINDOW_MIN  50
+#define CAN_WINDOW_MAX  1000
+#define CAN_SLICE_MS    1500UL
+#define CAN_MAX_IDS     160
+#define CAN_MAX_CHARS   6000
+// Contacteur lu sur le bus (réglage « CAN:0C9:… ») : attente du message au plus CAN_READ_MS ;
+// message pas entendu : nouvel essai toutes les CAN_RETRY_MS
+#define CAN_READ_MS     250
+#define CAN_RETRY_MS    5000UL
 // 1 = une ligne par cycle sur le port série (durée de lecture, écart entre envois)
 #define LOG_CYCLES      1
 // 1 = toutes les valeurs lues dans la voiture sur le port série : chaque seconde moteur

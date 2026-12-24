@@ -596,6 +596,7 @@ code, .mono {
 .drive-specs-title { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text3); margin-bottom: 2px; }
 .drive-dim { color: var(--text3); font-size: 0.74rem; }
 .link-btn { background: none; border: none; color: var(--cyan); cursor: pointer; font-size: 0.74rem; text-decoration: underline; margin-left: 8px; padding: 0; }
+.link-btn:disabled { color: var(--text2); opacity: 0.45; cursor: not-allowed; text-decoration: none; }
 @media (max-width: 900px) { .drive-grid { grid-template-columns: 1fr 1fr; } }
 
 /* Moteur & boîte (PerformanceSection) : rapport à mettre, diagramme des vitesses, courbes moteur */
@@ -627,7 +628,7 @@ code, .mono {
 .pedal-tile.on { border-color: var(--orange); background: rgba(255, 145, 0, 0.10); }
 .pedal-tile.on .perf-live-value { color: var(--orange); }
 .pedal-form { display: grid; grid-template-columns: minmax(200px, 1.4fr) minmax(150px, 1fr) minmax(200px, 1.3fr) minmax(90px, 0.6fr) minmax(80px, 0.5fr); gap: 10px; align-items: end; }
-.pedal-form-manual { grid-template-columns: minmax(110px, 0.8fr) minmax(150px, 1fr) minmax(140px, 1fr) repeat(3, minmax(70px, 0.5fr)) auto; margin-top: 8px; }
+.pedal-form-manual { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); margin-top: 8px; }
 .pedal-chip { cursor: pointer; color: var(--text); }
 .pedal-steps { display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 10px; margin-top: 12px; }
 .pedal-step { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius2); padding: 10px; display: flex; flex-direction: column; gap: 6px; }

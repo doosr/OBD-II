@@ -1,23 +1,36 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Footprints, Search, Save, Trash2 } from 'lucide-react';
+import { Ear, Footprints, Search, Save, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
 
 // Contacteurs de frein et d'embrayage. Aucun PID OBD standard ne les donne : lecture constructeur
 // réglée ici, par voiture, comme celle du levier de boîte (adresse du calculateur, requête,
-// octet, masque). Adresse inconnue (Opel…) : recherche par comparaison, le boîtier lit une plage
-// d'identifiants pédale relâchée puis pédale enfoncée, et l'octet qui suit la pédale est le
-// contacteur. Lecture seule (services 1A, 21, 22). Données : /api/obd/pedals (pedals.js).
+// octet, masque). Adresse inconnue : recherche par comparaison, pédale relâchée puis enfoncée,
+// et le bit qui suit la pédale est le contacteur. Deux façons de chercher : lire une plage
+// d'identifiants (services 1A, 21, 22), ou écouter le bus CAN quand le calculateur refuse ces
+// lectures (Opel). Rien n'est écrit dans la voiture. Données : /api/obd/pedals (pedals.js).
 const PEDAL_LABEL = { brake: 'Frein', clutch: 'Embrayage' };
 const STATE_TEXT = {
   none: 'Pas réglé : cherchez l’adresse ci-dessous',
   firmware: 'Boîtier sans cette lecture : firmware à mettre à jour',
-  pending: 'Réglage envoyé, en attente du boîtier',
+  pending: 'Réglage envoyé, en attente du boîtier (firmware à mettre à jour si ça dure)',
   waiting: 'Pas encore lu (contact mis ?)',
   refused: 'Le calculateur refuse cette lecture',
   no_answer: 'Pas de réponse du calculateur',
   impossible: 'Lecture impossible (bus K-Line, adaptateur sans filtre ou autre bus CAN)',
   short: 'Réponse trop courte pour l’octet réglé'
 };
+// Réglage sur un message du bus (« CAN:0C9:… ») : mêmes états, autres mots
+const BUS_STATE_TEXT = {
+  ...STATE_TEXT,
+  no_answer: 'Message pas entendu sur le bus (contact mis ?)',
+  impossible: 'Écoute impossible (adaptateur sans moniteur CAN ou bus autre que CAN 11 bits)',
+  short: 'Message trop court pour l’octet réglé'
+};
+const CAN_STEPS = [
+  { tag: 'off', label: '1. Pédale relâchée', hint: 'Pied à plat, pédale au repos.' },
+  { tag: 'on', label: '2. Pédale enfoncée', hint: 'Gardez la pédale enfoncée pendant toute l’écoute (environ 1 min).' },
+  { tag: 'off2', label: '3. Vérification : relâchée', hint: 'Obligatoire ici : écarte les compteurs et les mesures qui changent toutes seules.' }
+];
 const PASS_STEPS = [
   { tag: 'off', label: '1. Pédale relâchée', hint: 'Pied à plat, pédale au repos.' },
   { tag: 'on', label: '2. Pédale enfoncée', hint: 'Gardez la pédale enfoncée jusqu’à la fin de la lecture.' },
@@ -56,17 +69,27 @@ export default function PedalCard({ liveData, notify }) {
   const [view, setView] = useState(null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ module: '', tx: '7E0', rx: '7E8', svc: '22', from: '1100', n: '256' });
-  const [manual, setManual] = useState({ pedal: 'brake', tx: '7E0', rx: '', req: '', byte: '0', mask: '01', on: '01' });
+  const [manual, setManual] = useState({ pedal: 'brake', kind: 'req', tx: '7E0', rx: '', req: '', id: '', byte: '0', mask: '01', on: '01' });
+  const [mode, setMode] = useState(null);   // 'can' écouter le bus | 'ids' lire des identifiants
+  const [canWindow, setCanWindow] = useState(150);
   const carKey = [liveData?.make, liveData?.model, liveData?.vin].join('|');
   const running = liveData?.ids_run === true;
+  const canRunning = liveData?.can_run === true;
 
   const load = () => apiFetch('/api/obd/pedals').then((j) => setView(j)).catch(() => {});
-  // Relu quand la voiture change, quand une passe avance ou se termine, et toutes les 15 s
+  // Demande pas encore terminée sur le boîtier (remise, démarrage, firmware qui ne répond pas)
+  const pendingReq = (r) => Boolean(r && !r.doneAt && !r.expired && Date.now() - Date.parse(r.requestedAt) < 300000);
+  const waiting = pendingReq(view?.scan?.request) || pendingReq(view?.canScan?.request);
+  // Relu quand la voiture change, quand une passe avance ou se termine, toutes les 3 s pendant une
+  // recherche et toutes les 15 s sinon
   useEffect(() => {
     load();
-    const t = setInterval(load, running ? 3000 : 15000);
+    const t = setInterval(load, running || canRunning || waiting ? 3000 : 15000);
     return () => clearInterval(t);
-  }, [carKey, liveData?.ids_seq, running]);
+  }, [carKey, liveData?.ids_seq, liveData?.can_seq, running, canRunning, waiting]);
+
+  // Opel (GM) : le calculateur moteur refuse les lectures 22 et 21, l'écoute du bus est proposée d'abord
+  const shownMode = mode || (view?.suggestions?.brand === 'gm' ? 'can' : 'ids');
 
   // Calculateur proposé : le moteur de la voiture (liste de sa marque)
   const modules = view?.suggestions?.modules || [];
@@ -109,10 +132,39 @@ export default function PedalCard({ liveData, notify }) {
     pedal,
     signal: { tx: form.tx, rx: form.rx, req: `${form.svc}${id}`, byte: b.i, mask: b.mask, on: b.value }
   }, `${PEDAL_LABEL[pedal]} : lecture enregistrée pour cette voiture, envoyée au boîtier ✓`);
-  const saveManual = () => post('/api/obd/pedals', {
-    pedal: manual.pedal,
-    signal: { tx: manual.tx, rx: manual.rx, req: manual.req, byte: Number(manual.byte), mask: parseInt(manual.mask || '0', 16), on: parseInt(manual.on || '0', 16) }
-  }, `${PEDAL_LABEL[manual.pedal]} : lecture enregistrée ✓`);
+  const saveManual = () => {
+    const bits = { byte: Number(manual.byte), mask: parseInt(manual.mask || '0', 16), on: parseInt(manual.on || '0', 16) };
+    post('/api/obd/pedals', {
+      pedal: manual.pedal,
+      signal: manual.kind === 'can' ? { bus: 'can', id: manual.id, ...bits } : { tx: manual.tx, rx: manual.rx, req: manual.req, ...bits }
+    }, `${PEDAL_LABEL[manual.pedal]} : lecture enregistrée ✓`);
+  };
+
+  // ─── Écoute du bus CAN ───
+  const can = view?.can || null;
+  const canReq = view?.canScan?.request || null;
+  const canBox = view?.canScan?.box || null;
+  const startCanPass = (tag) => post('/api/obd/pedals/can', { tag, w: canWindow },
+    'Écoute demandée au boîtier : elle démarre à son prochain envoi');
+  const useCanPedal = (pedal, id, b) => post('/api/obd/pedals', {
+    pedal,
+    signal: { bus: 'can', id, byte: b.i, mask: b.mask, on: b.value }
+  }, `${PEDAL_LABEL[pedal]} : message ${id} enregistré, envoyé au boîtier ✓ Appuyez sur la pédale pour contrôler.`);
+  let canProgress = null;
+  if (canBox?.running) {
+    canProgress = `Écoute en cours (${PASS_LABEL(canBox.tag)}) : ${canBox.done ?? 0}/${canBox.n ?? '?'} écoutes, ${canBox.ids ?? 0} message(s) différent(s) entendus`;
+  } else if (canReq && !canReq.doneAt) {
+    if (canReq.expired) canProgress = 'Le boîtier n’a pas pris la demande (hors ligne ?) : relancez l’écoute';
+    else if (canReq.deliveredAt && Date.now() - Date.parse(canReq.deliveredAt) > 20000) {
+      canProgress = 'Le boîtier a reçu la demande mais ne répond pas : son firmware n’a pas encore l’écoute du bus (à flasher)';
+    } else canProgress = canReq.deliveredAt ? 'Demande remise au boîtier, démarrage…' : 'En attente du boîtier (prochain envoi, quelques secondes)';
+  } else if (canReq?.doneAt && canReq.error) {
+    canProgress = `Écoute arrêtée : ${canReq.error}`;
+  }
+  const canOffDone = Boolean(can?.passes?.off && !can.passes.off.err);
+  const canOnDone = Boolean(can?.passes?.on && !can.passes.on.err);
+  const canChecked = Boolean(can?.passes?.off2 && !can.passes.off2.err);
+  const canBusy = busy || canRunning || running || Boolean(canReq && !canReq.doneAt && !canReq.expired);
   const removePedal = (pedal) => post('/api/obd/pedals', { pedal, signal: null }, `${PEDAL_LABEL[pedal]} : plus de lecture`);
   const pickRange = (r) => setForm((f) => ({ ...f, module: modules.find((m) => m.addr === r.tx)?.id || '', tx: r.tx, rx: r.rx || '', svc: r.svc, from: r.from, n: String(r.n) }));
 
@@ -129,7 +181,7 @@ export default function PedalCard({ liveData, notify }) {
 
   const offDone = Boolean(range?.passes?.off && !range.passes.off.err);
   const onDone = Boolean(range?.passes?.on && !range.passes.on.err);
-  const passBusy = busy || running || Boolean(req && !req.doneAt && !req.expired);
+  const passBusy = busy || running || canRunning || Boolean(req && !req.doneAt && !req.expired);
 
   return (
     <div className="card">
@@ -154,7 +206,7 @@ export default function PedalCard({ liveData, notify }) {
               <div className="perf-live-sub">
                 {read
                   ? <span className="mono">{s.sig} · octet {s.byte} = {hx(s.value)} ({bin(s.value)}) · masque {hx(s.mask)}</span>
-                  : STATE_TEXT[s.state] || s.state}
+                  : (String(s.sig || '').startsWith('CAN:') ? BUS_STATE_TEXT : STATE_TEXT)[s.state] || s.state}
               </div>
               {view?.signals?.[p] ? <button className="link-btn" style={{ marginLeft: 0 }} disabled={busy} onClick={() => removePedal(p)}>Supprimer ce réglage</button> : null}
             </div>
@@ -162,6 +214,108 @@ export default function PedalCard({ liveData, notify }) {
         })}
       </div>
 
+      {/* ─── Comment chercher ─── */}
+      <div className="drive-rows" style={{ marginTop: 6 }}>
+        <span className="drive-dim">Trouver le contacteur :</span>
+        <button className={`drive-row pedal-chip${shownMode === 'can' ? ' cur' : ''}`} onClick={() => setMode('can')}>
+          <Ear size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />Écouter le bus CAN
+        </button>
+        <button className={`drive-row pedal-chip${shownMode === 'ids' ? ' cur' : ''}`} onClick={() => setMode('ids')}>
+          <Search size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />Lire des identifiants (1A, 21, 22)
+        </button>
+      </div>
+
+      {shownMode === 'can' ? (
+        <>
+          <div className="drive-specs-title" style={{ marginTop: 6 }}><Ear size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />Écouter le bus CAN : comparer trois écoutes</div>
+          <div className="drive-dim" style={{ marginBottom: 8 }}>
+            Les calculateurs s’envoient en permanence des messages (moteur, ABS / ESP, tableau de bord) ; l’état des pédales en fait
+            normalement partie. Le boîtier les écoute sur la prise OBD sans rien envoyer, pédale relâchée, enfoncée, puis relâchée :
+            le bit qui suit la pédale est le contacteur. Les bits qui bougent tout seuls (compteurs, sommes de contrôle) sont écartés.
+            Contact mis, moteur arrêté, une pédale à la fois. Pour les calculateurs qui refusent les lectures 22 et 21 (Opel).
+          </div>
+          <div className="pedal-form" style={{ gridTemplateColumns: 'minmax(220px, 360px)' }}>
+            <div>
+              <label className="field-label">Durée d’écoute</label>
+              <select className="field-control" value={canWindow} onChange={(e) => setCanWindow(Number(e.target.value))}>
+                {Object.entries(can?.windows || { 150: 'Normale (environ 1 min)' }).map(([w, label]) => <option key={w} value={w}>{label}</option>)}
+              </select>
+            </div>
+          </div>
+          <div className="pedal-steps">
+            {CAN_STEPS.map((s) => {
+              const pass = can?.passes?.[s.tag];
+              const disabled = canBusy || (s.tag === 'on' && !canOffDone) || (s.tag === 'off2' && !canOnDone);
+              return (
+                <div key={s.tag} className={`pedal-step${pass && !pass.err ? ' done' : ''}`}>
+                  <button className="action-btn" disabled={disabled} onClick={() => startCanPass(s.tag)}>{s.label}</button>
+                  <div className="drive-dim">{s.hint}</div>
+                  {pass ? (
+                    <div className="perf-live-sub">
+                      {pass.err
+                        ? <span className="tire-error">{pass.err}</span>
+                        : <>{time(pass.at)} · {pass.ids} message(s) différent(s) entendus{pass.full ? ` · ${pass.full} écoute(s) débordée(s), réécoutées une par une` : ''}{pass.engine ? ' · moteur tournant' : ''}{pass.more ? ' · tronqué' : ''}</>}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+          {canProgress ? <div className="perf-live-sub" style={{ margin: '6px 0' }}>{canProgress}</div> : null}
+
+          {canOffDone && canOnDone ? (
+            can.diff.length ? (
+              <>
+                <table className="perf-table">
+                  <thead>
+                    <tr>
+                      <th>Message</th><th>Octet</th><th>Relâchée</th><th>Enfoncée</th><th>Vérif.</th><th>Bits</th><th>Utiliser pour</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {can.diff.flatMap((r) => (r.kind !== 'changed'
+                      ? [<tr key={r.id}><td className="mono">{r.id}</td><td colSpan={6} className="drive-dim">{r.kind === 'only_on' ? 'entendu seulement pédale enfoncée' : 'entendu seulement pédale relâchée'} (message lent ou envoyé à l’occasion : écoute plus longue)</td></tr>]
+                      : r.bytes.map((b, k) => {
+                        const ok = b.check === 'confirmed';
+                        return (
+                          <tr key={`${r.id}-${b.i}`} className={ok && b.bits === 1 ? 'opt' : ''}>
+                            <td className="mono">{k === 0 ? r.id : ''}</td>
+                            <td className="mono">{b.i}</td>
+                            <td className="mono">{hx(b.off)} <span className="drive-dim">{bin(b.off)}</span></td>
+                            <td className="mono">{hx(b.on)} <span className="drive-dim">{bin(b.on)}</span></td>
+                            <td>{b.check === 'confirmed' ? '✓ revenu' : b.check === 'noise' ? '✗ bouge seul' : 'passe 3 à faire'}</td>
+                            <td className="mono">{b.bits === 1 ? `bit ${Math.log2(b.mask)}` : `${b.bits} bits`}</td>
+                            <td>
+                              <button className="link-btn" style={{ marginLeft: 0 }} disabled={busy || !ok} title={ok ? '' : 'Seulement après la vérification (passe 3), si l’octet est revenu'} onClick={() => useCanPedal('brake', r.id, b)}>Frein</button>
+                              <button className="link-btn" disabled={busy || !ok} title={ok ? '' : 'Seulement après la vérification (passe 3), si l’octet est revenu'} onClick={() => useCanPedal('clutch', r.id, b)}>Embrayage</button>
+                            </td>
+                          </tr>
+                        );
+                      })))}
+                  </tbody>
+                </table>
+                <div className="drive-dim" style={{ marginTop: 6 }}>
+                  {canChecked
+                    ? 'En vert : un seul bit change et il est revenu à la vérification, le plus probable pour un contacteur. « Utiliser » n’est possible que sur une ligne revenue. Ensuite, appuyez sur la pédale : l’état en haut doit suivre aussitôt (dans les 2 s) et rester « Appuyé » tant que vous la tenez.'
+                    : 'Faites la vérification (passe 3, pédale relâchée) : sans elle, un compteur qui avance ressemble à un contacteur.'}
+                </div>
+              </>
+            ) : (
+              <div className="tire-error">
+                Aucun bit ne suit la pédale dans ces écoutes. Recommencez en gardant la pédale bien enfoncée pendant toute la passe 2,
+                ou choisissez une écoute plus longue (messages lents).
+              </div>
+            )
+          ) : null}
+          {can?.passes?.off ? (
+            <button className="link-btn" style={{ marginLeft: 0, marginTop: 6 }} disabled={busy} onClick={() => post('/api/obd/pedals/can', {}, null, 'DELETE')}>
+              <Trash2 size={11} style={{ verticalAlign: '-1px', marginRight: 3 }} />Effacer ces écoutes
+            </button>
+          ) : null}
+        </>
+      ) : null}
+
+      {shownMode === 'ids' ? (<>
       {/* ─── Recherche par comparaison ─── */}
       <div className="drive-specs-title" style={{ marginTop: 6 }}><Search size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />Trouver l’adresse : comparer deux lectures</div>
       <div className="drive-dim" style={{ marginBottom: 8 }}>
@@ -291,6 +445,7 @@ export default function PedalCard({ liveData, notify }) {
           ))}
         </div>
       ) : null}
+      </>) : null}
 
       {/* ─── Réglage manuel ─── */}
       <details className="drive-specs">
@@ -304,16 +459,32 @@ export default function PedalCard({ liveData, notify }) {
             </select>
           </div>
           <div>
-            <label className="field-label">Requête / réponse</label>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <input className="field-control mono" value={manual.tx} maxLength={8} onChange={(e) => setManual({ ...manual, tx: cleanHex(e.target.value, 8) })} placeholder="7E0" />
-              <input className="field-control mono" value={manual.rx} maxLength={3} onChange={(e) => setManual({ ...manual, rx: cleanHex(e.target.value, 3) })} placeholder="auto" />
+            <label className="field-label">Type</label>
+            <select className="field-control" value={manual.kind} onChange={(e) => setManual({ ...manual, kind: e.target.value })}>
+              <option value="req">Requête au calculateur</option>
+              <option value="can">Message du bus CAN</option>
+            </select>
+          </div>
+          {manual.kind === 'can' ? (
+            <div>
+              <label className="field-label">Message (identifiant)</label>
+              <input className="field-control mono" value={manual.id} maxLength={3} onChange={(e) => setManual({ ...manual, id: cleanHex(e.target.value, 3) })} placeholder="0C9" />
             </div>
-          </div>
-          <div>
-            <label className="field-label">Requête (1A, 21, 22…)</label>
-            <input className="field-control mono" value={manual.req} maxLength={16} onChange={(e) => setManual({ ...manual, req: cleanHex(e.target.value, 16) })} placeholder="221940" />
-          </div>
+          ) : (
+            <>
+              <div>
+                <label className="field-label">Requête / réponse</label>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input className="field-control mono" value={manual.tx} maxLength={8} onChange={(e) => setManual({ ...manual, tx: cleanHex(e.target.value, 8) })} placeholder="7E0" />
+                  <input className="field-control mono" value={manual.rx} maxLength={3} onChange={(e) => setManual({ ...manual, rx: cleanHex(e.target.value, 3) })} placeholder="auto" />
+                </div>
+              </div>
+              <div>
+                <label className="field-label">Requête (1A, 21, 22…)</label>
+                <input className="field-control mono" value={manual.req} maxLength={16} onChange={(e) => setManual({ ...manual, req: cleanHex(e.target.value, 16) })} placeholder="221940" />
+              </div>
+            </>
+          )}
           <div>
             <label className="field-label">Octet</label>
             <input className="field-control mono" inputMode="numeric" value={manual.byte} maxLength={2} onChange={(e) => setManual({ ...manual, byte: e.target.value.replace(/\D/g, '') })} />
@@ -329,7 +500,9 @@ export default function PedalCard({ liveData, notify }) {
           <button className="action-btn" style={{ alignSelf: 'end' }} disabled={busy} onClick={saveManual}><Save size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />Enregistrer</button>
         </div>
         <div className="drive-dim" style={{ marginTop: 6 }}>
-          Octet 0 = premier octet après l’identifiant dans la réponse. Appuyé quand (octet ET masque) = valeur.
+          {manual.kind === 'can'
+            ? 'Octet 0 = premier octet du message (0 à 7). Appuyé quand (octet ET masque) = valeur. Le boîtier écoute ce message, rien n’est envoyé.'
+            : 'Octet 0 = premier octet après l’identifiant dans la réponse. Appuyé quand (octet ET masque) = valeur.'}
         </div>
       </details>
     </div>

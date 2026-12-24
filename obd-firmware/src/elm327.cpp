@@ -59,6 +59,122 @@ void ELM327::setHeaders(bool on) {
   _headersOn = on;
 }
 
+// ─── Écoute du bus CAN (moniteur) ────────────────────────────
+bool ELM327::monitorBegin(bool compact) {
+  if (!_stream || _status.bus != obd::Bus::CAN11) return false;
+  setHeaders(true);
+  _monitorCompact = false;
+  // Sans espaces : un tiers de caractères en moins sur la liaison série (9600 bauds)
+  if (compact) {
+    if (send("ATS0", 300).indexOf('?') >= 0) {
+      setHeaders(false);
+      return false;
+    }
+    _monitorCompact = true;
+  }
+  // Sans mise en forme ISO-TP : les 8 octets de chaque message tels qu'ils passent
+  if (send("ATCAF0", 300).indexOf('?') >= 0) {
+    if (_monitorCompact) send("ATS1", 300);
+    _monitorCompact = false;
+    setHeaders(false);
+    return false;
+  }
+  return true;
+}
+
+void ELM327::monitorEnd() {
+  send("ATCRA", 300);    // filtre de réception remis à zéro
+  send("ATAR", 300);     // réception automatique (réponses OBD)
+  send("ATCAF1", 300);
+  if (_monitorCompact) send("ATS1", 300);
+  _monitorCompact = false;
+  setHeaders(false);
+}
+
+static int hexDigit(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  return -1;
+}
+
+// Ligne du moniteur sans espaces : en-tête sur 3 chiffres, longueur facultative (ATD1, 1 chiffre),
+// puis les octets (« 0C90011223344556677 »). false pour tout le reste (BUFFER FULL, <RX ERROR…).
+static bool parseMonitorLine(const char* s, int n, uint16_t& id, uint8_t* data, uint8_t& len) {
+  if (n < 3) return false;
+  for (int i = 0; i < n; i++) {
+    if (hexDigit(s[i]) < 0) return false;
+  }
+  id = (uint16_t)((hexDigit(s[0]) << 8) | (hexDigit(s[1]) << 4) | hexDigit(s[2]));
+  if (id > 0x7FF) return false;
+  int p = 3, rest = n - 3;
+  if (rest % 2) {                      // longueur affichée : doit correspondre au nombre d'octets
+    const int dlc = hexDigit(s[3]);
+    if (dlc > 8 || (rest - 1) / 2 != dlc) return false;
+    p = 4;
+    rest--;
+  }
+  if (rest / 2 > 8) return false;
+  len = (uint8_t)(rest / 2);
+  for (int k = 0; k < len; k++) data[k] = (uint8_t)((hexDigit(s[p + 2 * k]) << 4) | hexDigit(s[p + 2 * k + 1]));
+  return true;
+}
+
+int ELM327::monitor(const char* cra, uint16_t windowMs, uint16_t maxFrames, CanFrameFn onFrame, void* ctx, bool& full) {
+  full = false;
+  if (!_stream) return -1;
+  char cmd[16];
+  snprintf(cmd, sizeof(cmd), "ATCRA %s", cra);
+  if (send(cmd, 300).indexOf('?') >= 0) return -1;
+  _flush();
+  _stream->print("ATMA\r");   // sans saut de ligne : un caractère de plus arrêterait l'écoute aussitôt
+  char line[40];
+  int ln = 0;
+  bool tooLong = false, prompt = false, stopped = false, refused = false;
+  int frames = 0;
+  const unsigned long t0 = millis();
+  unsigned long stopAt = 0;
+  while (true) {
+    while (_stream->available()) {
+      const char c = _stream->read();
+      if (c == '>') { prompt = true; break; }
+      if (c == '\r' || c == '\n') {
+        if (ln > 0 && !tooLong) {
+          line[ln] = 0;
+          uint16_t id = 0;
+          uint8_t data[8], len = 0;
+          if (parseMonitorLine(line, ln, id, data, len)) {
+            frames++;
+            if (onFrame) onFrame(id, data, len, ctx);
+          } else if (strncmp(line, "BUFFERFULL", 10) == 0) {
+            full = true;
+          } else if (line[0] == '?') {
+            refused = true;
+          }
+        }
+        ln = 0;
+        tooLong = false;
+      } else if (c != ' ') {
+        if (ln < (int)sizeof(line) - 1) line[ln++] = c;
+        else tooLong = true;
+      }
+    }
+    if (prompt) break;   // écoute finie d'elle-même (débordement, erreur) ou arrêtée
+    if (!stopped && (millis() - t0 >= windowMs || (maxFrames && frames >= maxFrames))) {
+      _stream->write(' ');   // un caractère reçu arrête l'écoute (il n'est pas gardé comme commande)
+      stopped = true;
+      stopAt = millis();
+    }
+    if (stopped && millis() - stopAt > 500) break;   // pas d'invite : on n'insiste pas
+    yield();
+  }
+  _flush();
+#if LOG_OBD_RAW
+  Serial.printf("[OBD] écoute %s → %d message(s)%s (%lu ms)\n", cra, frames, full ? ", débordé" : "", millis() - t0);
+#endif
+  return refused ? -1 : frames;
+}
+
 // ─── Requête multi-ECU (en-têtes ON) ─────────────────────────
 std::vector<obd::EcuMessage> ELM327::query(const String& cmd, int timeout_ms) {
   setHeaders(true);

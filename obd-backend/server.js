@@ -236,6 +236,18 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     ids_more: payload.ids_more === true,
     ids_err: String(payload.ids_err || '').slice(0, 200),
     ids: typeof payload.ids === 'string' && payload.ids.length <= 4000 && /^[0-9A-F=,]*$/i.test(payload.ids) ? payload.ids.toUpperCase() : null,
+    // Écoute du bus CAN (SCAN_CAN) : avancement, puis identifiants entendus (pedals.js)
+    can_seq: Number.isInteger(payload.can_seq) ? payload.can_seq : null,
+    can_tag: typeof payload.can_tag === 'string' ? payload.can_tag.slice(0, 8) : '',
+    can_run: payload.can_run === true,
+    can_done: Number.isInteger(payload.can_done) ? payload.can_done : null,
+    can_n: Number.isInteger(payload.can_n) ? payload.can_n : null,
+    can_ids: Number.isInteger(payload.can_ids) ? payload.can_ids : null,
+    can_full: Number.isInteger(payload.can_full) ? payload.can_full : null,
+    can_w: Number.isInteger(payload.can_w) ? payload.can_w : null,
+    can_more: payload.can_more === true,
+    can_err: String(payload.can_err || '').slice(0, 200),
+    can: typeof payload.can === 'string' && payload.can.length <= 8000 && /^[0-9A-F:,]*$/i.test(payload.can) ? payload.can.toUpperCase() : null,
     ff_rpm: numOrNull(payload.ff_rpm),
     ff_spd: numOrNull(payload.ff_spd),
     ff_tmp: numOrNull(payload.ff_tmp),
@@ -653,7 +665,8 @@ let pedalScanRequest = null;   // { key, tag, requestedAt, deliveredAt, doneAt, 
 
 function queuePedalScan(scan) {
   const cmd = { id: Date.now(), action: 'SCAN_IDS', payload: scan.payload, createdAt: new Date().toISOString() };
-  store.pendingCommands = store.pendingCommands.filter(c => c.action !== 'SCAN_IDS');
+  // Le boîtier fait une recherche à la fois : une écoute du bus encore en attente est remplacée
+  store.pendingCommands = store.pendingCommands.filter(c => c.action !== 'SCAN_IDS' && c.action !== 'SCAN_CAN');
   store.pendingCommands.push(cmd);
   pedalScanRequest = { key: scan.key, tag: scan.tag, requestedAt: cmd.createdAt, deliveredAt: null, doneAt: null, error: '' };
   saveStore(store);
@@ -688,6 +701,46 @@ function recordPedalScan(frame) {
   broadcastWs({ type: 'pedals_updated' });
 }
 
+// Écoute du bus CAN : même principe (passe demandée → remise au boîtier → passe reçue, can_seq)
+let lastCanSeq = null;
+let canScanRequest = null;   // { tag, w, requestedAt, deliveredAt, doneAt, error }
+
+function queueCanScan(scan) {
+  const cmd = { id: Date.now(), action: 'SCAN_CAN', payload: scan.payload, createdAt: new Date().toISOString() };
+  store.pendingCommands = store.pendingCommands.filter(c => c.action !== 'SCAN_CAN' && c.action !== 'SCAN_IDS');
+  store.pendingCommands.push(cmd);
+  canScanRequest = { tag: scan.tag, w: scan.payload.w, requestedAt: cmd.createdAt, deliveredAt: null, doneAt: null, error: '' };
+  saveStore(store);
+  return cmd;
+}
+
+function canScanProgress() {
+  const f = latestTelemetry || {};
+  const req = canScanRequest
+    ? { ...canScanRequest, expired: !canScanRequest.deliveredAt && Date.now() - Date.parse(canScanRequest.requestedAt) > COMMAND_TTL_MS }
+    : null;
+  const box = Number.isInteger(f.can_seq) && f.can_seq > 0
+    ? { seq: f.can_seq, tag: f.can_tag, running: f.can_run, done: f.can_done, n: f.can_n, ids: f.can_ids, full: f.can_full, w: f.can_w, err: f.can_err }
+    : null;
+  return { request: req, box };
+}
+
+function recordPedalCan(frame) {
+  const seq = frame.can_seq;
+  if (!Number.isInteger(seq) || seq <= 0 || frame.can_run) return;
+  if (seq === lastCanSeq) return;
+  lastCanSeq = seq;
+  const pass = pedals.recordCanScan(store, store.activeVehicle, frame);
+  if (canScanRequest && !canScanRequest.doneAt && canScanRequest.tag === frame.can_tag) {
+    canScanRequest.doneAt = frame.isoTime;
+    canScanRequest.error = frame.can_err || '';
+  }
+  if (!pass) return;
+  saveStore(store);
+  console.log(`[PÉDALES] Écoute ${frame.can_tag} : ${pass.err || `${pass.ids} identifiant(s) entendus, ${pass.full} écoute(s) débordée(s)`}`);
+  broadcastWs({ type: 'pedals_updated' });
+}
+
 function pedalsView() {
   const v = store.activeVehicle;
   const f = latestTelemetry || {};
@@ -706,6 +759,8 @@ function pedalsView() {
     },
     scan: pedalScanProgress(),
     ranges: pedals.scansView(store, v),
+    can: pedals.canView(store, v),
+    canScan: canScanProgress(),
     services: pedals.SERVICES,
     passes: pedals.PASSES,
     maxIds: pedals.MAX_SCAN_IDS,
@@ -940,6 +995,7 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     recordModuleScan(frame);
     recordClearResult(frame);
     recordPedalScan(frame);
+    recordPedalCan(frame);
   }
 
   // Enregistrement auto si nouveaux DTC détectés (hors doublons consécutifs)
@@ -1243,6 +1299,9 @@ app.post('/api/obd/ingest', (req, res) => {
   }
   if (pedalScanRequest && !pedalScanRequest.deliveredAt && commandsToDeliver.some(c => c.action === 'SCAN_IDS')) {
     pedalScanRequest.deliveredAt = new Date().toISOString();
+  }
+  if (canScanRequest && !canScanRequest.deliveredAt && commandsToDeliver.some(c => c.action === 'SCAN_CAN')) {
+    canScanRequest.deliveredAt = new Date().toISOString();
   }
   if (store.clearPending && commandsToDeliver.some(c => c.action === 'CLEAR_DTC')) {
     store.clearPending.deliveredAt = new Date().toISOString();
@@ -1637,6 +1696,25 @@ app.post('/api/obd/pedals/scan', requireAdmin, (req, res) => {
   } catch (err) {
     res.status(err.status || 500).json({ success: false, error: err.message });
   }
+});
+
+// Passe d'écoute du bus CAN : { tag: 'off' | 'on' | 'off2', w: durée d'écoute par groupe (ms) }
+app.post('/api/obd/pedals/can', requireAdmin, (req, res) => {
+  try {
+    const scan = pedals.cleanCanScan(req.body || {});
+    queueCanScan(scan);
+    console.log(`[PÉDALES] Écoute ${scan.tag} demandée au boîtier (${scan.payload.w} ms par groupe)`);
+    res.json({ success: true, ...pedalsView() });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, error: err.message });
+  }
+});
+
+// Passes d'écoute effacées (voiture active)
+app.delete('/api/obd/pedals/can', requireAdmin, (req, res) => {
+  pedals.clearCanScans(store, store.activeVehicle);
+  saveStore(store);
+  res.json({ success: true, ...pedalsView() });
 });
 
 // Passes effacées : une plage ({ key }) ou toutes celles de la voiture

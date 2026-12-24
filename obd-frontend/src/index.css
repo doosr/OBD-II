@@ -1204,6 +1204,18 @@ code, .mono {
 .gps-map.tiles-night.leaflet-container { background: #1f2329; }
 .gps-map .leaflet-container { font-family: 'Inter', sans-serif; }
 .gps-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 0.7rem; color: var(--text3); margin-top: 8px; }
+/* Panneaux et dangers de tout le trajet (sous la carte) */
+.route-signs { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.route-signs-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; font-size: 0.86rem; }
+.route-signs-head span { font-size: 0.74rem; color: var(--text3); }
+.route-signs-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.route-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px 3px 4px; border: 1px solid var(--border); border-radius: 999px; font-size: 0.76rem; background: var(--bg2); }
+.route-chip b { color: var(--cyan); }
+.route-signs-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius2); }
+.route-signs-list li + li { border-top: 1px solid var(--border); }
+.route-signs-list button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; background: none; border: 0; color: inherit; font: inherit; font-size: 0.8rem; text-align: left; cursor: pointer; }
+.route-signs-list button:hover { background: var(--bg2); }
+.route-signs-list .mono { min-width: 58px; color: var(--text3); font-size: 0.74rem; }
 .gps-legend span { display: inline-flex; align-items: center; gap: 4px; }
 .gps-legend i { width: 14px; height: 4px; border-radius: 2px; display: inline-block; }
 .gps-me { width: 22px; height: 22px; border-radius: 50%; background: #00b8d4; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(0, 184, 212, 0.35), 0 2px 6px rgba(0, 0, 0, 0.4); position: relative; }

@@ -639,14 +639,18 @@ function merge(keys) {
   return { ways: [...ways.values()], nodes: [...nodes.values()], country };
 }
 
-async function fetchTile(key) {
-  loadingKey = key;
-  setRoad({ loading: true });
-  const q = tileQuery(key, !country);
+const abortError = () => { const e = new Error('lecture interrompue'); e.name = 'AbortError'; return e; };
+
+// Une requête Overpass : le serveur qui a répondu en dernier d'abord, puis les autres. stop :
+// lecture interrompue exprès (carré d'un trajet qui laisse passer la voiture), sans écarter le serveur
+async function overpassJson(q, stop = null, timeoutMs = FETCH_TIMEOUT_MS) {
   let err = '';
   for (const idx of serverOrder(preferred, restUntil, Date.now())) {
+    if (stop?.aborted) throw abortError();
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
+    const abort = () => ctl.abort();
+    stop?.addEventListener('abort', abort);
+    const timer = setTimeout(abort, timeoutMs);
     try {
       const res = await fetch(OVERPASS[idx], {
         method: 'POST',
@@ -658,28 +662,70 @@ async function fetchTile(key) {
       const json = await res.json();
       // Réponse coupée par le serveur (« runtime error : timed out ») : incomplète, pas gardée
       if (json.remark && /error|timed out|out of memory/i.test(json.remark)) throw new Error('serveur occupé (réponse incomplète)');
-      const parsed = parseOverpass(json);
-      clearTimeout(timer);
-      if (parsed.country) country = parsed.country;
-      const entry = { data: { ways: parsed.ways, nodes: parsed.nodes }, country, at: Date.now() };
-      tiles.set(key, entry);
-      cachePut(key, entry);
       preferred = idx;
       restUntil[idx] = 0;
       try { localStorage.setItem('roadServer', String(idx)); } catch { /* navigation privée */ }
-      failed.delete(key);
-      loadingKey = '';
-      setRoad({ loading: false, error: '' });
-      return;
+      return json;
     } catch (e) {
-      clearTimeout(timer);
+      if (stop?.aborted) throw abortError();
       restUntil[idx] = Date.now() + SERVER_REST_MS;
       err = e.name === 'AbortError' ? 'serveurs OpenStreetMap trop lents' : (e.message || 'serveurs OpenStreetMap injoignables');
+    } finally {
+      clearTimeout(timer);
+      stop?.removeEventListener('abort', abort);
     }
   }
-  failed.set(key, Date.now());
-  loadingKey = '';
-  setRoad({ loading: false, error: err });
+  throw new Error(err || 'serveurs OpenStreetMap injoignables');
+}
+
+async function fetchTile(key) {
+  loadingKey = key;
+  setRoad({ loading: true });
+  try {
+    const parsed = parseOverpass(await overpassJson(tileQuery(key, !country)));
+    if (parsed.country) country = parsed.country;
+    const entry = { data: { ways: parsed.ways, nodes: parsed.nodes }, country, at: Date.now() };
+    tiles.set(key, entry);
+    cachePut(key, entry);
+    failed.delete(key);
+    loadingKey = '';
+    setRoad({ loading: false, error: '' });
+  } catch (e) {
+    failed.set(key, Date.now());
+    loadingKey = '';
+    setRoad({ loading: false, error: e.message });
+  }
+}
+
+// Carré lu pour un trajet entier (lib/routeSigns.js) : en mémoire ou gardé sur l'appareil, sinon
+// demandé à Overpass (même requête que pour la voiture) quand la voiture n'attend rien : la lecture
+// autour de la voiture passe toujours avant et interrompt celle-ci (AbortError, à refaire). Ni gardé
+// en mémoire ni stocké ici : un long trajet chasserait les carrés de la voiture.
+let routeCtl = null;
+const ROUTE_TIMEOUT_MS = 45000;
+const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+export const roadCountry = () => country;
+export async function loadRouteTile(key) {
+  const have = tiles.get(key) || cacheGet(key);
+  if (have) {
+    if (!country && have.country) country = have.country;
+    return have;
+  }
+  while (loadingKey) await sleep(700);
+  const again = tiles.get(key) || cacheGet(key);   // lu entre-temps pour la voiture
+  if (again) return again;
+  const mine = `route:${key}`;
+  loadingKey = mine;
+  routeCtl = new AbortController();
+  try {
+    const parsed = parseOverpass(await overpassJson(tileQuery(key, !country), routeCtl.signal, ROUTE_TIMEOUT_MS));
+    if (parsed.country) country = parsed.country;
+    return { data: { ways: parsed.ways, nodes: parsed.nodes }, country, at: Date.now() };
+  } finally {
+    routeCtl = null;
+    if (loadingKey === mine) loadingKey = '';
+    if (lastWant) ensureRoadData(...lastWant);   // la voiture attendait peut-être un carré
+  }
 }
 
 // Appelée à chaque position : met en commun les carrés lus autour de la voiture et lit le suivant
@@ -704,10 +750,14 @@ export function ensureRoadData(lat, lon, speed = 0, heading = null) {
     mergedKey = mk;
     setRoad({ data: have.length ? merge(have) : null, tiles: have.length });
   }
-  if (loadingKey) return;
   const now = Date.now();
   const next = keys.find((k) => !tiles.has(k) && now - (failed.get(k) || 0) > RETRY_MS);
   if (!next) return;
+  if (loadingKey) {
+    // Carré d'un trajet en cours de lecture : interrompu, la voiture d'abord (il relance ceci en finissant)
+    if (loadingKey.startsWith('route:')) routeCtl?.abort();
+    return;
+  }
   fetchTile(next).then(() => { if (lastWant) ensureRoadData(...lastWant); });
 }
 

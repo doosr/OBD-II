@@ -5,6 +5,7 @@ import { Crosshair, Lock, MapPin, Maximize2, Minimize2, Play, RefreshCw, Route, 
 import { API_BASE, apiFetch, getAdminToken } from '../api';
 import { GPS_STATUS_TEXT, gpsSecure, gpsSupported, setPhoneGpsOn, usePhoneGps } from '../lib/phoneGps';
 import { ensureRoadData, roadState, speedLevel, useCarSpeed, useRoadData, useRoadLive } from '../lib/roadInfo';
+import { useRouteSigns } from '../lib/routeSigns';
 import {
   LANG_CHOICES, VOICE_EXAMPLES, hazardLabel, phraseFor, setLastSpoken, speakMessage, useLastSpoken,
   useVoiceSettings, voiceSupported
@@ -38,9 +39,9 @@ const FREQUENT = new Set(['signals', 'crossing', 'give_way']);
 // standard écrit surtout en arabe) ; « humanitaire » : routes très contrastées ; nuit : OSM France
 // assombri par un filtre (classe tiles-night, index.css). CARTO n'est plus utilisé : depuis
 // fin 2026 ses tuiles demandent une clé (« API KEY REQUIRED » écrit sur la carte).
-// OpenStreetMap refuse les tuiles (403 « Access blocked ») sans l'adresse du site ; Esri, sans clé,
-// sert de secours (noms surtout en arabe). « Auto » : français le jour, sombre la nuit.
-// Choix gardé sur cet appareil.
+// OpenStreetMap refuse les tuiles (403 « Access blocked ») sans l'adresse du site : OSM France
+// (autres serveurs) sert alors de secours. Pas d'Esri : ses fonds demandent un compte ArcGIS pour une
+// application commerciale. « Auto » : français le jour, sombre la nuit. Choix gardé sur cet appareil.
 const OSM_ATTR = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>';
 const TILES = {
   osmfr: {
@@ -67,13 +68,6 @@ const TILES = {
     attribution: `${OSM_ATTR} · fond <a href="https://www.openstreetmap.fr/fonds-de-carte/" target="_blank" rel="noreferrer">OSM France</a>`,
     maxZoom: 19,
     night: true
-  },
-  esri: {
-    label: 'Esri (secours)',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Fond © <a href="https://www.esri.com/" target="_blank" rel="noreferrer">Esri</a> — sources : Esri, HERE, Garmin, OpenStreetMap et la communauté SIG',
-    maxZoom: 19,
-    maxNativeZoom: 18
   }
 };
 const TILE_CHOICES = [['auto', 'Auto (français le jour, sombre la nuit)'], ...Object.entries(TILES).map(([k, t]) => [k, t.label])];
@@ -115,18 +109,29 @@ function speedRuns(points) {
   return runs;
 }
 
-// Panneau dessiné sur la carte (lib/roadSigns.js) ; limite du radar en dessous
-const signIcon = (n) => L.divIcon({
+// Panneau dessiné sur la carte (lib/roadSigns.js) ; limite du radar en dessous ; plus petit de loin
+const signIcon = (n, size = 28) => L.divIcon({
   className: '',
-  html: `<div class="road-sign-mk k-${n.kind}">${signSvg(n.kind, { sub: n.sub, limit: n.kind === 'limit_sign' ? n.limit : null, size: 28 })}${n.kind === 'camera' && n.limit ? `<small>${n.limit}</small>` : ''}${n.kind === 'curve' && n.safe ? `<small>${n.safe}</small>` : ''}</div>`,
-  iconSize: [28, 28],
-  iconAnchor: [14, 14]
+  html: `<div class="road-sign-mk k-${n.kind}">${signSvg(n.kind, { sub: n.sub, limit: n.kind === 'limit_sign' ? n.limit : null, size })}${n.kind === 'camera' && n.limit ? `<small>${n.limit}</small>` : ''}${n.kind === 'curve' && n.safe ? `<small>${n.safe}</small>` : ''}</div>`,
+  iconSize: [size, size],
+  iconAnchor: [size / 2, size / 2]
 });
 // Zoom minimal pour montrer un panneau (feux, passages piétons, cédez : de près ; giratoires : la
-// carte les dessine déjà)
-const minZoomFor = (n) => (n.kind === 'roundabout' ? 99 : FREQUENT.has(n.kind) ? 17 : n.kind === 'school' && n.sub === 'area' ? 15 : 14);
+// carte les dessine déjà). Sur le trajet : un cran plus tôt (trajet entier visible à l'écran).
+const minZoomFor = (n, onRoute = false) => (n.kind === 'roundabout' ? 99
+  : FREQUENT.has(n.kind) ? (onRoute ? 16 : 17)
+    : n.kind === 'school' && n.sub === 'area' ? (onRoute ? 14 : 15) : (onRoute ? 13 : 14));
+const fmtKm = (m) => `km ${(m / 1000).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
+// Ordre des panneaux dans le résumé du trajet (dangers d'abord)
+const ROUTE_KINDS = ['camera', 'limit_sign', 'rail', 'school', 'hazard', 'curve', 'stop', 'bump', 'toll', 'no_overtaking', 'city',
+  'roundabout', 'give_way', 'signals', 'crossing'];
+const routeTip = (n) => {
+  const l = hazardLabel(n.kind, n.sub).fr;
+  if (n.derived) return `Limitation ${n.limit} km/h (début de la route limitée, d’après OpenStreetMap)`;
+  return `${l}${n.kind === 'school' && n.sub === 'area' ? ' (école à proximité)' : ''}${n.limit ? ` · ${n.limit} km/h` : ''}`;
+};
 
-function GpsMap({ me, track, signs, extraSigns, road, path, events, fitKey, follow, onUserMove, tiles = 'osm', zoomSpeed = 0 }) {
+function GpsMap({ me, track, signs, extraSigns, routeSigns, focus, road, path, events, fitKey, follow, onUserMove, tiles = 'osm', zoomSpeed = 0 }) {
   const el = useRef(null);
   const mapRef = useRef(null);
   const tileRef = useRef(null);
@@ -134,6 +139,9 @@ function GpsMap({ me, track, signs, extraSigns, road, path, events, fitKey, foll
   const moveRef = useRef(onUserMove);
   moveRef.current = onUserMove;
   const [zoom, setZoom] = useState(5);
+  // Zone où les panneaux sont posés (écran agrandi) : refaite quand la carte en sort
+  const [area, setArea] = useState(null);
+  const areaRef = useRef(null);
   const centered = useRef(false);
   const zoomBand = useRef(0);
 
@@ -149,6 +157,12 @@ function GpsMap({ me, track, signs, extraSigns, road, path, events, fitKey, foll
     };
     map.on('dragstart', () => moveRef.current?.());
     map.on('zoomend', () => setZoom(map.getZoom()));
+    map.on('moveend', () => {
+      const b = map.getBounds();
+      if (areaRef.current && areaRef.current.zoom === map.getZoom() && areaRef.current.b.contains(b)) return;
+      areaRef.current = { b: b.pad(0.6), zoom: map.getZoom() };
+      setArea(areaRef.current);
+    });
     mapRef.current = map;
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => map.invalidateSize()) : null;
     ro?.observe(el.current);
@@ -225,22 +239,39 @@ function GpsMap({ me, track, signs, extraSigns, road, path, events, fitKey, foll
     }
   }, [me?.lat, me?.lon, me?.acc, me?.heading, me?.old, follow]);
 
-  // Panneaux et dangers (OpenStreetMap) et virages calculés devant la voiture
+  // Panneaux et dangers (OpenStreetMap) autour de la voiture, virages calculés devant elle, et
+  // panneaux de tout le trajet affiché (lib/routeSigns.js) ; posés seulement autour de l'écran
   const extraKey = (extraSigns || []).map((n) => n.id).join(',');
+  const routeKey = routeSigns ? `${routeSigns.length}:${routeSigns[routeSigns.length - 1]?.id ?? ''}` : '';
   useEffect(() => {
     const g = layers.current.signs;
     g.clearLayers();
-    if (zoom < 14) return;
+    if (zoom < 13) return;
+    const size = zoom < 15 ? 22 : 28;
+    const box = area?.b;
     const seen = new Set();
-    for (const n of [...(extraSigns || []), ...(signs || [])]) {
-      if (seen.has(n.id) || zoom < minZoomFor(n)) continue;
+    const put = (n, onRoute) => {
+      if (seen.has(n.id) || zoom < minZoomFor(n, onRoute) || (box && !box.contains([n.lat, n.lon]))) return;
       seen.add(n.id);
-      const l = hazardLabel(n.kind, n.sub);
-      const tip = n.kind === 'curve' && n.safe ? ` · ≈ ${n.safe} km/h conseillés` : n.limit ? ` · ${n.limit} km/h` : '';
-      g.addLayer(L.marker([n.lat, n.lon], { icon: signIcon(n), zIndexOffset: n.kind === 'camera' ? 500 : 0 })
-        .bindTooltip(`${l.fr}${n.kind === 'school' && n.sub === 'area' ? ' (école à proximité)' : ''}${tip}`));
-    }
-  }, [signs, extraKey, zoom]);
+      const tip = n.kind === 'curve' && n.safe ? `${hazardLabel(n.kind, n.sub).fr} · ≈ ${n.safe} km/h conseillés` : routeTip(n);
+      g.addLayer(L.marker([n.lat, n.lon], { icon: signIcon(n, size), zIndexOffset: n.kind === 'camera' ? 500 : 0 })
+        .bindTooltip(onRoute && n.dist !== undefined ? `${tip} · ${fmtKm(n.dist)} du trajet` : tip));
+    };
+    for (const n of extraSigns || []) put(n, false);
+    for (const n of signs || []) put(n, false);
+    for (const n of routeSigns || []) put(n, true);
+  }, [signs, extraKey, routeKey, zoom, area]);
+
+  // Panneau choisi dans la liste du trajet : la carte s'y place et le montre un instant
+  useEffect(() => {
+    if (!focus) return undefined;
+    const map = mapRef.current;
+    moveRef.current?.();
+    map.setView([focus.lat, focus.lon], Math.max(map.getZoom(), 17));
+    const ring = L.circleMarker([focus.lat, focus.lon], { radius: 22, color: '#00e5ff', weight: 3, fillOpacity: 0.12, interactive: false }).addTo(map);
+    const t = setTimeout(() => ring.remove(), 3500);
+    return () => { clearTimeout(t); ring.remove(); };
+  }, [focus?.k]);
 
   // Route devant la voiture (chemin suivi jusqu'au prochain carrefour), sinon la route reconnue
   const pathKey = path?.length ? `${path.length}:${path[0][0]}:${path[0][1]}:${path[path.length - 1][0]}` : '';
@@ -275,6 +306,60 @@ function SpeedLegend() {
         <span key={c}><i style={{ background: c }} />{labels[i]}</span>
       ))}
       <span>km/h</span>
+    </div>
+  );
+}
+
+// Panneaux et dangers de tout le trajet affiché (lib/routeSigns.js) : nombre par type, puis la liste
+// dans l'ordre du trajet (feux, passages piétons, cédez, giratoires : comptés seulement) ; un clic
+// place la carte sur le panneau
+function RouteSignsPanel({ route, onFocus }) {
+  if (!route.total) return null;
+  const count = new Map();
+  const limits = new Set();
+  for (const n of route.signs) {
+    count.set(n.kind, (count.get(n.kind) || 0) + 1);
+    if (n.kind === 'limit_sign' && n.limit) limits.add(n.limit);
+  }
+  const list = route.signs.filter((n) => !FREQUENT.has(n.kind) && n.kind !== 'roundabout');
+  const status = route.loading
+    ? `Lecture des panneaux du trajet… ${route.done}/${route.total} morceau${route.total > 1 ? 'x' : ''}${route.error ? ` · ${route.error}, nouvel essai automatique` : ''}`
+    : `${route.km.toLocaleString('fr-FR')} km lus`;
+  return (
+    <div className="route-signs">
+      <div className="route-signs-head">
+        <b>Panneaux et dangers sur le trajet</b>
+        <span>{status}</span>
+      </div>
+      {count.size ? (
+        <div className="route-signs-chips">
+          {ROUTE_KINDS.filter((k) => count.has(k)).map((k) => (
+            <span key={k} className="route-chip">
+              <RoadSignIcon kind={k} limit={k === 'limit_sign' ? [...limits][0] : null} size={22} />
+              {k === 'limit_sign' ? `Limitations ${[...limits].sort((a, b) => a - b).join(' · ')}` : hazardLabel(k, '').fr}
+              <b className="mono">{count.get(k)}</b>
+            </span>
+          ))}
+        </div>
+      ) : !route.loading && <div style={note}>Aucun panneau ni danger connu d’OpenStreetMap sur ce trajet.</div>}
+      {list.length > 0 && (
+        <ul className="route-signs-list">
+          {list.map((n) => (
+            <li key={n.id}>
+              <button type="button" onClick={() => onFocus(n)} title="Voir sur la carte">
+                <span className="mono">{fmtKm(n.dist)}</span>
+                <RoadSignIcon kind={n.kind} sub={n.sub} limit={n.kind === 'limit_sign' ? n.limit : null} size={24} />
+                <span>{routeTip(n)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div style={{ ...note, marginTop: 6 }}>
+        D’après OpenStreetMap (carte collaborative, parfois incomplète : les panneaux réels priment). Limitations :
+        début de chaque route limitée. Feux, passages piétons, cédez-le-passage et giratoires : comptés ici, visibles sur
+        la carte en zoomant. Cliquez sur un panneau de la liste pour le voir sur la carte.
+      </div>
     </div>
   );
 }
@@ -375,6 +460,9 @@ export default function MapSection({ notify, liveData }) {
     ? { ...gps.fix, heading: roadLive?.heading ?? gps.fix.heading }
     : serverLast ? { lat: serverLast.lat, lon: serverLast.lon, acc: serverStale ? null : serverLast.acc, heading: serverSpeed >= 5 ? serverLast.heading : null, old: serverStale } : null;
   const track = selected ? selected.track : sending ? gps.track : serverTrack.points;
+  // Panneaux et dangers de tout le trajet affiché (trace qui s'allonge : envoi en cours ou position récente)
+  const route = useRouteSigns(track, Boolean(!selected && (sending || (serverLast && !serverStale))));
+  const [focus, setFocus] = useState(null);
 
   // Ce que montre le panneau Route ; vitesse comparée au panneau : celle de la voiture, lue par le
   // boîtier (même trame sur le téléphone et sur le PC), jamais la vitesse GPS
@@ -598,7 +686,7 @@ export default function MapSection({ notify, liveData }) {
                 className="field-control"
                 style={{ width: 'auto', padding: '6px 10px' }}
                 value={tiles}
-                title="Fond de carte : si les carrés « Access blocked » s’affichent, choisissez Esri (secours)"
+                title="Fond de carte : si les carrés « Access blocked » s’affichent, choisissez OSM France"
                 onChange={(e) => { setTiles(e.target.value); try { localStorage.setItem(TILES_KEY, e.target.value); } catch { /* privé */ } }}
               >
                 {TILE_CHOICES.map(([k, label]) => <option key={k} value={k}>Fond : {label}</option>)}
@@ -617,6 +705,8 @@ export default function MapSection({ notify, liveData }) {
             track={track}
             signs={selected ? null : road.data?.nodes}
             extraSigns={curves}
+            routeSigns={route.signs}
+            focus={focus}
             road={selected ? null : panel?.rs?.road}
             path={selected ? null : panel?.rs?.path?.pts}
             events={selected?.events}
@@ -685,6 +775,7 @@ export default function MapSection({ notify, liveData }) {
               {serverTrack.points.length > 1 ? ` · trace du dernier trajet (${server.trip?.distanceKm ?? 0} km)` : ''}
             </div>
           ) : null}
+          <RouteSignsPanel route={route} onFocus={(n) => setFocus({ lat: n.lat, lon: n.lon, k: Date.now() })} />
         </div>
       </div>
 

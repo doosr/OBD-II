@@ -1,5 +1,5 @@
 // Fiche de chaque voiture, retrouvée par son VIN (store.vehicleProfiles) : marque, modèle, année,
-// motorisation, carburant, cylindres, boîte et nombre de rapports, puissance / couple maxi (carte
+// motorisation, carburant, cylindres, cylindrée, boîte et nombre de rapports, puissance / couple maxi (carte
 // grise), pneu, rapports de boîte et de pont. Gardée à chaque « Enregistrer Véhicule », à chaque
 // enregistrement du pneu / des rapports (page Moteur & Boîte) et quand une autre voiture prend la
 // place de celle-ci. Quand le boîtier relit ce VIN au branchement (ou qu'il est saisi dans le site),
@@ -10,8 +10,8 @@
 
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
 const MAX_PROFILES = 300;
-const FIELDS = ['make', 'model', 'year', 'engine', 'fuel', 'cyl', 'gearbox', 'gears', 'powerKw', 'powerRpm', 'torqueNm',
-  'torqueRpm', 'tire', 'gearRatios', 'finalDrive', 'finalDrive2', 'finalDriveSplit'];
+const FIELDS = ['make', 'model', 'year', 'engine', 'fuel', 'cyl', 'displacementCc', 'gearbox', 'gears', 'powerKw', 'powerRpm',
+  'torqueNm', 'torqueRpm', 'tire', 'gearRatios', 'finalDrive', 'finalDrive2', 'finalDriveSplit'];
 
 const known = (x) => Boolean(x) && x !== 'Inconnu' && x !== '—';
 const isSet = (v) => {

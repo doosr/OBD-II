@@ -53,6 +53,11 @@ export default function VehicleSection({
   const [powerRpm, setPowerRpm] = useState('');
   const [torqueNm, setTorqueNm] = useState('');
   const [torqueRpm, setTorqueRpm] = useState('');
+  // Cylindrée (cm³, carte grise P.1) : consommation des moteurs sans débitmètre d'air (VW TSI…)
+  const [dispCc, setDispCc] = useState('');
+  // Obligatoire quand le boîtier signale que seule la cylindrée manque (pression collecteur lue,
+  // pas de débitmètre, rien à tirer de la motorisation) et qu'elle n'est pas encore saisie
+  const dispRequired = liveData?.fuel_why === 'need_disp' && !(Number(dispCc) >= 50);
   // Pneu (référence du flanc) : rayon de roulement et vitesse optimale (page Moteur & Boîte)
   const [tire, setTire] = useState('');
   const [specsEdited, setSpecsEdited] = useState(false);
@@ -75,6 +80,7 @@ export default function VehicleSection({
     setPowerRpm(activeVehicle.powerRpm || '');
     setTorqueNm(Number(activeVehicle.torqueNm) ? String(activeVehicle.torqueNm) : '');
     setTorqueRpm(activeVehicle.torqueRpm || '');
+    setDispCc(Number(activeVehicle.displacementCc) ? String(activeVehicle.displacementCc) : '');
     setTire(activeVehicle.tire || '');
     setSpecsEdited(false);
     setEngineOther(false);
@@ -226,6 +232,7 @@ export default function VehicleSection({
       powerRpm: powerRpm.trim(),
       torqueNm: Number(torqueNm) || 0,
       torqueRpm: torqueRpm.trim(),
+      displacementCc: Number(dispCc) || 0,
       tire: parsedTire ? parsedTire.ref : ''
     };
   }
@@ -235,6 +242,10 @@ export default function VehicleSection({
   async function handleSave() {
     if (tire.trim() && !parsedTire) {
       notify('Pneu : référence illisible (exemple : 205/55 R16 91V)', 'error');
+      return;
+    }
+    if (dispCc.trim() && !(Number(dispCc) >= 50 && Number(dispCc) <= 10000)) {
+      notify('Cylindrée : en cm³, exemple 1197 (carte grise P.1)', 'error');
       return;
     }
     try {
@@ -547,6 +558,25 @@ export default function VehicleSection({
         <div>
           <label className="field-label">à (tr/min) — ex. 1750-2500</label>
           <input className="field-control" value={torqueRpm} onChange={editSpec(setTorqueRpm)} placeholder="1750-2500" />
+        </div>
+
+        <div>
+          <label className="field-label">
+            Cylindrée (cm³) — carte grise P.1
+            {dispRequired && <span style={{ color: 'var(--orange)', fontWeight: 700 }}> · obligatoire</span>}
+          </label>
+          <input className="field-control" inputMode="numeric" value={dispCc} onChange={editSpec(setDispCc)}
+            style={dispRequired ? { borderColor: 'var(--orange)' } : undefined}
+            placeholder={activeVehicle?.dispAutoL > 0 ? String(Math.round(activeVehicle.dispAutoL * 1000)) : 'ex. 1197'} />
+          <div style={{ fontSize: '0.74rem', marginTop: 4, color: dispRequired ? 'var(--orange)' : 'var(--text3)' }}>
+            {dispRequired
+              ? 'Obligatoire pour cette voiture : pas de débitmètre d’air, la consommation se calcule avec la cylindrée. Recopiez la case P.1 de la carte grise (ex. 1197)'
+              : Number(dispCc) >= 50
+                ? 'Sert à estimer la consommation quand le moteur n’a pas de débitmètre d’air'
+                : activeVehicle?.dispAutoL > 0
+                  ? `D’après la motorisation : ${Math.round(activeVehicle.dispAutoL * 1000)} cm³ (utilisée tant que ce champ est vide ; la carte grise, case P.1, est plus précise)`
+                  : 'À renseigner pour la consommation des moteurs sans débitmètre d’air (VW TSI…) : case P.1 de la carte grise'}
+          </div>
         </div>
 
         <div>

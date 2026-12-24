@@ -9,9 +9,12 @@
 //  Les trames du simulateur vont dans un accumulateur à part (« :sim ») : un rapport ne les
 //  mélange jamais avec une vraie voiture, et les signale quand il n'a qu'elles.
 //
-//  Carburant : estimé seulement pour les moteurs essence, depuis le débit d'air (MAF) et les
-//  corrections de mélange ; coupure d'injection en décélération = 0. Diesel : pas d'estimation
-//  (le mélange n'est pas fixe), la valeur est « non disponible ».
+//  Carburant (fuel_rate.js) : estimé pour les moteurs essence, depuis le débit d'air (MAF) ou,
+//  sans débitmètre, la pression collecteur × cylindrée × régime, et les corrections de mélange ;
+//  coupure d'injection en décélération = 0. Diesel : pas d'estimation (le mélange n'est pas
+//  fixe), la valeur est « non disponible ». Consommation calculée sur la partie des parcours où
+//  l'estimation existe (km.fuel, sec.idleFuel) : des parcours anciens sans estimation ne la
+//  bloquent pas.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 // Colonnes régime (tr/min) et lignes charge (%) / vitesse (km/h) des tableaux croisés
@@ -25,8 +28,7 @@ const MAX_EVENTS = 80;
 const HARSH_BRAKE = 3.5;       // m/s², décélération d'un freinage brusque
 const HARSH_ACCEL = 3.0;       // m/s², accélération brusque
 const LONG_IDLE_S = 300;       // ralenti de plus de 5 minutes
-const AFR_GASOLINE = 14.7;
-const GASOLINE_G_PER_L = 745;
+const fuelEstimate = require('./fuel_rate');
 const CO2_KG_PER_L = { gasoline: 2.31, diesel: 2.64 };
 // Valeurs lues par le boîtier : mini / moyenne / maxi sur la période (rapport, « Données lues »).
 // Moyenne par trame ; couple et puissance moteur calculés par drive_profile (frame.drive).
@@ -73,12 +75,13 @@ function bandIndex(edges, v) {
   while (i < edges.length && v >= edges[i]) i += 1;
   return i;
 }
-function fuelKind(fuel) {
-  const f = String(fuel || '').toLowerCase();
-  if (f.includes('diesel') || f === 'gazole') return 'diesel';
-  if (f.includes('elec') || f.includes('élec')) return 'electric';
-  return 'gasoline';   // essence, hybride, GPL : moteur thermique à mélange stœchiométrique
-}
+const { fuelKind } = fuelEstimate;
+
+// Parcours enregistrés avant le calcul « sur la partie estimée » : leur distance et leur ralenti
+// avec estimation valent l'ensemble s'ils étaient estimés sur au moins 90 % du temps moteur
+const covered = (t) => t.sec.engine > 0 && t.sec.fuelEst >= 0.9 * t.sec.engine;
+const kmFuelOf = (t) => (t.km.fuel !== undefined ? t.km.fuel : covered(t) ? t.km.total : 0);
+const idleFuelOf = (t) => (t.sec.idleFuel !== undefined ? t.sec.idleFuel : covered(t) ? t.sec.idle : 0);
 function defaultBand(fuel) {
   return fuelKind(fuel) === 'diesel' ? { lo: 1300, hi: 2000 } : { lo: 1500, hi: 2500 };
 }
@@ -128,19 +131,6 @@ function pushEvent(trip, ev) {
   if (trip.events.length > MAX_EVENTS) trip.events.splice(0, trip.events.length - MAX_EVENTS);
 }
 
-// Débit de carburant estimé (L/h), null si pas estimable pour cette trame
-function fuelRate(frame, kind, footOff) {
-  if (kind !== 'gasoline') return null;
-  const maf = num(frame.maf);
-  if (maf === null || maf < 0) return null;
-  const speed = num(frame.speed) ?? 0, rpm = num(frame.rpm) ?? 0, load = num(frame.load);
-  // Décélération pied levé : l'injection est coupée sur les moteurs essence modernes
-  if (footOff && speed > 15 && rpm > 1100 && load !== null && load < 25) return 0;
-  const trim = 1 + ((num(frame.stft) ?? 0) + (num(frame.ltft) ?? 0)) / 100;
-  const k = Math.max(0.7, Math.min(1.3, trim));
-  return (maf * 3600 / AFR_GASOLINE / GASOLINE_G_PER_L) * k;
-}
-
 // frame : trame normalisée (server.js), frame.drive déjà calculé (drive_profile).
 // test : store.currentTest. opts.brake : pédale de frein appuyée (true / false / null).
 function onFrame(store, frame, test, opts = {}) {
@@ -187,6 +177,15 @@ function onFrame(store, frame, test, opts = {}) {
     wasMoving: null, startPending: false, gear: null, brake: null, inGreen: null, warmFrom: null };
   if (running && tps !== null) st.tpsMin = st.tpsMin === null ? tps : Math.min(st.tpsMin, tps);
   const footOff = tps !== null && st.tpsMin !== null && tps <= st.tpsMin + 2;
+  // Carburant de cette trame (aussi envoyé en direct au site : frame.fuel_lh)
+  const fr = running
+    ? fuelEstimate.fuelRate(frame, { kind, dispL: num(frame.disp_l), footOff })
+    : { lh: null, why: 'off' };
+  frame.fuel_lh = fr.lh;
+  frame.fuel_src = fr.src || '';
+  frame.fuel_why = fr.why || '';
+  if (trip.km.fuel === undefined) trip.km.fuel = kmFuelOf(trip);
+  if (trip.sec.idleFuel === undefined) trip.sec.idleFuel = idleFuelOf(trip);
 
   // Valeurs maxi / relevés (même sans intervalle intégrable)
   if (speed !== null) trip.max.speed = Math.max(trip.max.speed ?? 0, speed);
@@ -240,12 +239,16 @@ function onFrame(store, frame, test, opts = {}) {
       if (opts.brake === true || opts.brake === false) trip.sec.brakeKnown += dt;
 
       // Carburant
-      const rate = fuelRate(frame, kind, footOff);
+      const rate = fr.lh;
       const litres = rate !== null ? (rate * dt) / 3600 : 0;
       if (rate !== null) {
         trip.sec.fuelEst += dt;
+        trip.km.fuel += dKm;
         trip.fuel.l += litres;
-        if (moving) trip.fuel.moving += litres; else trip.fuel.idle += litres;
+        if (moving) trip.fuel.moving += litres; else { trip.fuel.idle += litres; trip.sec.idleFuel += dt; }
+        if (fr.src === 'map') trip.sec.fuelMap = (trip.sec.fuelMap || 0) + dt;
+      } else if (fr.why === 'need_disp') {
+        trip.sec.needDisp = (trip.sec.needDisp || 0) + dt;
       }
 
       // Tableaux croisés (temps moteur tournant, carburant)
@@ -382,6 +385,8 @@ function onFrame(store, frame, test, opts = {}) {
   st.ts = ts;
   st.speed = speed;
   trip._p = st;
+  // Moyenne du test en cours, en direct (tableau de bord) : litres et km de la partie estimée
+  frame.trip_fuel = { l: Math.round(trip.fuel.l * 1000) / 1000, km: Math.round(trip.km.fuel * 1000) / 1000 };
   return true;
 }
 
@@ -402,7 +407,9 @@ function merge(trips) {
     out.startedAt = out.startedAt < t.startedAt ? out.startedAt : t.startedAt;
     out.endedAt = out.endedAt > t.endedAt ? out.endedAt : t.endedAt;
     out.frames += t.frames;
-    for (const k of Object.keys(out.sec)) if (k !== 'warmUp') out.sec[k] += t.sec[k] || 0;
+    for (const k of new Set([...Object.keys(out.sec), ...Object.keys(t.sec)])) {
+      if (k !== 'warmUp') out.sec[k] = (out.sec[k] || 0) + (t.sec[k] || 0);
+    }
     for (const k of Object.keys(out.km)) out.km[k] += t.km[k] || 0;
     for (const k of Object.keys(out.fuel)) out.fuel[k] += t.fuel[k] || 0;
     out.revs += t.revs;
@@ -443,6 +450,8 @@ function merge(trips) {
     out.last = t.last || out.last;
   }
   out.events.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  out.km.fuel = sorted.reduce((s, t) => s + kmFuelOf(t), 0);
+  out.sec.idleFuel = sorted.reduce((s, t) => s + idleFuelOf(t), 0);
   out.tripCount = sorted.length;
   return out;
 }
@@ -456,10 +465,26 @@ function summarize(t) {
   const kind = fuelKind(t.fuelType);
   const km = t.km.total;
   const enoughKm = km >= 0.5;
-  // Carburant fiable si estimé sur au moins 90 % du temps moteur tournant
+  // Carburant estimé sur au moins 90 % du temps moteur tournant : tous les indicateurs.
+  // Sinon, sur une partie (anciens parcours sans estimation, cylindrée saisie en cours de route) :
+  // consommation moyenne calculée sur cette partie seulement (fuelCoverPct)
   const fuelOk = kind === 'gasoline' && t.sec.engine > 30 && t.sec.fuelEst >= 0.9 * t.sec.engine;
-  // (1) pas possible sur cette voiture (diesel, électrique, débit d'air jamais lu), (2) trop peu de données
-  const fuelNa = kind !== 'gasoline' || (t.sec.engine > 30 && t.sec.fuelEst < 0.1 * t.sec.engine) ? 1 : 2;
+  const kmFuel = kmFuelOf(t);
+  const idleFuel = idleFuelOf(t);
+  const fuelPart = !fuelOk && kind === 'gasoline' && t.sec.fuelEst >= 120 && kmFuel >= 0.5;
+  const fuelAny = fuelOk || fuelPart;
+  // Pourquoi pas de consommation : 'diesel' | 'electric' | 'few' (estimation commencée, pas encore
+  // 2 min et 0,5 km) | 'need_disp' (pression collecteur lue, cylindrée inconnue) | 'no_air' (ni débit
+  // d'air ni pression collecteur) ; '' si estimée. Les parcours d'avant l'estimation ne comptent ni
+  // dans fuelEst ni dans needDisp : une estimation ou une cylindrée manquante, même courte, l'emporte.
+  const fuelWhy = kind !== 'gasoline' ? kind
+    : fuelAny ? ''
+      : t.sec.fuelEst > 0 ? 'few'
+        : (t.sec.needDisp || 0) > 0 ? 'need_disp'
+          : t.sec.engine > 30 ? 'no_air' : 'few';
+  // (1) pas possible sur cette voiture (diesel, électrique, ni débit d'air ni cylindrée), (2) trop peu de données
+  const fuelNa = fuelWhy && fuelWhy !== 'few' ? 1 : 2;
+  const fuelL100Part = fuelPart ? (100 * t.fuel.l) / kmFuel : null;
   const l100 = (l, k) => (fuelOk && k >= 0.5 ? (100 * l) / k : null);
   const gearTotal = Object.values(t.gears.time).reduce((s, x) => s + x, 0);
   const brakeOk = t.sec.engine > 0 && t.sec.brakeKnown >= 0.8 * t.sec.engine;
@@ -492,17 +517,23 @@ function summarize(t) {
     // Carburant (estimé)
     fuelOk,
     fuelNa,
+    fuelWhy,
+    fuelPart,
+    // 'map' : surtout depuis la pression collecteur ; 'maf' : débit d'air
+    fuelSrc: t.sec.fuelEst > 0 ? ((t.sec.fuelMap || 0) > 0.5 * t.sec.fuelEst ? 'map' : 'maf') : '',
+    fuelCoverPct: pct(t.sec.fuelEst, t.sec.engine),
     fuelL: fuelOk ? t.fuel.l : null,
-    fuelL100: l100(t.fuel.l, km),
-    fuelLh: fuelOk && t.sec.engine > 0 ? t.fuel.l / (t.sec.engine / 3600) : null,
-    fuelIdleLh: fuelOk && t.sec.idle > 60 ? t.fuel.idle / (t.sec.idle / 3600) : null,
-    fuelMovingL100: l100(t.fuel.moving, km),
+    fuelL100: fuelOk ? l100(t.fuel.l, km) : fuelL100Part,
+    fuelLh: fuelAny && t.sec.fuelEst > 0 ? t.fuel.l / (t.sec.fuelEst / 3600) : null,
+    fuelIdleLh: fuelAny && idleFuel > 60 ? t.fuel.idle / (idleFuel / 3600) : null,
+    fuelMovingL100: fuelOk ? l100(t.fuel.moving, km) : fuelPart ? (100 * t.fuel.moving) / kmFuel : null,
     fuelIdlePct: fuelOk ? pct(t.fuel.idle, t.fuel.l) : null,
     fuelGreenPct: fuelOk ? pct(t.fuel.green, t.fuel.l) : null,
     fuelAbovePct: fuelOk ? pct(t.fuel.above, t.fuel.l) : null,
     fuelGreenL100: l100(t.fuel.green, t.km.green),
     fuelAboveL100: l100(t.fuel.above, t.km.above),
-    co2gkm: fuelOk && enoughKm ? (t.fuel.l * CO2_KG_PER_L[kind] * 1000) / km : null,
+    co2gkm: fuelOk && enoughKm ? (t.fuel.l * CO2_KG_PER_L[kind] * 1000) / km
+      : fuelL100Part !== null ? fuelL100Part * CO2_KG_PER_L[kind] * 10 : null,
     co2kg: fuelOk ? t.fuel.l * CO2_KG_PER_L[kind] : null,
     // Zone verte (véhicule roulant)
     greenPct: pct(t.sec.green, t.sec.moving),

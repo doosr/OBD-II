@@ -508,9 +508,13 @@ function draw(doc, report, opts) {
   row('Temps moteur tournant (Vitesse, Régime moteur)', '', { link: 'g2', text: 'Graphique 2 / Tableau 2' });
 
   const fna = s ? s.fuelNa : 2;
-  const fv = (x, d = 1) => (s && isNum(x) ? fmt(x, d) : NA(fna));
+  // Pression collecteur lue mais cylindrée inconnue : ce qu'il manque, plutôt que « non disponible »
+  const fv = (x, d = 1) => (s && isNum(x) ? fmt(x, d) : s?.fuelWhy === 'need_disp' ? 'Cylindrée à renseigner' : NA(fna));
   sub('Résultat du parcours');
   row('Consommation moyenne (3)', 'l/100km', fv(s?.fuelL100));
+  if (s?.fuelPart && isNum(s.fuelCoverPct)) {
+    row('Part du temps moteur où la consommation est estimée (3)', '%', fmt(s.fuelCoverPct, 0));
+  }
   row('Carburant consommé (3)', 'l', fv(s?.fuelL, 2));
   row('Consommation moyenne moteur tournant (3)', 'l/h', fv(s?.fuelLh, 2));
   row('Consommation moyenne véhicule roulant (3)', 'l/100km', fv(s?.fuelMovingL100));
@@ -625,7 +629,7 @@ function draw(doc, report, opts) {
   section = null;
   note('(1) : Non disponible pour ce véhicule (signal non fourni par la voiture ou non lu par le boîtier).');
   note('(2) : Pas assez de données sur la période pour cette valeur.');
-  note('(3) : Estimation à partir du débit d\'air (MAF) et des corrections de mélange, moteurs essence uniquement ; injection coupée en décélération comptée à 0.');
+  note('(3) : Estimation à partir du débit d\'air (MAF) ou, sans débitmètre, de la pression collecteur, du régime et de la cylindrée (environ ±10-15 %), et des corrections de mélange ; moteurs essence uniquement ; injection coupée en décélération comptée à 0. Estimation sur une partie des parcours seulement : moyennes calculées sur cette partie.');
   note(`(4) : Zone verte = plage de régime économique de ce véhicule${s?.band ? ` (${fmt(s.band.lo, 0)}-${fmt(s.band.hi, 0)} tr/min)` : ''}, mesurée véhicule roulant.`);
   note('(5) : Pied levé estimé : papillon des gaz revenu à sa position fermée, apprise pendant le parcours.');
   note('(6) : Seulement si le contacteur de frein est lu par le boîtier (page Moteur & Boîte, « Contacteurs de pédales »).');

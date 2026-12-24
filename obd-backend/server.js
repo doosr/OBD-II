@@ -23,6 +23,7 @@ const driveProfile = require('./drive_profile');
 const moduleTables = require('./module_tables');
 const pedals = require('./pedals');
 const profiles = require('./vehicle_profiles');
+const fuelEstimate = require('./fuel_rate');
 const tripStats = require('./trip_stats');
 const gpsTrack = require('./gps_track');
 const weatherNow = require('./weather_now');
@@ -298,6 +299,8 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     engine: vehicleEngine,
     fuel: payload.fuel || store.activeVehicle.fuel || 'gasoline',
     cyl: Number(payload.cyl || store.activeVehicle.cyl || 4),
+    // Cylindrée (litres) : saisie (carte grise P.1) ou motorisation ; consommation sans débitmètre
+    disp_l: fuelEstimate.displacementL(store.activeVehicle),
     // Boîte utilisée par le boîtier pour son conseil éco ; sinon celle du véhicule actif. Le
     // boîtier ne connaît que auto / manual : « auto » d'une voiture CVT reste « cvt » ici
     gearbox: payload.gearbox === 'auto' && store.activeVehicle.gearbox === 'cvt'
@@ -394,7 +397,10 @@ function vehicleView() {
     ...store.activeVehicle,
     vinMode: vinMode(),
     profileAt: saved ? saved.savedAt : null,
-    profileNew: Boolean(saved) && Boolean(vin) && autoVehicle.newSheetVin === vin
+    profileNew: Boolean(saved) && Boolean(vin) && autoVehicle.newSheetVin === vin,
+    // Cylindrée lue dans la motorisation (litres, 0 si absente ou ambiguë) : utilisée tant que la
+    // cylindrée n'est pas saisie (consommation des moteurs sans débitmètre)
+    dispAutoL: fuelEstimate.displacementFromText(store.activeVehicle.engine)
   };
 }
 
@@ -512,10 +518,16 @@ async function vehicleFromVin(vin, frame = {}) {
   return result;
 }
 
+// Cylindrée en cm³ (50 à 10 000), 0 si absente
+function cleanCc(x) {
+  const n = Math.round(Number(x));
+  return n >= 50 && n <= 10000 ? n : 0;
+}
+
 // Véhicule vide (valeurs par défaut) : base d'une fiche reprise
 function emptyVehicle() {
   return {
-    make: 'Inconnu', model: 'Inconnu', year: '—', engine: '—', fuel: 'gasoline', cyl: 4, gearbox: 'manual', gears: 0,
+    make: 'Inconnu', model: 'Inconnu', year: '—', engine: '—', fuel: 'gasoline', cyl: 4, displacementCc: 0, gearbox: 'manual', gears: 0,
     ...driveProfile.cleanSpecs({}), ...driveProfile.cleanTransmission({})
   };
 }
@@ -552,6 +564,10 @@ async function decodeVehicle(vin, frame = {}) {
       engine: pick(prev.engine, vEngine, '—'),
       fuel: keepManual && prev.fuel ? prev.fuel : vFuel,
       cyl: keepManual && prev.cyl ? Number(prev.cyl) : (Number(notGuess(v.cylinders, '4')) || 4),
+      // Cylindrée : saisie gardée, sinon celle du décodage (NHTSA, tables PSA : « 1598 cm3 », « 1.4 L »)
+      displacementCc: keepManual && cleanCc(prev.displacementCc)
+        ? cleanCc(prev.displacementCc)
+        : cleanCc(Math.round(fuelEstimate.displacementFromText(v.displacement) * 1000)),
       // Boîte : saisie gardée, sinon NHTSA (« Automatic », « CVT », nombre de rapports) ou
       // moteur (« 7DCT », « BVM5 »…), sinon manuelle / nombre de rapports non renseigné
       gearbox: keepManual && prev.gearbox ? prev.gearbox : (gearboxFrom(`${v.transmission || ''} ${vEngine}`) || 'manual'),
@@ -1005,6 +1021,13 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     } catch (e) {
       console.error('[TRIP] Statistiques de parcours :', e.message);
     }
+  }
+  // Consommation en direct (tableau de bord) aussi pour une trame hors test
+  if (frame.fuel_lh === undefined) {
+    const fr = fuelEstimate.fuelRate(frame, { kind: fuelEstimate.fuelKind(frame.fuel), dispL: frame.disp_l, footOff: null });
+    frame.fuel_lh = fr.lh;
+    frame.fuel_src = fr.src || '';
+    frame.fuel_why = fr.why || '';
   }
   lastIngestTimestamp = Date.now();
   if (source !== 'simulator') lastBoxTimestamp = lastIngestTimestamp;
@@ -1583,6 +1606,8 @@ app.post('/api/obd/vehicle', requireAdmin, async (req, res) => {
   Object.assign(store.activeVehicle, driveProfile.cleanSpecs(Object.fromEntries(
     ['powerKw', 'powerRpm', 'torqueNm', 'torqueRpm'].map(k => [k, b[k] !== undefined ? b[k] : (keepSpecs ? prevVehicle[k] : '')])
   )));
+  // Cylindrée (cm³, carte grise P.1) : mêmes règles
+  store.activeVehicle.displacementCc = cleanCc(b.displacementCc !== undefined ? b.displacementCc : (keepSpecs ? prevVehicle.displacementCc : 0));
   // Pneu et rapports de boîte (page Moteur & Boîte) : mêmes règles
   Object.assign(store.activeVehicle, driveProfile.cleanTransmission(Object.fromEntries(
     Object.keys(driveProfile.cleanTransmission()).map(k => [k, b[k] !== undefined ? b[k] : (keepSpecs ? prevVehicle[k] : undefined)])

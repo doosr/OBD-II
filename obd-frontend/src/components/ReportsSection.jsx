@@ -35,8 +35,10 @@ function DrivingSummary({ driving }) {
   }
   const alerts = (s.alerts || []).reduce((n, a) => n + (a.count || 0), 0);
   const fuelSub = hasNum(s.fuelL100)
-    ? 'estimée (débit d’air)'
-    : s.kind === 'diesel' ? 'non estimée sur un diesel' : 'non disponible';
+    ? `estimée (${s.fuelSrc === 'map' ? 'pression collecteur' : 'débit d’air'})${s.fuelPart && hasNum(s.fuelCoverPct) ? ` · sur ${fmtNum(s.fuelCoverPct, 0)} % du temps moteur` : ''}`
+    : s.fuelWhy === 'need_disp' ? 'cylindrée à renseigner (onglet Véhicule)'
+      : s.fuelWhy === 'few' && s.fuelSrc ? `estimation en cours (${s.fuelSrc === 'map' ? 'pression collecteur' : 'débit d’air'}) : 2 min et 0,5 km nécessaires`
+      : s.kind === 'diesel' ? 'non estimée sur un diesel' : 'non disponible';
   const tiles = [
     ['Distance', `${fmtNum(s.distanceKm, 1)} km`, `${s.tripCount} parcours`],
     ['Moteur tournant', fmtDuration(s.engineSec), `ralenti ${fmtNum(s.idlePct, 0)} %`],

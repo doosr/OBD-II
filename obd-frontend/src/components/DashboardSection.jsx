@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { LineChart } from 'lucide-react';
 import HealthScoreCard from './HealthScoreCard';
 import EcoDriveCard from './EcoDriveCard';
@@ -7,6 +7,64 @@ import AiDiagnosisCard from './AiDiagnosisCard';
 import Mode06Card from './Mode06Card';
 import TwinCard from './TwinCard';
 import { fmtKm, fmtNum, hasNum } from '../lib/pids';
+
+// Pourquoi pas de consommation en direct (serveur : fuel_rate.js, frame.fuel_why)
+const FUEL_WHY = {
+  diesel: 'Diesel : non estimée (pas de débit de carburant OBD)',
+  electric: 'Véhicule électrique',
+  need_disp: 'Cylindrée à renseigner (onglet Véhicule)',
+  no_air: 'Débit d’air non fourni par la voiture',
+  off: 'Moteur arrêté'
+};
+
+// Consommation estimée par le serveur (débit d'air, ou pression collecteur × cylindrée), lissée
+// sur les 5 dernières trames (≈ 10 s) ; moyenne du test en cours (partie estimée)
+function FuelCard({ liveData }) {
+  const buf = useRef([]);
+  const smooth = useMemo(() => {
+    if (!liveData) return null;
+    if (hasNum(liveData.fuel_lh)) {
+      buf.current = [...buf.current.slice(-4), { lh: liveData.fuel_lh, v: hasNum(liveData.speed) ? liveData.speed : 0 }];
+    } else {
+      buf.current = [];
+      return null;
+    }
+    const n = buf.current.length;
+    const lh = buf.current.reduce((s, x) => s + x.lh, 0) / n;
+    const v = buf.current.reduce((s, x) => s + x.v, 0) / n;
+    return { lh, v };
+  }, [liveData?.isoTime]);
+  const src = liveData?.fuel_src === 'map' ? 'estimée (pression collecteur)' : 'estimée (débit d’air)';
+  const trip = liveData?.trip_fuel;
+  const avg = trip && trip.km >= 0.5 ? (100 * trip.l) / trip.km : null;
+  let value = '—';
+  let unit = '';
+  let sub = liveData?.obd_ready ? (FUEL_WHY[liveData?.fuel_why] || 'Non disponible') : 'En attente de la voiture';
+  if (smooth) {
+    if (smooth.v >= 5) {
+      const l100 = (100 * smooth.lh) / smooth.v;
+      value = l100 > 99 ? '>99' : fmtNum(l100, 1);
+      unit = 'l/100';
+      sub = `${fmtNum(smooth.lh, 1)} l/h · ${src}`;
+    } else {
+      value = fmtNum(smooth.lh, 1);
+      unit = 'l/h';
+      sub = `à l’arrêt · ${src}`;
+    }
+  }
+  return (
+    <div className="stat-card">
+      <div className="stat-label">Consommation</div>
+      <div className="stat-value">
+        {value} {unit && <small style={{ fontSize: '0.6em' }}>{unit}</small>}
+      </div>
+      <div className="stat-sub">{sub}</div>
+      {hasNum(avg) && (
+        <div className="stat-sub" style={{ marginTop: 2 }}>Moyenne du test : {fmtNum(avg, 1)} l/100 ({fmtNum(trip.km, 1)} km)</div>
+      )}
+    </div>
+  );
+}
 
 export default function DashboardSection({
   liveData, streamData, activeVehicle, onOpenActiveReport, onOpenCharts, onOpenPerformance, onOpenTwin, aiState, setAiState, notify
@@ -109,6 +167,7 @@ export default function DashboardSection({
           </div>
           <div className="stat-sub">Charge moteur</div>
         </div>
+        <FuelCard liveData={liveData} />
         <div className="stat-card">
           <div className="stat-label">Kilométrage</div>
           <div className="stat-value">

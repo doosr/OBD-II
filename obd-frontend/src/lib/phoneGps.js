@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { API_BASE } from '../api';
 import { getRoadLive, roadSummary } from './roadInfo';
+import { reportForServer } from './weather';
 
 // Position GPS du téléphone du conducteur (navigator.geolocation), envoyée au serveur toutes les
 // 2 s (POST /api/gps, gps_track.js) pour la page « Carte & trajets ». Le téléphone est déjà dans la
@@ -70,7 +71,7 @@ async function send(fix) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       // Limitation et panneaux devant (calculés ici) : le jumeau du PC les affiche aussi
-      body: JSON.stringify({ ...fix, road: roadSummary(getRoadLive()) })
+      body: JSON.stringify({ ...fix, road: roadSummary(getRoadLive()), wxReport: reportForServer() })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.success === false) throw new Error(data.error || `Erreur HTTP ${res.status}`);

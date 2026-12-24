@@ -103,6 +103,11 @@ export const VOICE_EXAMPLES = {
     { kind: 'hazard', hazard: 'camera', dist: 300, limit: 90 },
     { kind: 'hazard', hazard: 'stop', dist: 100 },
     { kind: 'hazard', hazard: 'bump', dist: 100 },
+    { kind: 'hazard', hazard: 'curve', sub: 'right', dist: 200 },
+    { kind: 'hazard', hazard: 'roundabout', dist: 250 },
+    { kind: 'hazard', hazard: 'rail', sub: 'nobarrier', dist: 250 },
+    { kind: 'weather', sub: 'first_rain' },
+    { kind: 'weather', sub: 'rain_soon', min: 30 },
     { kind: 'weather', sub: 'rain' },
     { kind: 'wet_speed', limit: 110 },
     { kind: 'weather', sub: 'fog' },
@@ -209,13 +214,26 @@ const HAZARD_LABEL = {
   city: ['Entrée d’agglomération', 'دخول المدينة'],
   limit_sign: ['Panneau de limitation', 'علامة تحديد السرعة'],
   curve: ['Virage dangereux', 'منعطف خطير'],
-  school: ['Zone école', 'منطقة مدرسة'],
+  school: ['Zone scolaire', 'منطقة مدرسية'],
   animals: ['Passage d’animaux', 'عبور الحيوانات'],
   slippery: ['Chaussée glissante', 'طريق زلق'],
   rocks: ['Chutes de pierres', 'تساقط الحجارة'],
   pedestrians: ['Piétons', 'عبور الراجلين'],
   intersection: ['Intersection dangereuse', 'تقاطع خطير'],
+  roundabout: ['Giratoire', 'مفترق دائري'],
+  toll: ['Péage', 'محطة استخلاص'],
+  no_overtaking: ['Dépassement interdit', 'ممنوع التجاوز'],
   hazard: ['Danger', 'خطر']
+};
+// Variantes : passage à niveau avec / sans barrière, virage à gauche / à droite, ralentisseurs
+const SUB_LABEL = {
+  'rail:nobarrier': ['Passage à niveau sans barrière', 'معبر سكة حديدية بدون حاجز'],
+  'rail:barrier': ['Passage à niveau avec barrières', 'معبر سكة حديدية بحاجز'],
+  'curve:left': ['Virage serré à gauche', 'منعطف خطير إلى اليسار'],
+  'curve:right': ['Virage serré à droite', 'منعطف خطير إلى اليمين'],
+  'bump:table': ['Plateau ralentisseur', 'مخفّض السرعة'],
+  'bump:chicane': ['Chicane', 'منعرجات لتخفيض السرعة'],
+  'bump:rumble': ['Bandes rugueuses', 'شرائط تخفيض السرعة']
 };
 // Conseils météo (lib/weather.js weatherAdviceKinds), du plus grave au moins grave
 const WEATHER_PHRASE = {
@@ -224,12 +242,13 @@ const WEATHER_PHRASE = {
   snow: ['Neige : roulez doucement et freinez en douceur.', 'ثلوج: قُد ببطء وفرمل بلطف.'],
   rain_heavy: ['Forte pluie : réduisez votre vitesse, risque d’aquaplaning.', 'أمطار غزيرة: خفّف السرعة، خطر الانزلاق المائي.'],
   fog: ['Brouillard : allumez les feux de brouillard et ralentissez.', 'ضباب: شغّل أضواء الضباب وخفّف السرعة.'],
-  rain: ['Pluie détectée : allumez les feux et augmentez les distances de sécurité.', 'تم رصد أمطار: شغّل الأضواء وزِد مسافة الأمان.'],
+  first_rain: ['Premières pluies : chaussée très glissante. Ralentissez et doublez les distances.', 'أولى الأمطار: الطريق زلق جداً. خفّف السرعة وضاعف مسافة الأمان.'],
+  rain: ['Pluie : allumez les feux de croisement et doublez les distances de sécurité.', 'أمطار: شغّل الأضواء المنخفضة وضاعف مسافة الأمان.'],
   wind: ['Vent fort : tenez fermement le volant.', 'رياح قوية: أمسك المقود بثبات.']
 };
 
 export function hazardLabel(kind, sub) {
-  const l = HAZARD_LABEL[kind === 'hazard' && sub ? sub : kind] || HAZARD_LABEL.hazard;
+  const l = SUB_LABEL[`${kind}:${sub}`] || HAZARD_LABEL[kind === 'hazard' && sub ? sub : kind] || HAZARD_LABEL.hazard;
   return { fr: l[0], ar: l[1] };
 }
 
@@ -280,6 +299,11 @@ export function phraseFor(a) {
         ? { fr: `Chaussée mouillée : vitesse limitée à ${a.limit}. Ralentissez.`, ar: `الطريق مبلل: السرعة المحددة ${a.limit}. خفّف السرعة.` }
         : { fr: 'Chaussée mouillée : réduisez votre vitesse.', ar: 'الطريق مبلل: خفّف السرعة.' };
     case 'weather': {
+      if (a.sub === 'rain_soon') {
+        return a.min
+          ? { fr: `Pluie attendue dans ${a.min} minutes.`, ar: `أمطار متوقعة خلال ${a.min} دقيقة.` }
+          : { fr: 'Pluie attendue bientôt.', ar: 'أمطار متوقعة قريباً.' };
+      }
       const w = WEATHER_PHRASE[a.sub] || WEATHER_PHRASE.rain;
       return { fr: w[0], ar: w[1] };
     }

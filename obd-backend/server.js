@@ -1305,6 +1305,8 @@ app.post('/api/gps', (req, res) => {
   try {
     const r = gpsTrack.onFix(store, fix, { test: store.currentTest, frame: latestTelemetry });
     // Météo du lieu (pluie…) pour tous les écrans, sans coordonnées (weather_now.js)
+    // Réponse du conducteur (« Il pleut » / « Il ne pleut pas ») : tous les écrans tout de suite
+    if (weatherNow.setReport(req.body.wxReport) && weatherNow.view()) broadcastWs({ type: 'weather', weather: weatherNow.view() });
     weatherNow.onFix(fix.lat, fix.lon, (weather) => broadcastWs({ type: 'weather', weather })).catch(() => {});
     // Limitation et panneaux devant, calculés par le téléphone : jumeau numérique des autres écrans
     const road = roadNow.onFix(req.body.road);

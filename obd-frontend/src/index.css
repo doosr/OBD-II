@@ -1296,3 +1296,39 @@ code, .mono {
 .twin-road-remote { color: var(--cyan); font-weight: 700; }
 /* La scène 3D reste sombre en thème blanc : texte clair sur ses étiquettes */
 .twin-road-next, .twin-road-wx { color: #e2e8f0; }
+
+/* ─── Panneaux dessinés (lib/roadSigns.js), carte de conduite, pluie signalée ─── */
+.road-sign-ico { display: inline-flex; flex: none; line-height: 0; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.35)); }
+.road-sign-ico svg { display: block; }
+.road-sign-mk { position: relative; width: 28px; height: 28px; line-height: 0; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)); }
+.road-sign-mk svg { display: block; }
+.road-sign-mk small { position: absolute; bottom: -11px; left: 50%; transform: translateX(-50%); background: #fff; color: #111; border: 2px solid #d71920; border-radius: 9px; font: 800 9px/1.2 Arial, sans-serif; padding: 0 3px; }
+.road-sign-mk.k-signals, .road-sign-mk.k-crossing, .road-sign-mk.k-give_way { transform: scale(0.8); }
+.gps-hud { position: absolute; top: 10px; left: 10px; z-index: 450; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; }
+.gps-hud-limit { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 40px; background: rgba(15, 23, 42, 0.82); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); }
+.gps-hud-speed { color: #f8fafc; font: 800 1.6rem/1 'JetBrains Mono', monospace; }
+.gps-hud-speed small { font-size: 0.7rem; color: #94a3b8; margin-left: 3px; }
+.gps-hud-limit.near .gps-hud-speed b { color: #fb923c; }
+.gps-hud-limit.over .gps-hud-speed b { color: #f87171; }
+.gps-hud-next { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 12px; background: rgba(15, 23, 42, 0.82); color: #e2e8f0; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); max-width: 260px; }
+.gps-hud-next b { display: block; font: 800 1.05rem/1.1 'JetBrains Mono', monospace; color: #fff; }
+.gps-hud-next span { display: block; font-size: 0.76rem; line-height: 1.3; }
+.gps-hud-wx { padding: 5px 10px; border-radius: 10px; background: rgba(15, 23, 42, 0.82); color: #e2e8f0; font-size: 0.8rem; }
+.gps-hud-over { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 450; padding: 8px 16px; border-radius: 10px; background: #dc2626; color: #fff; font-weight: 800; font-size: 0.92rem; box-shadow: 0 2px 12px rgba(220, 38, 38, 0.5); pointer-events: none; animation: gpsOverPulse 1s ease-in-out infinite alternate; }
+@keyframes gpsOverPulse { from { opacity: 1; } to { opacity: 0.7; } }
+.gps-full-btn { position: absolute; top: 10px; right: 10px; z-index: 460; width: 38px; height: 38px; border-radius: 10px; border: 1px solid rgba(0, 0, 0, 0.2); background: #fff; color: #0f172a; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.3); }
+.gps-map-wrap.full { position: fixed; inset: 0; z-index: 3000; background: #0f172a; }
+.gps-map-wrap.full .gps-map { height: 100%; border-radius: 0; border: none; }
+.gps-map-wrap.full .gps-hud-limit { padding-right: 16px; }
+.gps-map-wrap.full .gps-hud-speed { font-size: 2.2rem; }
+.wx-report { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; font-size: 0.8rem; color: var(--text2); }
+.wx-report small { color: var(--text3); font-size: 0.72rem; }
+.wx-line small.wx-alert { color: var(--orange); font-weight: 600; }
+.twin-road-signs { display: flex; align-items: center; gap: 6px; }
+.twin-road-next .road-sign-ico, .twin-road-list .road-sign-ico { filter: none; }
+.gps-road-top .road-sign-ico { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.3)); }
+@media (max-width: 640px) { .gps-hud { top: 8px; left: 8px; } .gps-hud-next { max-width: 200px; } }
+/* Plein écran : le flou (backdrop-filter) et l'animation de la carte enfermeraient la carte fixe */
+.card.full-host { backdrop-filter: none; -webkit-backdrop-filter: none; animation: none; }
+.gps-hazards li b, .twin-road-list li b { white-space: nowrap; }
+.gps-hazards li > span:not(.road-sign-ico) { flex: 1; min-width: 0; }

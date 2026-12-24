@@ -10,8 +10,10 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const MAX_AGE_MS = 30000;
-const KINDS = new Set(['camera', 'stop', 'give_way', 'signals', 'crossing', 'rail', 'bump', 'city', 'limit_sign', 'hazard']);
-const SUBS = new Set(['', 'curve', 'school', 'animals', 'slippery', 'rocks', 'pedestrians', 'intersection']);
+const KINDS = new Set(['camera', 'stop', 'give_way', 'signals', 'crossing', 'rail', 'bump', 'city', 'limit_sign', 'hazard',
+  'roundabout', 'toll', 'school', 'curve', 'no_overtaking']);
+const SUBS = new Set(['', 'curve', 'school', 'animals', 'slippery', 'rocks', 'pedestrians', 'intersection',
+  'left', 'right', 'nobarrier', 'barrier', 'table', 'chicane', 'rumble', 'sign', 'area']);
 const HIGHWAYS = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street',
   'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link', 'road']);
 const SRC = new Set(['', 'tag', 'zone', 'est']);
@@ -33,7 +35,8 @@ function clean(r) {
       kind: h.kind,
       sub: SUBS.has(h.sub || '') ? (h.sub || '') : '',
       dist: int(h.dist, 0, 5000) ?? 0,
-      limit: int(h.limit, 5, 200)
+      limit: int(h.limit, 5, 200),
+      safe: int(h.safe, 5, 200)   // virage : vitesse conseillée
     }));
   return {
     limit: int(r.limit, 5, 200),
@@ -45,6 +48,7 @@ function clean(r) {
     speed: r.speed === null || r.speed === undefined ? null : int(r.speed, 0, 400),
     speedSrc: r.speedSrc === 'box' ? 'box' : '',
     highway: HIGHWAYS.has(r.highway) ? r.highway : '',
+    noOvertaking: r.noOvertaking === true,
     moving: r.moving === true,
     hazards
   };

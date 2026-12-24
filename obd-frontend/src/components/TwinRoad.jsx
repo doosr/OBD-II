@@ -1,11 +1,12 @@
 import React from 'react';
 import { Crosshair, MapPin } from 'lucide-react';
-import { ROAD_KIND_ICON, useRoadData, useRoadSpeedView, useRoadView } from '../lib/roadInfo';
+import { useRoadData, useRoadSpeedView, useRoadView } from '../lib/roadInfo';
 import { hazardLabel } from '../lib/voice';
 import { setPhoneGpsOn, usePhoneGps } from '../lib/phoneGps';
 import { CarSpeed, SpeedSign } from './RoadBadge';
-import WeatherLine from './WeatherLine';
-import { useWeather, useWeatherRaw } from '../lib/weather';
+import RoadSignIcon from './RoadSignIcon';
+import WeatherLine, { RainReport } from './WeatherLine';
+import { useRainReport, useWeather, useWeatherRaw } from '../lib/weather';
 
 // Panneaux de signalisation dans le jumeau numérique : limitation de la route suivie et dangers
 // devant la voiture (GPS du téléphone + OpenStreetMap, hooks/useRoadGuide.js), météo du lieu
@@ -45,18 +46,21 @@ export function TwinRoadOverlay({ liveData }) {
   const next = mainAhead(live);
   const bad = w && w.level !== 'ok';
   const fx = wxFx(w);
-  if (!fx && (!live || (!live.limit && !next)) && !bad) return null;
+  if (!fx && (!live || (!live.limit && !next && !live.rs?.noOvertaking)) && !bad) return null;
   const l = next ? hazardLabel(next.kind, next.sub) : null;
   return (
     <>
     {fx && <div className={`twin-wx ${fx}`} aria-hidden="true" />}
     <div className={`twin-road ${live?.level || ''}`}>
-      {live?.limit ? <SpeedSign limit={live.limit} estimated={live.limitSrc === 'est'} wet={live.wetLowered} size={54} /> : null}
+      <div className="twin-road-signs">
+        {live?.limit ? <SpeedSign limit={live.limit} estimated={live.limitSrc === 'est'} wet={live.wetLowered} size={54} /> : null}
+        {live?.rs?.noOvertaking && <RoadSignIcon kind="no_overtaking" size={44} />}
+      </div>
       {bad && <div className={`twin-road-wx ${w.level}`}>{w.icon} {w.label}</div>}
       {next && (
         <div className={`twin-road-next k-${next.kind}`}>
-          <span className="twin-road-ico">{ROAD_KIND_ICON[next.kind] || '⚠️'}</span>
-          <span>{l.fr}</span>
+          <RoadSignIcon kind={next.kind} sub={next.sub} limit={next.kind === 'limit_sign' ? next.limit : null} size={30} />
+          <span>{l.fr}{next.kind === 'curve' && next.safe ? ` · ≈ ${next.safe} km/h` : ''}</span>
           <b>{next.dist} m</b>
         </div>
       )}
@@ -78,7 +82,8 @@ export function TwinRoadPanel({ onOpenMap, liveData }) {
   const gps = usePhoneGps();
   const road = useRoadData();
   const wx = useWeatherRaw();
-  const list = ahead(live, 4);
+  const rainRep = useRainReport();
+  const list = ahead(live, 5);
   return (
     <section className="twin-panel">
       <div className="twin-panel-head">
@@ -89,6 +94,7 @@ export function TwinRoadPanel({ onOpenMap, liveData }) {
         <>
           <div className="twin-road-row">
             <SpeedSign limit={live.limit} estimated={live.limitSrc === 'est'} wet={live.wetLowered} size={50} />
+            {live.rs?.noOvertaking && <RoadSignIcon kind="no_overtaking" size={40} />}
             <div>
               <div className={`twin-road-speed ${live.level || ''}`}><CarSpeed speed={live.speed} /><span>km/h</span></div>
               {live.speed === null && <div className="twin-road-name">Vitesse actuelle : boîtier non connecté</div>}
@@ -101,18 +107,19 @@ export function TwinRoadPanel({ onOpenMap, liveData }) {
             </div>
           </div>
           <WeatherLine w={w} error={wx.error} limit={live.limit} limitBase={live.limitBase} wetLowered={live.wetLowered} compact />
+          {gps.on && !live.remote && <RainReport report={rainRep} />}
           {list.length ? (
             <ul className="twin-road-list">
               {list.map((h) => (
                 <li key={h.id} className={`k-${h.kind}`}>
-                  <span>{ROAD_KIND_ICON[h.kind] || '⚠️'}</span>
-                  <span>{hazardLabel(h.kind, h.sub).fr}{h.limit ? ` · ${h.limit} km/h` : ''}</span>
+                  <RoadSignIcon kind={h.kind} sub={h.sub} limit={h.kind === 'limit_sign' ? h.limit : null} size={22} />
+                  <span>{hazardLabel(h.kind, h.sub).fr}{h.kind === 'curve' && h.safe ? ` · ≈ ${h.safe} km/h` : h.limit && h.kind !== 'limit_sign' ? ` · ${h.limit} km/h` : ''}</span>
                   <b>{h.dist} m</b>
                 </li>
               ))}
             </ul>
           ) : (
-            <div className="twin-road-empty">{live.heading === null ? 'Roulez pour voir les panneaux devant.' : 'Aucun panneau connu dans les 600 m.'}</div>
+            <div className="twin-road-empty">{live.heading === null ? 'Roulez pour voir les panneaux devant.' : 'Aucun panneau connu devant.'}</div>
           )}
         </>
       ) : (

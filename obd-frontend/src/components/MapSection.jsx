@@ -1,17 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Crosshair, Lock, MapPin, Play, RefreshCw, Route, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { Crosshair, Lock, MapPin, Maximize2, Minimize2, Play, RefreshCw, Route, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { API_BASE, apiFetch, getAdminToken } from '../api';
 import { GPS_STATUS_TEXT, gpsSecure, gpsSupported, setPhoneGpsOn, usePhoneGps } from '../lib/phoneGps';
-import { ROAD_KIND_ICON, ensureRoadData, roadState, speedLevel, useCarSpeed, useRoadData, useRoadLive } from '../lib/roadInfo';
+import { ensureRoadData, roadState, speedLevel, useCarSpeed, useRoadData, useRoadLive } from '../lib/roadInfo';
 import {
   LANG_CHOICES, VOICE_EXAMPLES, hazardLabel, phraseFor, setLastSpoken, speakMessage, useLastSpoken,
   useVoiceSettings, voiceSupported
 } from '../lib/voice';
 import { CarSpeed, SpeedSign } from './RoadBadge';
-import WeatherLine from './WeatherLine';
-import { classifyWeather, ensureWeather, useWeatherRaw, wetLimit } from '../lib/weather';
+import RoadSignIcon from './RoadSignIcon';
+import WeatherLine, { RainReport } from './WeatherLine';
+import { signSvg } from '../lib/roadSigns';
+import { ensureWeather, useRainReport, useWeatherRaw, weatherFrom, wetLimit } from '../lib/weather';
 
 // Page « Carte & trajets » : position du téléphone du conducteur (lib/phoneGps.js), route suivie
 // avec sa limitation, panneaux et dangers devant (lib/roadInfo.js, OpenStreetMap), guidage vocal
@@ -32,25 +34,54 @@ const fmtDate = (iso) => new Date(iso).toLocaleString('fr-FR', { day: '2-digit',
 const fmtTime = (sec) => new Date(sec * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const ago = (s) => (s === null || s === undefined ? '' : s < 60 ? `il y a ${s} s` : s < 3600 ? `il y a ${Math.round(s / 60)} min` : `il y a ${Math.round(s / 3600)} h`);
 const FREQUENT = new Set(['signals', 'crossing', 'give_way']);
-// Fonds de carte. OpenStreetMap refuse les tuiles (403 « Access blocked ») sans l'adresse du site ;
-// CARTO (même carte OpenStreetMap, autres serveurs) sert de secours. Choix gardé sur cet appareil.
+// Fonds de carte (tous d'OpenStreetMap). OSM France : noms en français (en Tunisie, la carte
+// standard écrit surtout en arabe) ; « humanitaire » : routes très contrastées ; nuit : CARTO sombre.
+// OpenStreetMap refuse les tuiles (403 « Access blocked ») sans l'adresse du site ; CARTO sert de
+// secours. « Auto » : français le jour, sombre la nuit. Choix gardé sur cet appareil.
+const OSM_ATTR = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>';
 const TILES = {
+  osmfr: {
+    label: 'OSM France (noms en français)',
+    url: 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
+    attribution: `${OSM_ATTR} · fond <a href="https://www.openstreetmap.fr/fonds-de-carte/" target="_blank" rel="noreferrer">OSM France</a>`,
+    maxZoom: 19
+  },
   osm: {
     label: 'OpenStreetMap',
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>',
+    attribution: OSM_ATTR,
+    maxZoom: 19
+  },
+  hot: {
+    label: 'Routes très lisibles',
+    url: 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
+    attribution: `${OSM_ATTR} · fond humanitaire <a href="https://www.openstreetmap.fr/fonds-de-carte/" target="_blank" rel="noreferrer">OSM France</a>`,
     maxZoom: 19
   },
   carto: {
     label: 'CARTO (secours)',
     url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>',
+    attribution: `${OSM_ATTR} © <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>`,
+    maxZoom: 20,
+    subdomains: 'abcd'
+  },
+  dark: {
+    label: 'Nuit (sombre)',
+    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png',
+    attribution: `${OSM_ATTR} © <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>`,
     maxZoom: 20,
     subdomains: 'abcd'
   }
 };
+const TILE_CHOICES = [['auto', 'Auto (français le jour, sombre la nuit)'], ...Object.entries(TILES).map(([k, t]) => [k, t.label])];
 const TILES_KEY = 'mapTiles';
-const savedTiles = () => { try { return TILES[localStorage.getItem(TILES_KEY)] ? localStorage.getItem(TILES_KEY) : 'osm'; } catch { return 'osm'; } };
+const savedTiles = () => {
+  try { const v = localStorage.getItem(TILES_KEY); return v === 'auto' || TILES[v] ? v : 'auto'; } catch { return 'auto'; }
+};
+// Nuit : d'après la météo du lieu (is_day), sinon l'heure (19 h – 7 h)
+const isNight = (w) => (w && typeof w.isDay === 'boolean' ? !w.isDay : ((h) => h >= 19 || h < 7)(new Date().getHours()));
+// Zoom de conduite : plus large quand la voiture va vite
+const driveZoom = (v) => (v > 90 ? 15 : v > 50 ? 16 : 17);
 const GEAR = ['', '1re', '2e', '3e', '4e', '5e', '6e', '7e', '8e', '9e', '10e'];
 let exampleIndex = 0;
 
@@ -81,14 +112,18 @@ function speedRuns(points) {
   return runs;
 }
 
+// Panneau dessiné sur la carte (lib/roadSigns.js) ; limite du radar en dessous
 const signIcon = (n) => L.divIcon({
   className: '',
-  html: `<div class="road-ico k-${n.kind}">${ROAD_KIND_ICON[n.kind] || '⚠️'}${n.kind === 'camera' && n.limit ? `<small>${n.limit}</small>` : ''}</div>`,
-  iconSize: [26, 26],
-  iconAnchor: [13, 13]
+  html: `<div class="road-sign-mk k-${n.kind}">${signSvg(n.kind, { sub: n.sub, limit: n.kind === 'limit_sign' ? n.limit : null, size: 28 })}${n.kind === 'camera' && n.limit ? `<small>${n.limit}</small>` : ''}${n.kind === 'curve' && n.safe ? `<small>${n.safe}</small>` : ''}</div>`,
+  iconSize: [28, 28],
+  iconAnchor: [14, 14]
 });
+// Zoom minimal pour montrer un panneau (feux, passages piétons, cédez : de près ; giratoires : la
+// carte les dessine déjà)
+const minZoomFor = (n) => (n.kind === 'roundabout' ? 99 : FREQUENT.has(n.kind) ? 17 : n.kind === 'school' && n.sub === 'area' ? 15 : 14);
 
-function GpsMap({ me, track, signs, road, events, fitKey, follow, onUserMove, tiles = 'osm' }) {
+function GpsMap({ me, track, signs, extraSigns, road, path, events, fitKey, follow, onUserMove, tiles = 'osm', zoomSpeed = 0 }) {
   const el = useRef(null);
   const mapRef = useRef(null);
   const tileRef = useRef(null);
@@ -97,9 +132,11 @@ function GpsMap({ me, track, signs, road, events, fitKey, follow, onUserMove, ti
   moveRef.current = onUserMove;
   const [zoom, setZoom] = useState(5);
   const centered = useRef(false);
+  const zoomBand = useRef(0);
 
   useEffect(() => {
-    const map = L.map(el.current, { zoomControl: true }).setView([38, 6], 5);
+    const map = L.map(el.current, { zoomControl: false }).setView([36.5, 9.5], 6);
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
     layers.current = {
       road: L.layerGroup().addTo(map),
       trace: L.layerGroup().addTo(map),
@@ -174,30 +211,43 @@ function GpsMap({ me, track, signs, road, events, fitKey, follow, onUserMove, ti
     }));
     const map = mapRef.current;
     if (follow) {
-      if (!centered.current || map.getZoom() < 14) map.setView([me.lat, me.lon], Math.max(map.getZoom(), 16));
+      // Suit la voiture ; zoom de conduite selon la vitesse (changé seulement quand la vitesse change de palier)
+      const z = driveZoom(zoomSpeed);
+      if (!centered.current || map.getZoom() < 14 || (!me.old && z !== zoomBand.current)) map.setView([me.lat, me.lon], me.old ? Math.max(map.getZoom(), 16) : z);
       else map.panTo([me.lat, me.lon], { animate: true });
+      zoomBand.current = z;
       centered.current = true;
     }
   }, [me?.lat, me?.lon, me?.acc, me?.heading, me?.old, follow]);
 
-  // Panneaux et dangers (OpenStreetMap) ; passages piétons seulement de près
+  // Panneaux et dangers (OpenStreetMap) et virages calculés devant la voiture
+  const extraKey = (extraSigns || []).map((n) => n.id).join(',');
   useEffect(() => {
     const g = layers.current.signs;
     g.clearLayers();
-    if (!signs?.length || zoom < 14) return;
-    for (const n of signs) {
-      if (FREQUENT.has(n.kind) && zoom < 17) continue;   // feux, passages piétons, cédez : de près seulement
+    if (zoom < 14) return;
+    const seen = new Set();
+    for (const n of [...(extraSigns || []), ...(signs || [])]) {
+      if (seen.has(n.id) || zoom < minZoomFor(n)) continue;
+      seen.add(n.id);
       const l = hazardLabel(n.kind, n.sub);
-      g.addLayer(L.marker([n.lat, n.lon], { icon: signIcon(n) })
-        .bindTooltip(`${l.fr}${n.limit ? ` · ${n.limit} km/h` : ''}`));
+      const tip = n.kind === 'curve' && n.safe ? ` · ≈ ${n.safe} km/h conseillés` : n.limit ? ` · ${n.limit} km/h` : '';
+      g.addLayer(L.marker([n.lat, n.lon], { icon: signIcon(n), zIndexOffset: n.kind === 'camera' ? 500 : 0 })
+        .bindTooltip(`${l.fr}${n.kind === 'school' && n.sub === 'area' ? ' (école à proximité)' : ''}${tip}`));
     }
-  }, [signs, zoom]);
+  }, [signs, extraKey, zoom]);
 
+  // Route devant la voiture (chemin suivi jusqu'au prochain carrefour), sinon la route reconnue
+  const pathKey = path?.length ? `${path.length}:${path[0][0]}:${path[0][1]}:${path[path.length - 1][0]}` : '';
   useEffect(() => {
     const g = layers.current.road;
     g.clearLayers();
-    if (road?.pts?.length) g.addLayer(L.polyline(road.pts, { color: '#00e5ff', weight: 11, opacity: 0.25, interactive: false }));
-  }, [road?.id]);
+    if (path?.length > 1) {
+      g.addLayer(L.polyline(path, { color: '#00e5ff', weight: 10, opacity: 0.35, interactive: false, lineCap: 'round' }));
+    } else if (road?.pts?.length) {
+      g.addLayer(L.polyline(road.pts, { color: '#00e5ff', weight: 11, opacity: 0.25, interactive: false }));
+    }
+  }, [road?.id, pathKey]);
 
   useEffect(() => {
     const g = layers.current.events;
@@ -238,6 +288,8 @@ export default function MapSection({ notify, liveData }) {
   const [serverTrack, setServerTrack] = useState({ id: '', points: [] });
   const [follow, setFollow] = useState(true);
   const [tiles, setTiles] = useState(savedTiles);
+  const [full, setFull] = useState(false);
+  const rainRep = useRainReport();
   const sending = gps.on && gps.status === 'active' && gps.fix;
   const trackRef = useRef(serverTrack);
   trackRef.current = serverTrack;
@@ -262,6 +314,14 @@ export default function MapSection({ notify, liveData }) {
   }
 
   useEffect(() => { loadTrips(false); }, []);
+
+  // Carte plein écran (conduite) : Échap pour sortir
+  useEffect(() => {
+    if (!full) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setFull(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [full]);
 
   // Position en direct lue sur le serveur (PC de l'atelier, téléphone qui n'envoie pas lui-même)
   useEffect(() => {
@@ -314,7 +374,7 @@ export default function MapSection({ notify, liveData }) {
   // Ce que montre le panneau Route ; vitesse comparée au panneau : celle de la voiture, lue par le
   // boîtier (même trame sur le téléphone et sur le PC), jamais la vitesse GPS
   const carNow = useCarSpeed(liveData);
-  const serverWx = serverLast && wxRaw.cur ? { ...classifyWeather(wxRaw.cur), at: wxRaw.at } : null;
+  const serverWx = serverLast ? weatherFrom(wxRaw) : null;
   const serverLimit = serverRoad ? wetLimit(serverRoad.limit, serverRoad.country, Boolean(serverWx?.wet)) : null;
   const panel = sending && roadLive
     ? {
@@ -331,6 +391,8 @@ export default function MapSection({ notify, liveData }) {
     panel.speed = carNow;
     panel.level = speedLevel(carNow, panel.limit, panel.src);
   }
+  const tileKey = tiles === 'auto' ? (isNight(panel?.weather) ? 'dark' : 'osmfr') : tiles;
+  const curves = !selected && panel?.rs?.hazards ? panel.rs.hazards.filter((h) => h.kind === 'curve') : null;
 
   async function openTrip(id) {
     try {
@@ -368,7 +430,8 @@ export default function MapSection({ notify, liveData }) {
   }
 
   const statusBadge = { active: 'ok', asking: 'warn', unavailable: 'warn', off: '', denied: 'error', insecure: 'error', unsupported: 'error' }[gps.status] || '';
-  const hazards = (panel?.rs?.hazards || []).filter((h) => !FREQUENT.has(h.kind) || h.dist < 150).slice(0, 5);
+  const hazards = (panel?.rs?.hazards || []).filter((h) => !FREQUENT.has(h.kind) || h.dist < 150).slice(0, 6);
+  const nextHz = hazards.find((h) => h.dist <= 600) || null;
 
   return (
     <div>
@@ -418,6 +481,7 @@ export default function MapSection({ notify, liveData }) {
             <>
               <div className="gps-road-top">
                 <SpeedSign limit={panel.limit} estimated={panel.src === 'est'} wet={panel.wetLowered} size={78} />
+                {panel.rs?.noOvertaking && <RoadSignIcon kind="no_overtaking" size={56} />}
                 <div className={`gps-speed ${panel.level}`}>
                   <CarSpeed speed={panel.speed} /><small>km/h</small>
                   <div style={note}>{panel.speed !== null ? 'Vitesse actuelle (compteur, boîtier)' : 'Boîtier non connecté : pas de comparaison avec la limitation'}</div>
@@ -430,6 +494,7 @@ export default function MapSection({ notify, liveData }) {
               </div>
               {panel.level === 'over' && <div className="gps-over">Vitesse excessive : ralentissez</div>}
               <WeatherLine w={panel.weather} error={wxRaw.error} limit={panel.limit} limitBase={panel.limitBase} wetLowered={panel.wetLowered} />
+              {sending && <RainReport report={rainRep} />}
               {panel.src === 'est' && (
                 <div style={{ ...note, marginTop: 4 }}>
                   ≈ limitation estimée (route sans limitation connue d’OpenStreetMap) : alerte seulement au-delà de 10 km/h de plus.
@@ -442,15 +507,18 @@ export default function MapSection({ notify, liveData }) {
                     const l = hazardLabel(h.kind, h.sub);
                     return (
                       <li key={h.id} className={`k-${h.kind}`}>
-                        <span className="road-ico-inline">{ROAD_KIND_ICON[h.kind] || '⚠️'}</span>
-                        <span>{l.fr}{h.limit ? ` · ${h.limit} km/h` : ''}</span>
+                        <RoadSignIcon kind={h.kind} sub={h.sub} limit={h.kind === 'limit_sign' ? h.limit : null} size={24} />
+                        <span>
+                          {l.fr}{h.kind === 'school' && h.sub === 'area' ? ' (école à proximité)' : ''}
+                          {h.kind === 'curve' && h.safe ? <small> · ≈ {h.safe} km/h conseillés</small> : h.limit && h.kind !== 'limit_sign' ? ` · ${h.limit} km/h` : ''}
+                        </span>
                         <b className="mono">{h.dist} m</b>
                       </li>
                     );
                   })}
                 </ul>
               ) : (
-                <div style={note}>{panel.rs ? (me && me.heading === null ? 'Roulez pour voir les panneaux devant (sens de la marche).' : 'Aucun panneau connu dans les 600 m.') : '—'}</div>
+                <div style={note}>{panel.rs ? (me && me.heading === null ? 'Roulez pour voir les panneaux devant (sens de la marche).' : `Aucun panneau connu sur les ${panel.rs.path ? panel.rs.path.total : 600} m devant.`) : '—'}</div>
               )}
             </>
           ) : (
@@ -483,11 +551,11 @@ export default function MapSection({ notify, liveData }) {
               </label>
               <label className="gps-check">
                 <input type="checkbox" checked={vs.roadHazards !== false} onChange={(e) => setVs({ roadHazards: e.target.checked })} />
-                Dangers : « Radar dans 300 mètres », stop, passage à niveau, ralentisseur, virage dangereux, école
+                Dangers : « Radar dans 300 mètres », stop, passage à niveau (sans barrière), ralentisseur, péage, giratoire (hors ville), virage serré, école (heures d’école)
               </label>
               <label className="gps-check">
                 <input type="checkbox" checked={vs.weather !== false} onChange={(e) => setVs({ weather: e.target.checked })} />
-                Météo : « Pluie détectée : allumez les feux… », forte pluie, orage, neige, brouillard, verglas, vent fort, « Chaussée mouillée : réduisez votre vitesse »
+                Météo : « Pluie : allumez les feux de croisement et doublez les distances », premières pluies, pluie attendue dans 30 min, forte pluie, orage, brouillard, vent fort, « Chaussée mouillée : réduisez votre vitesse »
               </label>
               {last && (last.fr || last.ar) && (
                 <div style={{ ...note, marginTop: 6, color: 'var(--text2)' }}>
@@ -504,14 +572,17 @@ export default function MapSection({ notify, liveData }) {
           )}
           <div style={{ ...note, marginTop: 10 }}>
             Panneaux et limitations : OpenStreetMap (données collaboratives, parfois incomplètes : les panneaux
-            sur la route priment). Seule la zone d’environ 1 km est envoyée au service Overpass d’OpenStreetMap,
-            et la position arrondie à 1 km au service météo Open-Meteo. La voiture ne donne ni son capteur de
-            pluie ni ses essuie-glaces par l’OBD : la pluie vient de la météo du lieu (mise à jour toutes les
-            10 min) ; la température extérieure de la voiture, si elle est lue, sert au risque de verglas.
+            sur la route priment), mesurés le long de la route suivie. Les virages serrés sont calculés d’après la
+            forme de la route ; les écoles proches sont signalées aux heures d’école. Seule la zone d’environ 1 km
+            est envoyée au service Overpass d’OpenStreetMap, et la position arrondie à 1 km au service météo
+            Open-Meteo. Pluie : aucun radar public ne couvre la Tunisie et la voiture ne donne ni son capteur de
+            pluie ni ses essuie-glaces par l’OBD ; la pluie vient de 4 modèles météo comparés (ICON-2I 2 km,
+            ICON-EU, ARPEGE, ECMWF), mis à jour toutes les 10 min, et de votre réponse « Il pleut / Il ne pleut
+            pas ». La température extérieure de la voiture, si elle est lue, sert au risque de verglas.
           </div>
         </div>
 
-        <div className="card gps-map-card">
+        <div className={`card gps-map-card${full ? ' full-host' : ''}`}>
           <div className="card-header">
             <div className="card-title">
               <MapPin size={16} />
@@ -525,7 +596,7 @@ export default function MapSection({ notify, liveData }) {
                 title="Fond de carte : si les carrés « Access blocked » s’affichent, choisissez CARTO"
                 onChange={(e) => { setTiles(e.target.value); try { localStorage.setItem(TILES_KEY, e.target.value); } catch { /* privé */ } }}
               >
-                {Object.entries(TILES).map(([k, t]) => <option key={k} value={k}>Fond : {t.label}</option>)}
+                {TILE_CHOICES.map(([k, label]) => <option key={k} value={k}>Fond : {label}</option>)}
               </select>
               {selected && <button className="topbar-btn" onClick={() => { setSelected(null); setFollow(true); }}>Revenir au direct</button>}
               {!selected && me && (
@@ -535,18 +606,45 @@ export default function MapSection({ notify, liveData }) {
               )}
             </div>
           </div>
-          <div className="gps-map-wrap">
+          <div className={`gps-map-wrap${full ? ' full' : ''}`}>
           <GpsMap
             me={selected ? null : me}
             track={track}
             signs={selected ? null : road.data?.nodes}
+            extraSigns={curves}
             road={selected ? null : panel?.rs?.road}
+            path={selected ? null : panel?.rs?.path?.pts}
             events={selected?.events}
             fitKey={selected?.id || ''}
             follow={follow && !selected}
             onUserMove={() => setFollow(false)}
-            tiles={tiles}
+            tiles={tileKey}
+            zoomSpeed={carNow ?? (sending ? gps.fix?.speed : null) ?? 0}
           />
+          {!selected && panel && (panel.limit || nextHz || panel.rs?.noOvertaking) && (
+            <div className="gps-hud">
+              {panel.limit ? (
+                <div className={`gps-hud-limit ${panel.level || ''}`}>
+                  <SpeedSign limit={panel.limit} estimated={panel.src === 'est'} wet={panel.wetLowered} size={full ? 72 : 56} />
+                  <div className="gps-hud-speed"><CarSpeed speed={panel.speed} /><small>km/h</small></div>
+                </div>
+              ) : null}
+              {panel.rs?.noOvertaking && <RoadSignIcon kind="no_overtaking" size={full ? 52 : 42} />}
+              {nextHz && (
+                <div className="gps-hud-next">
+                  <RoadSignIcon kind={nextHz.kind} sub={nextHz.sub} limit={nextHz.kind === 'limit_sign' ? nextHz.limit : null} size={full ? 52 : 42} />
+                  <div><b>{nextHz.dist} m</b><span>{hazardLabel(nextHz.kind, nextHz.sub).fr}{nextHz.kind === 'curve' && nextHz.safe ? ` · ≈ ${nextHz.safe} km/h` : nextHz.kind === 'camera' && nextHz.limit ? ` · ${nextHz.limit}` : ''}</span></div>
+                </div>
+              )}
+              {panel.weather && panel.weather.level !== 'ok' && <div className="gps-hud-wx" title={panel.weather.label}>{panel.weather.icon} {panel.weather.label}</div>}
+            </div>
+          )}
+          {panel?.level === 'over' && !selected && <div className="gps-hud-over">Vitesse excessive : ralentissez</div>}
+          {!selected && (
+            <button type="button" className="gps-full-btn" onClick={() => setFull(!full)} title={full ? 'Quitter le plein écran (Échap)' : 'Carte plein écran (conduite)'}>
+              {full ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+            </button>
+          )}
           {!sending && !selected && auth === 'need' && (
             <div className="gps-lock">
               <Lock size={22} />

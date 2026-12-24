@@ -80,20 +80,75 @@ const HAZARD_SUB = {
   intersection: 'intersection', junction: 'intersection', side_road: 'intersection'
 };
 
-// Panneau ou danger d'un nœud OpenStreetMap ; null si rien d'utile au conducteur
+// Ralentisseurs : dos d'âne / coussin (bump), plateau (table), chicane, bandes rugueuses
+const CALMING_SUB = { table: 'table', chicane: 'chicane', choker: 'chicane', rumble_strip: 'rumble' };
+
+// Panneau ou danger d'un élément OpenStreetMap (nœud, ou centre d'une école / d'un péage) ;
+// null si rien d'utile au conducteur
 export function nodeKind(tags = {}) {
   if (tags.highway === 'speed_camera') return { kind: 'camera' };
-  if (tags.railway === 'level_crossing') return { kind: 'rail' };
-  if (tags.hazard) return { kind: 'hazard', sub: HAZARD_SUB[tags.hazard] || '' };
+  if (tags.railway === 'level_crossing') {
+    // Sans barrière : plus dangereux (panneau à locomotive) ; barrières, demi-barrières : clôture
+    const b = String(tags['crossing:barrier'] || '').toLowerCase();
+    return { kind: 'rail', sub: b === 'no' || tags.crossing === 'uncontrolled' ? 'nobarrier' : b ? 'barrier' : '' };
+  }
+  if (tags.hazard) {
+    const sub = HAZARD_SUB[tags.hazard] || '';
+    return sub === 'school' ? { kind: 'school', sub: 'sign' } : { kind: 'hazard', sub };
+  }
   if (tags.highway === 'stop') return { kind: 'stop' };
-  if (tags.traffic_calming && tags.traffic_calming !== 'no' && tags.traffic_calming !== 'island') return { kind: 'bump' };
+  if (tags.traffic_calming && tags.traffic_calming !== 'no' && tags.traffic_calming !== 'island') {
+    return { kind: 'bump', sub: CALMING_SUB[tags.traffic_calming] || '' };
+  }
+  if (tags.highway === 'mini_roundabout') return { kind: 'roundabout', r: 8 };
+  if (tags.barrier === 'toll_booth') return { kind: 'toll' };
   if (tags.highway === 'give_way') return { kind: 'give_way' };
   if (tags.highway === 'traffic_signals') return { kind: 'signals' };
   if (tags.highway === 'crossing') return { kind: 'crossing' };
+  // École, jardin d'enfants : zone de prudence (le panneau « enfants » est rarement cartographié)
+  if (tags.amenity === 'school' || tags.amenity === 'kindergarten') return { kind: 'school', sub: 'area' };
   const sign = String(tags.traffic_sign || '').toLowerCase();
   if (sign.includes('city_limit')) return { kind: 'city' };
+  if (sign.includes('overtaking')) return { kind: 'no_overtaking' };
   if (sign.includes('maxspeed') || /\[\d+\]/.test(sign)) return { kind: 'limit_sign' };
   return null;
+}
+
+const isRoundabout = (t) => t.junction === 'roundabout' || t.junction === 'circular';
+
+// Giratoires : morceaux de l'anneau (souvent coupé à chaque entrée) réunis par leurs points communs ;
+// un point par giratoire, au centre, avec son rayon (m)
+function roundaboutNodes(rbWays) {
+  const parent = new Map();
+  const find = (k) => { while (parent.get(k) !== k) k = parent.get(k); return k; };
+  const byVertex = new Map();
+  for (const w of rbWays) {
+    parent.set(w.id, w.id);
+    for (const p of w.pts) {
+      const k = `${p[0]},${p[1]}`;
+      const o = byVertex.get(k);
+      if (o === undefined) byVertex.set(k, w.id);
+      else parent.set(find(w.id), find(o));
+    }
+  }
+  const groups = new Map();
+  for (const w of rbWays) {
+    const g = find(w.id);
+    if (!groups.has(g)) groups.set(g, { id: w.id, pts: new Map() });
+    const grp = groups.get(g);
+    grp.id = Math.min(grp.id, w.id);
+    for (const p of w.pts) grp.pts.set(`${p[0]},${p[1]}`, p);
+  }
+  const out = [];
+  for (const g of groups.values()) {
+    const pts = [...g.pts.values()];
+    const lat = pts.reduce((s, p) => s + p[0], 0) / pts.length;
+    const lon = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+    const r = Math.max(...pts.map((p) => distM(lat, lon, p[0], p[1])));
+    if (r > 150) continue;   // pas un giratoire (anneau de rocade, boucle)
+    out.push({ id: `rb${g.id}`, lat: r5(lat), lon: r5(lon), kind: 'roundabout', sub: '', r: Math.round(r), limit: null, dir: null });
+  }
+  return out;
 }
 
 const isOneway = (t) => t.oneway === 'yes' || t.oneway === '1' || t.oneway === 'true' || t.oneway === '-1'
@@ -112,32 +167,43 @@ export function parseOverpass(json) {
       if (/^[A-Za-z]{2}$/.test(iso)) country = iso.toLowerCase();
     } else if (el.type === 'way' && Array.isArray(el.geometry) && el.geometry.length > 1) {
       let pts = el.geometry.filter((g) => g && Number.isFinite(g.lat)).map((g) => [r5(g.lat), r5(g.lon)]);
-      if (t.oneway === '-1') pts = pts.reverse();
+      const rev = t.oneway === '-1';
+      if (rev) pts = pts.reverse();
+      // Dépassement interdit dans le sens de la marche (overtaking=no, ou par sens)
+      const ovF = t['overtaking:forward'] ?? t.overtaking;
+      const ovB = t['overtaking:backward'] ?? t.overtaking;
       ways.push({
         id: el.id,
         highway: t.highway || '',
         name: t.name || t.ref || '',
         ref: t.ref || '',
         oneway: isOneway(t),
+        rb: isRoundabout(t),
         tags: {
-          maxspeed: t.maxspeed, fwd: t.oneway === '-1' ? t['maxspeed:backward'] : t['maxspeed:forward'],
-          bwd: t.oneway === '-1' ? t['maxspeed:forward'] : t['maxspeed:backward'],
+          maxspeed: t.maxspeed, fwd: rev ? t['maxspeed:backward'] : t['maxspeed:forward'],
+          bwd: rev ? t['maxspeed:forward'] : t['maxspeed:backward'],
           zone: t['maxspeed:type'] || t['source:maxspeed'] || t['zone:maxspeed'] || '',
-          minspeed: t.minspeed
+          minspeed: t.minspeed,
+          nof: (rev ? ovB : ovF) === 'no',
+          nob: (rev ? ovF : ovB) === 'no'
         },
         pts
       });
-    } else if (el.type === 'node' && Number.isFinite(el.lat)) {
+    } else {
+      // Nœud, ou école / péage dessiné en surface (centre donné par Overpass)
+      const at = el.type === 'node' ? el : el.center;
+      if (!at || !Number.isFinite(at.lat)) continue;
       const k = nodeKind(t);
       if (!k) continue;
       const dir = Number(t.direction ?? t['camera:direction']);
       nodes.push({
-        id: el.id, lat: r5(el.lat), lon: r5(el.lon), ...k,
+        id: el.type === 'node' ? el.id : `${el.type[0]}${el.id}`, lat: r5(at.lat), lon: r5(at.lon), sub: '', ...k,
         limit: parseMaxspeed(t.maxspeed),
         dir: Number.isFinite(dir) ? dir : null
       });
     }
   }
+  nodes.push(...roundaboutNodes(ways.filter((w) => w.rb)));
   return { ways, nodes, country };
 }
 
@@ -168,7 +234,7 @@ export function matchWay(ways, lat, lon, heading = null, acc = null) {
         else { const e = Math.min(diff, 180 - diff); pen = e > 50 ? 30 : e * 0.3; }
       }
       const score = d + pen;
-      if (!best || score < best.score) best = { way: w, d, score, forward };
+      if (!best || score < best.score) best = { way: w, d, score, forward, i, tt };
     }
   }
   return best;
@@ -237,27 +303,203 @@ export function hazardsAhead(nodes, lat, lon, heading, maxDist = 600) {
   return kept;
 }
 
+// ─── Route devant la voiture (suit la route réelle, virages et carrefours compris) ──────
+// Points communs des routes : une route continue sur la suivante à chaque carrefour
+const vidxCache = new WeakMap();
+function vertexIndex(data) {
+  let idx = vidxCache.get(data);
+  if (idx) return idx;
+  idx = new Map();
+  for (const w of data.ways) {
+    w.pts.forEach((p, pi) => {
+      const k = `${p[0]},${p[1]}`;
+      const a = idx.get(k);
+      if (a) a.push([w, pi]); else idx.set(k, [[w, pi]]);
+    });
+  }
+  vidxCache.set(data, idx);
+  return idx;
+}
+
+// Chemin devant la voiture depuis sa position, sur la route suivie puis, à chaque fin de route,
+// sur celle qui continue le plus tout droit (même nom d'abord ; sens interdits exclus). S'arrête
+// à un vrai changement de direction (> 45°, direction inconnue), à l'entrée d'un giratoire, ou à
+// maxDist. { pts: [[lat, lon]…], cum: distances (m), total, end }
+export function pathAhead(data, match, lat, lon, maxDist = 800) {
+  if (!match || !match.way || match.i === undefined) return null;
+  const idx = vertexIndex(data);
+  let w = match.way;
+  let step = match.forward ? 1 : -1;
+  if (w.oneway && step < 0) return null;
+  let next = match.forward ? match.i : match.i - 1;
+  // Départ : la position de la voiture ramenée sur la route (le GPS est souvent à quelques mètres)
+  const a = w.pts[match.i - 1];
+  const b = w.pts[match.i];
+  const tt = Number.isFinite(match.tt) ? match.tt : 0;
+  const pts = a && b ? [[a[0] + (b[0] - a[0]) * tt, a[1] + (b[1] - a[1]) * tt]] : [[lat, lon]];
+  const cum = [0];
+  let total = 0;
+  let lastB = null;
+  let end = 'max';
+  const visited = new Set([w.id]);
+  const push = (p) => {
+    const q = pts[pts.length - 1];
+    const d = distM(q[0], q[1], p[0], p[1]);
+    if (d < 0.5) return;
+    lastB = bearing(q[0], q[1], p[0], p[1]);
+    total += d;
+    pts.push(p);
+    cum.push(total);
+  };
+  for (let guard = 0; total < maxDist && guard < 600; guard++) {
+    if (next >= 0 && next < w.pts.length) { push(w.pts[next]); next += step; continue; }
+    const v = w.pts[next - step];
+    let best = null;
+    let others = 0;
+    let rbHere = false;
+    for (const [w2, pi] of idx.get(`${v[0]},${v[1]}`) || []) {
+      if (w2 === w) continue;
+      others += 1;
+      if (w2.rb && !w.rb) rbHere = true;
+      for (const dir of [1, -1]) {
+        if (dir < 0 && w2.oneway) continue;
+        const pj = pi + dir;
+        if (pj < 0 || pj >= w2.pts.length) continue;
+        let turn = lastB === null ? 0 : angleDiff(lastB, bearing(v[0], v[1], w2.pts[pj][0], w2.pts[pj][1]));
+        if ((w2.name && w2.name === w.name) || (w2.ref && w2.ref === w.ref)) turn -= 10;
+        if (/_link$/.test(w2.highway) && !/_link$/.test(w.highway)) turn += 20;
+        if (!best || turn < best.turn) best = { w: w2, pi, dir, turn };
+      }
+    }
+    if (rbHere) { end = 'roundabout'; break; }   // entrée de giratoire (sortie inconnue)
+    if (!best || best.turn > 45) { end = others ? 'junction' : 'end'; break; }
+    if (visited.has(best.w.id)) { end = 'loop'; break; }
+    visited.add(best.w.id);
+    w = best.w;
+    step = best.dir;
+    next = best.pi + best.dir;
+  }
+  return { pts, cum, total, end };
+}
+
+// Panneaux et dangers le long du chemin devant (distance mesurée sur la route, pas à vol d'oiseau)
+const ALONG_TOL = { camera: 40, school: 70, toll: 40, city: 30, roundabout: 30 };
+export function hazardsAlong(nodes, path, lat, lon) {
+  const P = proj(lat, lon);
+  const xy = path.pts.map((p) => P(p[0], p[1]));
+  let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity;
+  for (const [x, y] of xy) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const out = [];
+  for (const n of nodes) {
+    const [x, y] = P(n.lat, n.lon);
+    if (x < x0 - 160 || x > x1 + 160 || y < y0 - 160 || y > y1 + 160) continue;
+    const tol = n.kind === 'roundabout' ? Math.max(25, (n.r || 10) + 15) : (ALONG_TOL[n.kind] ?? 20);
+    let best = null;
+    for (let k = 1; k < xy.length; k++) {
+      const [ax, ay] = xy[k - 1];
+      const dx = xy[k][0] - ax;
+      const dy = xy[k][1] - ay;
+      const len2 = dx * dx + dy * dy;
+      if (!len2) continue;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2));
+      const d = Math.hypot(ax + t * dx - x, ay + t * dy - y);
+      if (d <= tol && (!best || d < best.d)) best = { d, along: path.cum[k - 1] + t * Math.sqrt(len2), segB: (Math.atan2(dx, dy) / RAD + 360) % 360 };
+    }
+    // Giratoire où s'arrête le chemin : centre au-delà de l'entrée
+    if (!best && n.kind === 'roundabout' && path.end === 'roundabout') {
+      const [ex, ey] = xy[xy.length - 1];
+      if (Math.hypot(ex - x, ey - y) <= (n.r || 10) + 25) best = { d: 0, along: path.total, segB: null };
+    }
+    if (!best || best.along < 0) continue;
+    if (n.dir !== null && best.segB !== null && angleDiff(n.dir, best.segB) > 70) continue;   // tourné vers l'autre sens
+    out.push({ ...n, dist: Math.max(0, Math.round(best.along)) });
+  }
+  const kept = [];
+  for (const h of out.sort((a, b) => a.dist - b.dist)) {
+    if (!kept.some((k) => k.kind === h.kind && k.sub === h.sub && h.dist - k.dist < 40)) kept.push(h);
+  }
+  return kept;
+}
+
+// Virages serrés d'après la forme de la route devant (rarement panneautés dans OpenStreetMap) :
+// cap tous les 10 m ; virage = au moins 45° de rotation dans le même sens, rayon < 150 m.
+// Vitesse conseillée : accélération latérale de 3 m/s² (v = √(3·R)). Repère du virage : un point
+// de la route OpenStreetMap (le même d'une position à l'autre : annoncé une fois).
+const CURVE_ROADS = new Set(['trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'road', 'motorway', 'trunk_link', 'primary_link']);
+export function curvesAlong(path) {
+  if (!path || path.total < 40) return [];
+  const STEP = 10;
+  const at = (dist) => {
+    let k = 1;
+    while (k < path.cum.length - 1 && path.cum[k] < dist) k++;
+    const a = path.pts[k - 1];
+    const b = path.pts[k];
+    const seg = path.cum[k] - path.cum[k - 1] || 1;
+    const t = Math.max(0, Math.min(1, (dist - path.cum[k - 1]) / seg));
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  };
+  const s = [];
+  for (let d = 0; d <= path.total; d += STEP) s.push(at(d));
+  const b = [];
+  for (let k = 1; k < s.length; k++) b.push(bearing(s[k - 1][0], s[k - 1][1], s[k][0], s[k][1]));
+  const dif = [];
+  for (let k = 1; k < b.length; k++) dif.push(((b[k] - b[k - 1] + 540) % 360) - 180);
+  const out = [];
+  let k = 0;
+  while (k < dif.length) {
+    if (Math.abs(dif[k]) < 4) { k++; continue; }
+    const sign = Math.sign(dif[k]);
+    let sum = 0;
+    let j = k;
+    while (j < dif.length && Math.sign(dif[j]) === sign && Math.abs(dif[j]) >= 1.5) { sum += dif[j]; j++; }
+    const turn = Math.abs(sum);
+    const len = (j - k + 1) * STEP;
+    const R = len / (turn * RAD);
+    if (turn >= 45 && R < 150) {
+      const startD = (k + 1) * STEP - STEP / 2;
+      const apexD = ((k + j) / 2 + 1) * STEP;
+      // Point OpenStreetMap le plus proche du sommet du virage (hors position de la voiture)
+      let vi = 1;
+      for (let q = 1; q < path.cum.length; q++) if (Math.abs(path.cum[q] - apexD) < Math.abs(path.cum[vi] - apexD)) vi = q;
+      const v = path.pts[vi] || s[Math.min(s.length - 1, Math.round(apexD / STEP))];
+      const safe = Math.max(20, Math.round((Math.sqrt(3 * R) * 3.6) / 5) * 5);
+      out.push({ id: `cv${v[0]},${v[1]}`, kind: 'curve', sub: sign > 0 ? 'right' : 'left', lat: v[0], lon: v[1], dist: Math.max(0, Math.round(startD)), safe, r: Math.round(R), limit: null, dir: null, derived: true });
+    }
+    k = Math.max(j, k + 1);
+  }
+  return out;
+}
+
 // État de la route à cette position : route suivie, limitation, minimum, panneaux devant
-export function roadState(data, { lat, lon, acc = null }, heading = null) {
+// (le long de la route suivie quand elle est connue, sinon tout droit dans l'axe du cap)
+export function roadState(data, { lat, lon, acc = null }, heading = null, { maxDist = 800 } = {}) {
   if (!data) return null;
   const match = matchWay(data.ways, lat, lon, heading, acc);
   const urban = urbanGuess(data.ways, lat, lon);
   const lim = wayLimit(match, data, urban);
   const minspeed = match ? parseMaxspeed(match.way.tags.minspeed, data.country) : null;
+  const path = heading !== null && match ? pathAhead(data, match, lat, lon, maxDist) : null;
+  const useful = path && path.total >= 30;
+  let hazards = useful ? hazardsAlong(data.nodes, path, lat, lon) : hazardsAhead(data.nodes, lat, lon, heading);
+  if (useful && !urban && !match.way.rb && CURVE_ROADS.has(match.way.highway)) {
+    hazards = [...hazards, ...curvesAlong(path)].sort((a, b) => a.dist - b.dist);
+  }
   return {
-    road: match ? { id: match.way.id, name: match.way.name, highway: match.way.highway, pts: match.way.pts } : null,
+    road: match ? { id: match.way.id, name: match.way.name, highway: match.way.highway, pts: match.way.pts, rb: match.way.rb } : null,
     limit: lim?.limit ?? null,
     limitSrc: lim?.src ?? '',
     minspeed,
     urban,
+    noOvertaking: Boolean(match && (match.forward ? match.way.tags.nof : match.way.tags.nob)),
     country: data.country,
-    hazards: hazardsAhead(data.nodes, lat, lon, heading)
+    path: useful ? { pts: path.pts, total: Math.round(path.total), end: path.end } : null,
+    hazards
   };
 }
 
 // ─── Lecture Overpass par carrés (0,01° : ≈ 1,1 × 0,9 km), gardés sur le téléphone ─────
 export const TILE = 0.01;
-const CACHE_PREFIX = 'roadTile:';
+const CACHE_PREFIX = 'roadTile2:';   // v2 : giratoires, péages, écoles, dépassement interdit
 const CACHE_MAX_TILES = 16;
 const CACHE_MAX_CHARS = 500000;     // carré plus lourd (centre de grande ville) : en mémoire seulement
 const CACHE_DAYS = 30;
@@ -301,13 +543,21 @@ export function tileQuery(key, withCountry) {
 way${bb}[highway~"^(${ALL_ROADS})$"];
 out tags geom qt;
 (
-node${bb}[highway~"^(traffic_signals|stop|give_way|speed_camera|crossing)$"];
+node${bb}[highway~"^(traffic_signals|stop|give_way|speed_camera|crossing|mini_roundabout)$"];
 node${bb}[railway=level_crossing];
 node${bb}[traffic_calming];
 node${bb}[hazard];
 node${bb}[traffic_sign];
+node${bb}[barrier=toll_booth];
+node${bb}[amenity~"^(school|kindergarten)$"];
 );
-out qt;${withCountry ? `
+out qt;
+(
+way${bb}[amenity~"^(school|kindergarten)$"];
+relation${bb}[amenity~"^(school|kindergarten)$"];
+way${bb}[barrier=toll_booth];
+);
+out tags center qt;${withCountry ? `
 is_in(${c})->.a;
 area.a[admin_level="2"];
 out tags;` : ''}`;
@@ -337,6 +587,14 @@ function cachePut(key, entry) {
     localStorage.setItem(CACHE_PREFIX + 'idx', JSON.stringify(idx));
   } catch { /* navigation privée : en mémoire seulement */ }
 }
+
+// Carrés de l'ancienne version (sans giratoires, péages, écoles) : effacés une fois
+try {
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const k = localStorage.key(i);
+    if (k && k.startsWith('roadTile:')) localStorage.removeItem(k);
+  }
+} catch { /* stockage indisponible */ }
 
 const tiles = new Map();      // carré -> { data: { ways, nodes }, country, at }
 const failed = new Map();     // carré -> heure du dernier échec
@@ -476,13 +734,14 @@ export function useRoadLive() {
 // devant avec leur distance) ; le serveur le transmet à tous les écrans (server.js : POST /api/gps,
 // GET /api/road, message WebSocket « road »). Ni coordonnées, ni nom de rue, ni identifiant de
 // panneau : rien qui situe la voiture.
-const SHARED_KINDS = new Set(['camera', 'stop', 'give_way', 'signals', 'crossing', 'rail', 'bump', 'city', 'limit_sign', 'hazard']);
+const SHARED_KINDS = new Set(['camera', 'stop', 'give_way', 'signals', 'crossing', 'rail', 'bump', 'city', 'limit_sign', 'hazard',
+  'roundabout', 'toll', 'school', 'curve', 'no_overtaking']);
 export function roadSummary(v) {
   if (!v) return null;
   const hz = (v.rs?.hazards || [])
     .filter((h) => SHARED_KINDS.has(h.kind) && (!['signals', 'crossing', 'give_way'].includes(h.kind) || h.dist < 150))
     .slice(0, 6)
-    .map((h) => ({ kind: h.kind, sub: h.sub || '', dist: h.dist, limit: h.limit || null }));
+    .map((h) => ({ kind: h.kind, sub: h.sub || '', dist: h.dist, limit: h.limit || null, safe: h.safe || null }));
   return {
     limit: v.limit || null,
     limitBase: v.limitBase || null,
@@ -492,6 +751,7 @@ export function roadSummary(v) {
     speed: v.speed === null || v.speed === undefined ? null : Math.round(v.speed),   // boîtier seulement
     speedSrc: v.speedSrc || '',
     highway: v.rs?.road?.highway || '',
+    noOvertaking: Boolean(v.rs?.noOvertaking),
     moving: v.heading !== null && v.heading !== undefined,
     hazards: hz
   };
@@ -521,6 +781,7 @@ function remoteView(r) {
     heading: r.moving ? 0 : null,
     rs: {
       road: r.highway ? { name: '', highway: r.highway } : null,
+      noOvertaking: Boolean(r.noOvertaking),
       hazards: (r.hazards || []).map((h, i) => ({ ...h, id: `r${i}-${h.kind}` }))
     }
   };
@@ -607,5 +868,6 @@ export function useServerRoad() {
 
 export const ROAD_KIND_ICON = {
   camera: '📷', stop: '🛑', give_way: '🔻', signals: '🚦', crossing: '🚸', rail: '🚆',
-  bump: '〰️', city: '🏘️', limit_sign: '⭕', hazard: '⚠️'
+  bump: '〰️', city: '🏘️', limit_sign: '⭕', hazard: '⚠️', roundabout: '🔄', toll: '🎫', school: '🏫',
+  curve: '↪️', no_overtaking: '🚫'
 };

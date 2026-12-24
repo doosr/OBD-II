@@ -10,6 +10,11 @@ const OTHER_ENGINE = '__other';
 const engineKey = (modelName, label) => `${modelName}\u0001${label}`;
 
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
+// Date d'une fiche gardée (« 24/12/2026 20:15 »)
+const fmtDate = (iso) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
 
 function optionStyle(selected) {
   return {
@@ -134,10 +139,13 @@ export default function VehicleSection({
       const json = await apiFetch('/api/obd/vehicle/vin', { method: 'POST', body: JSON.stringify({ vin }) });
       onVehicleSaved(json.data);
       const v = json.data || {};
+      const name = [v.make, v.model, v.year].filter((x) => x && x !== 'Inconnu' && x !== '—').join(' ');
       notify(
-        json.decoded
-          ? `VIN appliqué : ${[v.make, v.model, v.year].filter((x) => x && x !== 'Inconnu' && x !== '—').join(' ')}`
-          : 'VIN enregistré (décodage impossible : compléter marque et modèle)',
+        json.fromProfile
+          ? `Voiture déjà connue : fiche enregistrée reprise (${name})`
+          : json.decoded
+            ? `VIN appliqué : ${name}`
+            : 'VIN enregistré (décodage impossible : compléter marque et modèle)',
         'ok'
       );
     } catch (e) {
@@ -281,7 +289,9 @@ export default function VehicleSection({
             {ecuVin ? (
               <>
                 VIN lu dans la voiture : <strong className="mono">{ecuVin}</strong>
-                {activeVin === ecuVin ? ' — véhicule détecté ✓' : ' — décodage en cours…'}
+                {activeVin === ecuVin
+                  ? (activeVehicle?.profileAt ? ' — voiture déjà connue ✓ : sa fiche enregistrée est reprise' : ' — véhicule détecté ✓')
+                  : ' — décodage en cours…'}
                 {liveData?.vin_make && (
                   <div style={{ marginTop: 4, color: 'var(--text3)' }}>
                     Décodé par le boîtier : {liveData.vin_make}
@@ -578,6 +588,15 @@ export default function VehicleSection({
           <FileText size={15} /> Rapport de cette voiture
         </button>
       </div>
+      {activeVin && (
+        <div style={{ fontSize: '0.75rem', color: 'var(--text3)', marginTop: 8, lineHeight: 1.5 }}>
+          {activeVehicle?.profileAt
+            ? <>Fiche de cette voiture gardée pour le VIN <span className="mono">{activeVin}</span> (mise à jour le {fmtDate(activeVehicle.profileAt)}).</>
+            : <>« Enregistrer Véhicule » garde la fiche de cette voiture pour le VIN <span className="mono">{activeVin}</span>.</>}
+          {' '}Quand le boîtier relit ce VIN au branchement (ou qu’il est saisi ici), marque, modèle, année, motorisation,
+          boîte, puissance, couple, pneu et rapports reviennent tout seuls : rien à retaper. Le nom du client reste sur cet appareil.
+        </div>
+      )}
     </div>
   );
 }

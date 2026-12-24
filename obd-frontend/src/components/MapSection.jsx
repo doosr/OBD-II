@@ -5,7 +5,7 @@ import { Crosshair, Lock, MapPin, Maximize2, Minimize2, Play, RefreshCw, Route, 
 import { API_BASE, apiFetch, getAdminToken } from '../api';
 import { GPS_STATUS_TEXT, gpsSecure, gpsSupported, setPhoneGpsOn, usePhoneGps } from '../lib/phoneGps';
 import { ensureRoadData, roadState, speedLevel, useCarSpeed, useRoadData, useRoadLive } from '../lib/roadInfo';
-import { useRouteSigns } from '../lib/routeSigns';
+import { ROUTE_KINDS, fmtKm, routeSignText, useRouteSigns } from '../lib/routeSigns';
 import {
   LANG_CHOICES, VOICE_EXAMPLES, hazardLabel, phraseFor, setLastSpoken, speakMessage, useLastSpoken,
   useVoiceSettings, voiceSupported
@@ -121,15 +121,7 @@ const signIcon = (n, size = 28) => L.divIcon({
 const minZoomFor = (n, onRoute = false) => (n.kind === 'roundabout' ? 99
   : FREQUENT.has(n.kind) ? (onRoute ? 16 : 17)
     : n.kind === 'school' && n.sub === 'area' ? (onRoute ? 14 : 15) : (onRoute ? 13 : 14));
-const fmtKm = (m) => `km ${(m / 1000).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
-// Ordre des panneaux dans le résumé du trajet (dangers d'abord)
-const ROUTE_KINDS = ['camera', 'limit_sign', 'rail', 'school', 'hazard', 'curve', 'stop', 'bump', 'toll', 'no_overtaking', 'city',
-  'roundabout', 'give_way', 'signals', 'crossing'];
-const routeTip = (n) => {
-  const l = hazardLabel(n.kind, n.sub).fr;
-  if (n.derived) return `Limitation ${n.limit} km/h (début de la route limitée, d’après OpenStreetMap)`;
-  return `${l}${n.kind === 'school' && n.sub === 'area' ? ' (école à proximité)' : ''}${n.limit ? ` · ${n.limit} km/h` : ''}`;
-};
+const routeTip = routeSignText;
 
 function GpsMap({ me, track, signs, extraSigns, routeSigns, focus, road, path, events, fitKey, follow, onUserMove, tiles = 'osm', zoomSpeed = 0 }) {
   const el = useRef(null);

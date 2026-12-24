@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { bearing, distM, hazardsAlong, loadRouteTile, matchWay, roadCountry, tileKey, wayLimit } from './roadInfo';
+import { hazardLabel } from './voice';
 
 // Panneaux et dangers sur tout le trajet affiché (trajet enregistré, ou trace en cours), pas
 // seulement autour de la voiture. La trace est coupée en morceaux d'environ 2 km ; pour chacun, les
@@ -10,6 +11,16 @@ import { bearing, distM, hazardsAlong, loadRouteTile, matchWay, roadCountry, til
 //    jamais estimée) : panneau de limitation placé au début de chaque tronçon limité.
 // Le résultat d'un morceau (petit) est gardé sur l'appareil : un trajet rouvert s'affiche tout de
 // suite, sans relire les carrés. Données collaboratives : parfois incomplètes.
+
+// Affichage commun (carte, jumeau numérique) : ordre des types (dangers d'abord), texte, kilomètre
+export const ROUTE_KINDS = ['camera', 'limit_sign', 'rail', 'school', 'hazard', 'curve', 'stop', 'bump', 'toll', 'no_overtaking', 'city',
+  'roundabout', 'give_way', 'signals', 'crossing'];
+export const ROUTE_FREQUENT = new Set(['signals', 'crossing', 'give_way']);
+export const fmtKm = (m) => `km ${(m / 1000).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
+export function routeSignText(n) {
+  if (n.derived) return `Limitation ${n.limit} km/h (début de la route limitée, d’après OpenStreetMap)`;
+  return `${hazardLabel(n.kind, n.sub).fr}${n.kind === 'school' && n.sub === 'area' ? ' (école à proximité)' : ''}${n.limit ? ` · ${n.limit} km/h` : ''}`;
+}
 
 export const CHUNK_M = 2000;          // longueur d'un morceau de trace
 const LIVE_STEP_M = 300;              // trace en cours : dernier morceau relu tous les 300 m
@@ -341,10 +352,12 @@ export function setRouteTrack(track, live = false) {
 
 export function routeView() {
   const m = mergeRoute(chunks, results);
-  return { ...m, total: chunks.length, loading: busy || m.done < chunks.length, error: m.done < chunks.length ? error : '' };
+  const lenM = Math.round(chunks.reduce((t, c) => t + c.len, 0));   // trace entière (morceaux lus ou non)
+  return { ...m, lenM, total: chunks.length, loading: busy || m.done < chunks.length, error: m.done < chunks.length ? error : '' };
 }
 
-// Panneaux du trajet affiché, mis à jour pendant la lecture
+// Panneaux du trajet affiché, mis à jour pendant la lecture (une seule trace à la fois : page Carte,
+// ou jumeau numérique)
 export function useRouteSigns(track, live = false) {
   const [v, setV] = useState(version);
   useEffect(() => {

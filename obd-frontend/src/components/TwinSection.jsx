@@ -3,6 +3,7 @@ import { ArrowRight, CircleCheck, Crosshair, OctagonAlert, TriangleAlert, X } fr
 import TwinView from './TwinView';
 import GearTimeline from './GearTimeline';
 import { TwinRoadOverlay, TwinRoadPanel, WeatherBadge } from './TwinRoad';
+import { TwinTripPanel, TwinTripRibbon, useTwinTrip } from './TwinTrip';
 import { GearStrip, ShiftBanner, SystemsGrid, TwinHud, TwinLegend, TwinToolbar } from './TwinOverlay';
 import { faultsByPart, partLabel } from '../lib/dtcLocation';
 import { shiftHistory } from '../lib/gearShifts';
@@ -78,6 +79,8 @@ export default function TwinSection({ liveData, streamData, activeVehicle, onOpe
   const faults = useMemo(() => faultsByPart(liveData), [sig]);
   const systems = useMemo(() => systemStatus(faults), [faults]);
   const setup = twinSetup(liveData, activeVehicle, faults);
+  // Panneaux et dangers du trajet (même lecture que la page Carte)
+  const { trip, route } = useTwinTrip();
   const gd = gearDisplay(liveData);
   const shifts = useMemo(() => shiftHistory(streamData), [streamData]);
   const gearShifts = shifts.filter((s) => s.kind !== 'lever');
@@ -145,6 +148,7 @@ export default function TwinSection({ liveData, streamData, activeVehicle, onOpe
               />
               <TwinHud liveData={liveData} />
               <TwinRoadOverlay liveData={liveData} />
+              <TwinTripRibbon trip={trip} route={route} />
               <ShiftBanner liveData={liveData} />
               <GearStrip liveData={liveData} autoBox={setup.autoBox} gearsTotal={setup.gearsTotal} />
               <TwinLegend />
@@ -161,6 +165,7 @@ export default function TwinSection({ liveData, streamData, activeVehicle, onOpe
             </section>
 
             <TwinRoadPanel onOpenMap={onOpenMap} liveData={liveData} />
+            <TwinTripPanel trip={trip} route={route} onOpenMap={onOpenMap} />
 
             <section className="twin-panel grow">
               <div className="twin-panel-head">

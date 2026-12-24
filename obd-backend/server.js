@@ -223,6 +223,12 @@ function normalizeObdFrame(rawBody, source = 'esp32') {
     brk_raw: /^[0-9A-F]{2,80}$/i.test(String(payload.brk || '')) ? String(payload.brk).toUpperCase() : '',
     clu_st: [1, 2, 3, 4].includes(Number(payload.clu_st)) ? Number(payload.clu_st) : 0,
     clu_raw: /^[0-9A-F]{2,80}$/i.test(String(payload.clu || '')) ? String(payload.clu).toUpperCase() : '',
+    // État décodé dans le boîtier et appuis comptés depuis le contact (ped_sid : numéro du contact)
+    brk_on: typeof payload.brk_on === 'boolean' ? payload.brk_on : null,
+    clu_on: typeof payload.clu_on === 'boolean' ? payload.clu_on : null,
+    brk_n: Number.isInteger(payload.brk_n) && payload.brk_n >= 0 ? payload.brk_n : null,
+    clu_n: Number.isInteger(payload.clu_n) && payload.clu_n >= 0 ? payload.clu_n : null,
+    ped_sid: Number.isInteger(payload.ped_sid) && payload.ped_sid > 0 ? payload.ped_sid : null,
     // Recherche d'adresse (SCAN_IDS) : avancement, puis identifiants qui ont répondu
     ids_seq: Number.isInteger(payload.ids_seq) ? payload.ids_seq : null,
     ids_req: typeof payload.ids_req === 'string' ? payload.ids_req.toUpperCase().slice(0, 40) : '',
@@ -918,6 +924,7 @@ function recordClearResult(frame) {
 
 let lastDriveSave = 0;
 let lastTripSave = 0;
+let lastPedalCountSave = 0;
 
 function processIncomingFrame(rawBody, source = 'esp32') {
   // Un vrai boîtier (ESP32, pont) parle : le simulateur s'arrête pour ne pas mélanger les données
@@ -926,8 +933,17 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     stopSimulator();
   }
   const frame = normalizeObdFrame(rawBody, source);
-  // Contacteurs de frein / embrayage (réglés sur le site) : appuyé, relâché ou pourquoi pas lu
-  if (source !== 'simulator') frame.pedals = pedals.liveState(store, store.activeVehicle, frame);
+  // Contacteurs de frein / embrayage (réglés sur le site) : appuyé, relâché ou pourquoi pas lu, et
+  // appuis comptés par le boîtier (additionnés ici par voiture, enregistrés au plus toutes les 30 s)
+  let presses = { brake: null, clutch: null };
+  if (source !== 'simulator') {
+    presses = pedals.countPresses(store, store.activeVehicle, frame);
+    if ((presses.brake || presses.clutch) && Date.now() - lastPedalCountSave > 30000) {
+      lastPedalCountSave = Date.now();
+      saveStore(store);
+    }
+    frame.pedals = pedals.liveState(store, store.activeVehicle, frame);
+  }
   // Rapport engagé / optimal, couple, puissance (frame.drive) ; le simulateur n'apprend rien
   if (driveProfile.onFrame(frame, store, { learn: source !== 'simulator' }) && Date.now() - lastDriveSave > 30000) {
     lastDriveSave = Date.now();
@@ -941,7 +957,8 @@ function processIncomingFrame(rawBody, source = 'esp32') {
     // (une erreur ici ne doit jamais bloquer la réception de la trame)
     try {
       const brake = frame.pedals ? pedals.pressedOf(frame.pedals).brake : null;
-      if (tripStats.onFrame(store, frame, store.currentTest, { brake }) && Date.now() - lastTripSave > 30000) {
+      const opts = { brake, brakePresses: presses.brake, clutchPresses: presses.clutch };
+      if (tripStats.onFrame(store, frame, store.currentTest, opts) && Date.now() - lastTripSave > 30000) {
         lastTripSave = Date.now();
         saveStore(store);
       }
@@ -1692,6 +1709,17 @@ app.post('/api/obd/pedals/scan', requireAdmin, (req, res) => {
     const scan = pedals.cleanScan(req.body || {});
     queuePedalScan(scan);
     console.log(`[PÉDALES] Passe ${scan.tag} demandée au boîtier : ${scan.key}`);
+    res.json({ success: true, ...pedalsView() });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, error: err.message });
+  }
+});
+
+// Compteurs d'appuis remis à zéro : { pedal: 'brake' | 'clutch' } ou les deux sans pedal
+app.delete('/api/obd/pedals/counts', requireAdmin, (req, res) => {
+  try {
+    pedals.resetCounts(store, store.activeVehicle, req.body?.pedal || null);
+    saveStore(store);
     res.json({ success: true, ...pedalsView() });
   } catch (err) {
     res.status(err.status || 500).json({ success: false, error: err.message });

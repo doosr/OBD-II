@@ -147,9 +147,13 @@ static const char* const OBD_PROTO_NAMES[OBD_PROTO_COUNT] = {
 // LEVER_PERIOD_MS ; refusé ou sans réponse, nouvel essai toutes les LEVER_RETRY_MS seulement
 #define LEVER_PERIOD_MS 2000UL
 #define LEVER_RETRY_MS  30000UL
-// Contacteurs de frein et d'embrayage (lectures réglées sur le site) : relus à chaque cycle, au plus
-// toutes les PEDAL_PERIOD_MS ; refusé ou sans réponse, nouvel essai toutes les LEVER_RETRY_MS
-#define PEDAL_PERIOD_MS 1000UL
+// Contacteurs de frein et d'embrayage (lectures réglées sur le site) : relus au plus toutes les
+// PEDAL_PERIOD_MS, à chaque cycle et entre deux cycles, seulement s'il reste PEDAL_READ_MS (durée
+// d'une lecture) avant le cycle suivant : l'envoi Warsha garde son rythme. Le boîtier compte les
+// appuis à chaque lecture et prévient le backend aussitôt que l'état change. Refusé ou sans
+// réponse : nouvel essai toutes les LEVER_RETRY_MS.
+#define PEDAL_PERIOD_MS 250UL
+#define PEDAL_READ_MS   350UL
 // Recherche d'adresse (SCAN_IDS) : identifiants lus par morceau, moteur arrêté / moteur tournant
 // (un morceau par cycle rapide : l'envoi Warsha garde son rythme), taille maximale des résultats
 // et durée pendant laquelle ils restent envoyés au backend

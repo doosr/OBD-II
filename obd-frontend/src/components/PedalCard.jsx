@@ -42,6 +42,10 @@ const WIDTH = { '22': 4, '1A': 2, '21': 2 };
 const hx = (n, w = 2) => Number(n).toString(16).toUpperCase().padStart(w, '0');
 const bin = (n) => Number(n).toString(2).padStart(8, '0').replace(/(\d{4})(\d{4})/, '$1 $2');
 const time = (iso) => (iso ? new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
+const date = (iso) => {
+  const d = new Date(iso);
+  return `${d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+};
 const cleanHex = (v, max) => String(v || '').toUpperCase().replace(/[^0-9A-F]/g, '').slice(0, max);
 
 // Clé d'une plage, comme le boîtier et le serveur : « 7E0:22:1900:256 », « 241/641:1A:00:256 »
@@ -66,7 +70,10 @@ function formErrors(f) {
 }
 
 export default function PedalCard({ liveData, notify }) {
-  const [view, setView] = useState(null);
+  const [view, setViewState] = useState(null);
+  // Heure de la dernière réponse du serveur : l’état le plus récent (trame du boîtier ou réponse) est affiché
+  const [viewAt, setViewAt] = useState(0);
+  const setView = (j) => { setViewState(j); setViewAt(Date.now()); };
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ module: '', tx: '7E0', rx: '7E8', svc: '22', from: '1100', n: '256' });
   const [manual, setManual] = useState({ pedal: 'brake', kind: 'req', tx: '7E0', rx: '', req: '', id: '', byte: '0', mask: '01', on: '01' });
@@ -106,7 +113,9 @@ export default function PedalCard({ liveData, notify }) {
   const scan = view?.scan || {};
   const req = scan.request;
   const box = scan.box;
-  const live = liveData?.pedals || view?.live || {};
+  // Trame du boîtier reçue après la dernière réponse du serveur : elle fait foi (appuyé / relâché en direct) ;
+  // sinon la réponse (compteur remis à zéro, réglage enregistré) jusqu’à la trame suivante
+  const live = (liveData?.pedals && (liveData._rx || 0) >= viewAt ? liveData.pedals : view?.live) || liveData?.pedals || {};
 
   async function post(url, body, okText, method = 'POST') {
     setBusy(true);
@@ -166,6 +175,7 @@ export default function PedalCard({ liveData, notify }) {
   const canChecked = Boolean(can?.passes?.off2 && !can.passes.off2.err);
   const canBusy = busy || canRunning || running || Boolean(canReq && !canReq.doneAt && !canReq.expired);
   const removePedal = (pedal) => post('/api/obd/pedals', { pedal, signal: null }, `${PEDAL_LABEL[pedal]} : plus de lecture`);
+  const resetCount = (pedal) => post('/api/obd/pedals/counts', { pedal }, `${PEDAL_LABEL[pedal]} : compteur remis à zéro`, 'DELETE');
   const pickRange = (r) => setForm((f) => ({ ...f, module: modules.find((m) => m.addr === r.tx)?.id || '', tx: r.tx, rx: r.rx || '', svc: r.svc, from: r.from, n: String(r.n) }));
 
   // Où en est la passe demandée
@@ -191,7 +201,9 @@ export default function PedalCard({ liveData, notify }) {
       </div>
       <div className="drive-dim" style={{ marginBottom: 10 }}>
         Aucun PID OBD standard ne donne les pédales : le boîtier lit un identifiant constructeur du calculateur, réglé ici pour
-        cette voiture. Lecture seule, rien n’est écrit dans la voiture. Contact mis, moteur arrêté de préférence.
+        cette voiture. Lecture seule, rien n’est écrit dans la voiture. Contact mis, moteur arrêté de préférence pour chercher.
+        Une fois réglé, le boîtier relit les pédales plusieurs fois par seconde, compte chaque appui et prévient le site dès qu’une
+        pédale change d’état.
       </div>
 
       {/* ─── Maintenant ─── */}
@@ -208,7 +220,18 @@ export default function PedalCard({ liveData, notify }) {
                   ? <span className="mono">{s.sig} · octet {s.byte} = {hx(s.value)} ({bin(s.value)}) · masque {hx(s.mask)}</span>
                   : (String(s.sig || '').startsWith('CAN:') ? BUS_STATE_TEXT : STATE_TEXT)[s.state] || s.state}
               </div>
-              {view?.signals?.[p] ? <button className="link-btn" style={{ marginLeft: 0 }} disabled={busy} onClick={() => removePedal(p)}>Supprimer ce réglage</button> : null}
+              {view?.signals?.[p] && s.count ? (
+                <div className="pedal-count">
+                  <div><b className="mono">{s.count.trip}</b><span>appui{s.count.trip > 1 ? 's' : ''} depuis le contact</span></div>
+                  <div><b className="mono">{s.count.total}</b><span>au total{s.count.since ? ` depuis le ${date(s.count.since)}` : ''}</span></div>
+                </div>
+              ) : null}
+              {view?.signals?.[p] ? (
+                <div>
+                  <button className="link-btn" style={{ marginLeft: 0 }} disabled={busy} onClick={() => removePedal(p)}>Supprimer ce réglage</button>
+                  {s.count?.total ? <button className="link-btn" disabled={busy} onClick={() => resetCount(p)}>Compteur à zéro</button> : null}
+                </div>
+              ) : null}
             </div>
           );
         })}

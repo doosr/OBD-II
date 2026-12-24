@@ -627,6 +627,10 @@ code, .mono {
 /* Contacteurs de frein et d'embrayage (PedalCard) */
 .pedal-tile.on { border-color: var(--orange); background: rgba(255, 145, 0, 0.10); }
 .pedal-tile.on .perf-live-value { color: var(--orange); }
+.pedal-count { display: flex; gap: 18px; flex-wrap: wrap; margin: 6px 0 4px; }
+.pedal-count > div { display: flex; align-items: baseline; gap: 6px; font-size: 0.74rem; color: var(--text2); }
+.pedal-count b { font-size: 1.25rem; color: var(--text); }
+.pedal-tile.on .pedal-count > div:first-child b { color: var(--orange); }
 .pedal-form { display: grid; grid-template-columns: minmax(200px, 1.4fr) minmax(150px, 1fr) minmax(200px, 1.3fr) minmax(90px, 0.6fr) minmax(80px, 0.5fr); gap: 10px; align-items: end; }
 .pedal-form-manual { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); margin-top: 8px; }
 .pedal-chip { cursor: pointer; color: var(--text); }

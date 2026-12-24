@@ -164,13 +164,15 @@ function signalsFor(store, vehicle) {
   return { brake: slot.brake || null, clutch: slot.clutch || null, updatedAt: slot.updatedAt || null };
 }
 
-// Réglage d'une pédale (null = plus de lecture)
+// Réglage d'une pédale (null = plus de lecture). Réglage différent : compteur d'appuis remis à zéro
+// (les appuis d'un autre réglage ne veulent rien dire pour celui-ci)
 function setSignal(store, vehicle, pedal, input) {
   if (!PEDALS[pedal]) fail('Pédale inconnue (brake ou clutch)');
   const sig = input ? cleanSignal(input) : null;
   const all = allSignals(store);
   const key = moduleTables.vehicleKey(vehicle);
   const slot = { ...(all[key] || {}) };
+  if (boxSig(sig) !== boxSig(slot[pedal])) dropCount(store, vehicle, pedal);
   if (sig) slot[pedal] = { ...sig, updatedAt: new Date().toISOString() };
   else delete slot[pedal];
   if (!slot.brake && !slot.clutch) delete all[key];
@@ -205,9 +207,80 @@ function decode(sig, frame, pedal) {
   return { ...base, state: 'read', raw, value, pressed: (value & sig.mask) === sig.on };
 }
 
+// État lu + compteur d'appuis (depuis le contact, et total depuis le réglage ou la remise à zéro)
 function liveState(store, vehicle, frame) {
   const s = signalsFor(store, vehicle);
-  return { brake: decode(s.brake, frame, 'brake'), clutch: decode(s.clutch, frame, 'clutch') };
+  const counts = countsFor(store, vehicle);
+  const withCount = (d, c) => (c ? { ...d, count: c } : d);
+  return {
+    brake: withCount(decode(s.brake, frame, 'brake'), s.brake ? counts.brake : null),
+    clutch: withCount(decode(s.clutch, frame, 'clutch'), s.clutch ? counts.clutch : null)
+  };
+}
+
+// ─── Compteurs d'appuis ───────────────────────────────────────────────────────
+// Le boîtier compte les appuis depuis le contact (brk_n, clu_n) à chaque lecture, plusieurs fois par
+// seconde : rien n'est perdu entre deux envois. ped_sid change à chaque contact (et au redémarrage du
+// boîtier). Ici : total par voiture et par pédale, depuis le réglage de la pédale ou la remise à zéro.
+
+function allCounts(store) {
+  if (!store.pedalCounts || typeof store.pedalCounts !== 'object' || Array.isArray(store.pedalCounts)) store.pedalCounts = {};
+  return store.pedalCounts;
+}
+
+function dropCount(store, vehicle, pedal) {
+  const all = allCounts(store);
+  const key = moduleTables.vehicleKey(vehicle);
+  if (!all[key]) return;
+  delete all[key][pedal];
+  if (!all[key].brake && !all[key].clutch) delete all[key];
+}
+
+// Trame du boîtier → appuis nouveaux depuis la trame précédente : { brake, clutch } (nombre, ou null
+// si cette pédale n'est pas comptée par le boîtier : ancien firmware, autre réglage, pas réglée)
+function countPresses(store, vehicle, frame) {
+  const out = { brake: null, clutch: null };
+  if (!Number.isInteger(frame?.ped_sid)) return out;
+  const s = signalsFor(store, vehicle);
+  const all = allCounts(store);
+  const key = moduleTables.vehicleKey(vehicle);
+  for (const pedal of Object.keys(PEDALS)) {
+    const n = frame[pedal === 'brake' ? 'brk_n' : 'clu_n'];
+    // Compteur d'un réglage que le site n'a plus (boîtier pas encore à jour) : ignoré
+    if (!Number.isInteger(n) || !s[pedal] || frame[PEDALS[pedal].box] !== boxSig(s[pedal])) continue;
+    const prev = all[key]?.[pedal];
+    const c = prev ? { ...prev } : { total: 0, since: frame.isoTime || new Date().toISOString() };
+    // Même contact : appuis en plus depuis la dernière trame ; nouveau contact (ou boîtier remis à 0) : tous
+    const delta = prev && c.sid === frame.ped_sid && Number.isInteger(c.last) && n >= c.last ? n - c.last : n;
+    c.sid = frame.ped_sid;
+    c.last = n;
+    c.trip = n;
+    c.total = (c.total || 0) + delta;
+    all[key] = { ...(all[key] || {}), [pedal]: c };
+    out[pedal] = delta;
+  }
+  return out;
+}
+
+// null pour une pédale que le boîtier n'a pas encore comptée (ancien firmware, réglage tout neuf) :
+// pas de « 0 appui » trompeur sur le site
+function countsFor(store, vehicle) {
+  const slot = allCounts(store)[moduleTables.vehicleKey(vehicle)] || {};
+  const view = (c) => (c ? { trip: c.trip ?? 0, total: c.total ?? 0, since: c.since || null } : null);
+  return { brake: view(slot.brake), clutch: view(slot.clutch) };
+}
+
+// Remise à zéro du total (une pédale, ou les deux) ; le contact en cours continue d'être suivi
+function resetCounts(store, vehicle, pedal) {
+  if (pedal && !PEDALS[pedal]) fail('Pédale inconnue (brake ou clutch)');
+  const all = allCounts(store);
+  const key = moduleTables.vehicleKey(vehicle);
+  const now = new Date().toISOString();
+  for (const p of pedal ? [pedal] : Object.keys(PEDALS)) {
+    const c = all[key]?.[p];
+    if (c) all[key] = { ...all[key], [p]: { ...c, total: 0, since: now } };
+  }
+  return countsFor(store, vehicle);
 }
 
 // Valeurs courtes pour le flux (jumeau, courbes) : true appuyé, false relâché, null inconnu
@@ -513,6 +586,9 @@ module.exports = {
   decode,
   liveState,
   pressedOf,
+  countPresses,
+  countsFor,
+  resetCounts,
   cleanScan,
   parseResults,
   recordScan,

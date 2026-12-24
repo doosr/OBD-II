@@ -1046,6 +1046,12 @@ String OBDWebServer::_buildJson() {
     if (b.sig.length() || c.sig.length()) j += "\"psig_vin\":\"" + _state.pedalVin + "\",";   // voiture de ces réglages
     if (b.st) j += "\"brk_st\":" + String(b.st) + ",\"brk\":\"" + b.data + "\",";
     if (c.st) j += "\"clu_st\":" + String(c.st) + ",\"clu\":\"" + c.data + "\",";
+    // État décodé dans le boîtier et appuis depuis le contact (ped_sid change à chaque contact)
+    if (b.sig.length() || c.sig.length()) j += "\"ped_sid\":" + String(_state.pedalSid) + ",";
+    if (b.sig.length() && b.bitByte >= 0) j += "\"brk_n\":" + String(b.presses) + ",";
+    if (c.sig.length() && c.bitByte >= 0) j += "\"clu_n\":" + String(c.presses) + ",";
+    if (b.st == 1 && b.pressed >= 0) j += "\"brk_on\":" + String(b.pressed ? "true" : "false") + ",";
+    if (c.st == 1 && c.pressed >= 0) j += "\"clu_on\":" + String(c.pressed ? "true" : "false") + ",";
   }
   // Recherche d'adresse (SCAN_IDS) : avancement, puis identifiants qui ont répondu (gardés IDS_KEEP_MS)
   {

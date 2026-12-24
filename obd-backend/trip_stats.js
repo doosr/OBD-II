@@ -102,7 +102,7 @@ function newTrip(id, test, simulated, frame) {
     fuel: { l: 0, green: 0, above: 0, idle: 0, moving: 0 },
     revs: 0,
     max: { speed: null, rpm: null, decel: null, accel: null, temp: null, oil: null },
-    count: { stops: 0, harshBrake: 0, harshAccel: 0, brakePress: 0, greenExceed: 0, shifts: 0, longIdle: 0, starts: 0 },
+    count: { stops: 0, harshBrake: 0, harshAccel: 0, brakePress: 0, clutchPress: 0, greenExceed: 0, shifts: 0, longIdle: 0, starts: 0 },
     volt: { minRun: null, maxRun: null, sumRun: 0, secRun: 0, minOff: null },
     sums: { load: 0, loadSec: 0, stft: 0, ltft: 0, trimSec: 0 },
     odo: { first: null, last: null },
@@ -332,9 +332,13 @@ function onFrame(store, frame, test, opts = {}) {
   }
   if (speed !== null && speed >= 25) st.startPending = false;
 
-  // Pédale de frein : appuis comptés au passage relâchée → appuyée
-  if (opts.brake === true && st.brake === false) trip.count.brakePress += 1;
+  // Pédale de frein : appuis comptés par le boîtier à chaque lecture (opts.brakePresses : rien de perdu
+  // entre deux envois), sinon au passage relâchée → appuyée d'une trame à l'autre (ancien firmware)
+  if (Number.isInteger(opts.brakePresses)) trip.count.brakePress += opts.brakePresses;
+  else if (opts.brake === true && st.brake === false) trip.count.brakePress += 1;
   if (opts.brake === true || opts.brake === false) st.brake = opts.brake;
+  // Embrayage : seulement compté par le boîtier
+  if (Number.isInteger(opts.clutchPresses)) trip.count.clutchPress = (trip.count.clutchPress || 0) + opts.clutchPresses;
 
   // Codes défaut : apparition, durée, distance
   const codes = (frame.dtc || []).map((d) => d.code).filter(Boolean);

@@ -166,6 +166,7 @@ static void forgetPedalReads() {
     d->st = 0;
     d->data = "";
     d->readAt = 0;
+    d->pressed = -1;
   }
 }
 
@@ -551,6 +552,10 @@ static void onObdConnected() {
   state.live = LiveData();
   state.live.battVolt = voltOrNan(elm.status().voltage);
   forgetPedalReads();
+  // Nouveau contact : compteurs d'appuis repartis de 0, sous un nouveau numéro (le backend additionne)
+  state.brakeSig.presses = 0;
+  state.clutchSig.presses = 0;
+  state.pedalSid = (uint16_t)(esp_random() % 65535) + 1;
 
   state.ecuCount = scanner.discoverEcus();
   reader.detectSupportedPids();
@@ -794,6 +799,19 @@ static void markRead(DidSignal& d) {
   if (!d.readAt) d.readAt = 1;
 }
 
+// État décodé dans le boîtier (octet, masque et valeur « appuyé » du site) : appuis comptés à chaque
+// lecture (plusieurs par seconde, rien de perdu entre deux envois), envoi immédiat au backend quand
+// l'état change. Lecture ratée : dernier état gardé (relâché → raté → appuyé compte un appui).
+static void decodePedal(DidSignal& d) {
+  if (d.st != 1 || d.bitByte < 0 || (int)d.data.length() < (d.bitByte + 1) * 2) return;
+  const uint8_t v = (uint8_t)strtoul(d.data.substring(d.bitByte * 2, d.bitByte * 2 + 2).c_str(), nullptr, 16);
+  const int8_t p = (v & d.bitMask) == d.bitOn ? 1 : 0;
+  if (p == d.pressed) return;
+  if (p == 1 && d.pressed == 0) d.presses++;
+  d.pressed = p;
+  dtcChanged = true;   // appuyé / relâché envoyé tout de suite au backend
+}
+
 // Contacteur lu sur le bus CAN : premier message de son identifiant entendu en CAN_READ_MS au plus
 struct CanGrab {
   uint8_t data[8];
@@ -870,6 +888,8 @@ static void readPedals() {
     c.data = bytesHex(data, 40);
     markRead(c);
   }
+  decodePedal(b);
+  decodePedal(c);
   if (b.sig.length()) logPedal("Frein", b, lastBrake);
   if (c.sig.length()) logPedal("Embrayage", c, lastClutch);
 }
@@ -1086,6 +1106,15 @@ void loop() {
   // Moteur tournant : groupe rapide lu puis envoyé chaque seconde
   if (state.obdReady && state.engineRunning && millis() - lastFast >= LIVE_REFRESH_MS) {
     runFastCycle();
+  }
+
+  // Contacteurs de pédales : relus aussi entre deux cycles (plusieurs fois par seconde), seulement
+  // s'il reste le temps d'une lecture avant le cycle suivant (l'envoi Warsha garde son rythme)
+  if (state.obdReady) {
+    const unsigned long now = millis();
+    const bool room = state.engineRunning ? now - lastFast + PEDAL_READ_MS <= LIVE_REFRESH_MS
+                                          : now - lastEnginePoll + PEDAL_READ_MS <= ENGINE_POLL_MS;
+    if (room) readPedals();
   }
 
   // Recherche d'adresse demandée par le site : un morceau de la plage à chaque tour

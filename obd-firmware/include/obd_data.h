@@ -155,6 +155,12 @@ struct DidSignal {
   std::vector<uint8_t> req;     // requête (services 1A, 21, 22 seulement)
   bool     bus = false;         // message écouté sur le bus CAN (rien n'est envoyé) au lieu d'une requête
   uint16_t canId = 0;           // identifiant 11 bits de ce message
+  // Octet, masque et valeur « appuyé » du site (« …:04:01:01 ») : le boîtier décode l'état lui-même
+  // pour compter les appuis à chaque lecture et prévenir le backend dès que l'état change
+  int16_t  bitByte = -1;        // -1 = réglage sans ces valeurs : pas décodé ici
+  uint8_t  bitMask = 0, bitOn = 0;
+  int8_t   pressed = -1;        // dernier état lu : 1 appuyé, 0 relâché, -1 inconnu
+  uint32_t presses = 0;         // appuis depuis le contact (passage relâché → appuyé)
   uint8_t  st = 0;
   String   data;                // octets après l'écho de la requête (ou du message), en hexadécimal
   uint32_t readAt = 0;          // millis() de la dernière lecture, 0 = jamais
@@ -254,6 +260,7 @@ struct OBDState {
   DidSignal     brakeSig;
   DidSignal     clutchSig;
   String        pedalVin;
+  uint16_t      pedalSid = 0;                  // change à chaque contact : compteurs d'appuis repartis de 0
   IdScan        idScan;                        // recherche d'adresse demandée par le site (SCAN_IDS)
   CanScan       canScan;                       // écoute du bus CAN demandée par le site (SCAN_CAN)
 };
@@ -261,9 +268,17 @@ struct OBDState {
 // Règle une lecture de contacteur : « 7E0:221940:00:01:01 » ou « 241/641:1A90 » = en-tête (3 ou 8
 // chiffres hexadécimaux), adresse de réponse facultative (3 chiffres, CAN 11 bits), requête de 2 à
 // 8 octets, lecture seule (services 1A, 21, 22), puis octet, masque et valeur « appuyé » du site
-// (gardés tels quels pour lui, le boîtier ne décode rien). « CAN:0C9:04:01:01 » = message du bus
+// (le boîtier en décode l'état pour compter les appuis ; le site décode aussi la réponse brute,
+// avec les mêmes valeurs). « CAN:0C9:04:01:01 » = message du bus
 // CAN 11 bits écouté (identifiant 000 à 7FF), rien n'est envoyé dans la voiture.
 // Vide ou invalide = plus de lecture. true si le réglage a changé.
+inline void setDidBits(DidSignal& d, const String& bb, const String& mm, const String& vv) {
+  d.bitByte = (int16_t)strtoul(bb.c_str(), nullptr, 16);
+  d.bitMask = (uint8_t)strtoul(mm.c_str(), nullptr, 16);
+  d.bitOn   = (uint8_t)strtoul(vv.c_str(), nullptr, 16);
+  if (!d.bitMask || (d.bitOn & d.bitMask) != d.bitOn) d.bitByte = -1;   // incohérent : pas décodé ici
+}
+
 inline bool setDidSignal(DidSignal& d, const String& s) {
   String sig = s;
   sig.trim();
@@ -280,6 +295,7 @@ inline bool setDidSignal(DidSignal& d, const String& s) {
     if (id > 0x7FF) return true;
     d.bus = true;
     d.canId = (uint16_t)id;
+    setDidBits(d, rest.substring(4, 6), rest.substring(7, 9), rest.substring(10, 12));
     d.sig = sig;
     return true;
   }
@@ -287,9 +303,10 @@ inline bool setDidSignal(DidSignal& d, const String& s) {
   if (colon < 3) return true;
   String head = sig.substring(0, colon), rx;
   String req = sig.substring(colon + 1);
+  String tail;
   const int extra = req.indexOf(':');   // « :00:01:01 » : réglage du site, 3 octets hexadécimaux
   if (extra >= 0) {
-    const String tail = req.substring(extra);
+    tail = req.substring(extra);
     req = req.substring(0, extra);
     if (tail.length() != 9 || tail[3] != ':' || tail[6] != ':') return true;
     for (unsigned i = 0; i < tail.length(); i++) {
@@ -313,6 +330,7 @@ inline bool setDidSignal(DidSignal& d, const String& s) {
   d.tx  = strtoul(head.c_str(), nullptr, 16);
   d.rx  = rx.length() ? strtoul(rx.c_str(), nullptr, 16) : 0;
   d.req = bytes;
+  if (tail.length() == 9) setDidBits(d, tail.substring(1, 3), tail.substring(4, 6), tail.substring(7, 9));
   d.sig = sig;
   return true;
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  BatteryCharging, Boxes, Car, CircleCheck, Cog, Disc, Flame, LocateFixed, Network, OctagonAlert, RotateCw,
+  BatteryCharging, Boxes, Car, CircleCheck, Cog, Disc, Flame, LocateFixed, Maximize2, Minimize2, Network, OctagonAlert, RotateCw,
   ScanLine, ShieldCheck, Thermometer, TriangleAlert, Wind
 } from 'lucide-react';
 import { fmtNum, hasNum } from '../lib/pids';
@@ -65,7 +65,7 @@ const MODES = [
 ];
 const VIEWS = [['iso', '3/4'], ['side', 'Côté'], ['top', 'Dessus'], ['front', 'Avant'], ['rear', 'Arrière']];
 
-export function TwinToolbar({ mode, setMode, onView, autoRotate, setAutoRotate, onReset }) {
+export function TwinToolbar({ mode, setMode, onView, autoRotate, setAutoRotate, onReset, full = false, onFull }) {
   return (
     <div className="twin-toolbar3d">
       <div className="twin-seg" role="group" aria-label="Affichage de la carrosserie">
@@ -83,6 +83,17 @@ export function TwinToolbar({ mode, setMode, onView, autoRotate, setAutoRotate, 
           <RotateCw size={13} />
         </button>
         <button type="button" onClick={onReset} title="Recentrer"><LocateFixed size={13} /></button>
+        {onFull && (
+          <button
+            type="button"
+            className={`twin-full-btn${full ? ' on' : ''}`}
+            onClick={onFull}
+            title={full ? 'Quitter le plein écran (Échap)' : 'Plein écran'}
+            aria-pressed={Boolean(full)}
+          >
+            {full ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+          </button>
+        )}
       </div>
     </div>
   );

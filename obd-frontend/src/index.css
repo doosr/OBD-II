@@ -941,6 +941,12 @@ code, .mono {
 .twin-stage { position: relative; min-width: 0; }
 .twin-view { position: relative; min-width: 0; }
 .twin-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* Scène en plein écran : plein écran du navigateur (.full), ou fenêtre entière quand le navigateur
+   ne le permet pas pour un élément (.full-css, iPhone). La vue 3D suit la taille (ResizeObserver). */
+.twin-stage.full { background: #070a12; }
+.twin-stage.full-css { position: fixed; inset: 0; z-index: 3000; }
+.twin-stage.full .twin-view { height: 100%; }
+.twin-stage.full .twin3d { border-radius: 0; border: none; }
 
 /* Habillage sur la scène : panneaux en verre */
 .twin-hud, .twin-toolbar3d .twin-seg, .twin-legend, .twin-gearstrip {

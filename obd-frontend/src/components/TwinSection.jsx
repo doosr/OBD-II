@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, CircleCheck, Crosshair, OctagonAlert, TriangleAlert, X } from 'lucide-react';
 import TwinView from './TwinView';
 import GearTimeline from './GearTimeline';
@@ -9,6 +9,7 @@ import { faultsByPart, partLabel } from '../lib/dtcLocation';
 import { shiftHistory } from '../lib/gearShifts';
 import { faultSignature, gearDisplay, gearName, liveStatus, systemStatus, twinLive, twinSetup } from '../lib/twin';
 import { hasNum } from '../lib/pids';
+import { useFullscreen } from '../lib/fullscreen';
 
 // Page « Jumeau numérique » : voiture 3D avec l'endroit de chaque code défaut, l'état de chaque
 // système, le rapport engagé (levier, boîte qui s'illumine à chaque passage) et la frise des passages.
@@ -81,6 +82,9 @@ export default function TwinSection({ liveData, streamData, activeVehicle, onOpe
   const setup = twinSetup(liveData, activeVehicle, faults);
   // Panneaux et dangers du trajet (même lecture que la page Carte)
   const { trip, route } = useTwinTrip();
+  // Scène en plein écran (bouton de la barre de vue, Échap pour sortir)
+  const stageRef = useRef(null);
+  const [full, toggleFull] = useFullscreen(stageRef);
   const gd = gearDisplay(liveData);
   const shifts = useMemo(() => shiftHistory(streamData), [streamData]);
   const gearShifts = shifts.filter((s) => s.kind !== 'lever');
@@ -99,7 +103,7 @@ export default function TwinSection({ liveData, streamData, activeVehicle, onOpe
 
   return (
     <div className="twin-page">
-      <div className="card twin-hero">
+      <div className={`card twin-hero${full === 'css' ? ' full-host' : ''}`}>
         <div className="twin-head">
           <div className="twin-head-title">
             <span className="twin-head-icon">🧬</span>
@@ -124,7 +128,7 @@ export default function TwinSection({ liveData, streamData, activeVehicle, onOpe
         </div>
 
         <div className="twin-layout">
-          <div className="twin-stage">
+          <div ref={stageRef} className={`twin-stage${full ? ' full' : ''}${full === 'css' ? ' full-css' : ''}`}>
             <TwinToolbar
               mode={mode}
               setMode={setMode}
@@ -132,6 +136,8 @@ export default function TwinSection({ liveData, streamData, activeVehicle, onOpe
               autoRotate={autoRotate}
               setAutoRotate={setAutoRotate}
               onReset={() => { setSelected(null); goView('iso'); }}
+              full={full}
+              onFull={toggleFull}
             />
             <div className="twin-view">
               <TwinView
@@ -143,7 +149,7 @@ export default function TwinSection({ liveData, streamData, activeVehicle, onOpe
                 view={view}
                 viewKey={viewKey}
                 autoRotate={autoRotate}
-                height="min(74vh, clamp(360px, 58vw, 600px))"
+                height={full ? '100%' : 'min(74vh, clamp(360px, 58vw, 600px))'}
                 {...setup}
               />
               <TwinHud liveData={liveData} />
